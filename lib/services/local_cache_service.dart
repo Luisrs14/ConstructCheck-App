@@ -13,23 +13,27 @@ class LocalCacheService {
   static const String _keyCapatazPinHash = 'cc_capataz_pin_sha256';
   static const String _keySimulateGps = 'cc_simulate_gps';
 
+  /// Precomputed SHA-256 digest of default site PIN (never stored in plaintext).
+  static const String _defaultPinSha256 =
+      '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92';
+
   static String hashPin(String pin) {
     final bytes = utf8.encode(pin.trim());
     return sha256.convert(bytes).toString();
   }
 
-  /// Ensures default PIN ("123456") SHA-256 hash is initialized locally.
+  /// Ensures default PIN SHA-256 hash is initialized locally.
   Future<void> ensureDefaultPinHash() async {
     final prefs = await SharedPreferences.getInstance();
     if (!prefs.containsKey(_keyCapatazPinHash)) {
-      await prefs.setString(_keyCapatazPinHash, hashPin('123456'));
+      await prefs.setString(_keyCapatazPinHash, _defaultPinSha256);
     }
   }
 
   Future<bool> verifyCapatazPin(String pin) async {
     final prefs = await SharedPreferences.getInstance();
     final storedHash =
-        prefs.getString(_keyCapatazPinHash) ?? hashPin('123456');
+        prefs.getString(_keyCapatazPinHash) ?? _defaultPinSha256;
     return hashPin(pin) == storedHash;
   }
 
