@@ -1,0 +1,184 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+class AsistenciaModel {
+  final String id;
+  final String empleadoId;
+  final String empleadoNombre;
+  final String obraId;
+  final String tipo; // "ENTRADA" o "SALIDA"
+  final DateTime timestamp;
+  final double latitud;
+  final double longitud;
+  final double distanciaMetros;
+  final double confianzaFacial;
+  final String estadoSync; // "SINCRONIZADO" o "PENDIENTE_SYNC"
+  final String? editadoPor;
+  final String? motivoAuditoria;
+  final DateTime? fechaEdicion;
+  final bool hasPendingWrites;
+
+  const AsistenciaModel({
+    required this.id,
+    required this.empleadoId,
+    required this.empleadoNombre,
+    required this.obraId,
+    required this.tipo,
+    required this.timestamp,
+    required this.latitud,
+    required this.longitud,
+    required this.distanciaMetros,
+    required this.confianzaFacial,
+    required this.estadoSync,
+    this.editadoPor,
+    this.motivoAuditoria,
+    this.fechaEdicion,
+    this.hasPendingWrites = false,
+  });
+
+  bool get fueEditado =>
+      editadoPor != null &&
+      editadoPor!.isNotEmpty &&
+      motivoAuditoria != null &&
+      motivoAuditoria!.isNotEmpty;
+
+  bool get esEntrada => tipo.toUpperCase() == 'ENTRADA';
+
+  static DateTime _parseDateTime(dynamic raw, {DateTime? fallback}) {
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    if (raw is String) {
+      return DateTime.tryParse(raw) ?? fallback ?? DateTime.now();
+    }
+    if (raw is int) {
+      return DateTime.fromMillisecondsSinceEpoch(raw);
+    }
+    return fallback ?? DateTime.now();
+  }
+
+  factory AsistenciaModel.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? {};
+    final pending = doc.metadata.hasPendingWrites;
+    final storedSync = (data['estadoSync'] as String?) ?? 'SINCRONIZADO';
+    final effectiveSync = pending ? 'PENDIENTE_SYNC' : storedSync;
+
+    return AsistenciaModel(
+      id: doc.id,
+      empleadoId: (data['empleadoId'] as String?) ?? '',
+      empleadoNombre: (data['empleadoNombre'] as String?) ?? 'Desconocido',
+      obraId: (data['obraId'] as String?) ?? 'obra_01',
+      tipo: (data['tipo'] as String?) ?? 'ENTRADA',
+      timestamp: _parseDateTime(data['timestamp']),
+      latitud: ((data['latitud'] as num?) ?? 0.0).toDouble(),
+      longitud: ((data['longitud'] as num?) ?? 0.0).toDouble(),
+      distanciaMetros: ((data['distanciaMetros'] as num?) ?? 0.0).toDouble(),
+      confianzaFacial: ((data['confianzaFacial'] as num?) ?? 0.0).toDouble(),
+      estadoSync: effectiveSync,
+      editadoPor: data['editadoPor'] as String?,
+      motivoAuditoria: data['motivoAuditoria'] as String?,
+      fechaEdicion: data['fechaEdicion'] != null
+          ? _parseDateTime(data['fechaEdicion'])
+          : null,
+      hasPendingWrites: pending,
+    );
+  }
+
+  Map<String, dynamic> toFirestoreMap() {
+    return {
+      'empleadoId': empleadoId,
+      'empleadoNombre': empleadoNombre,
+      'obraId': obraId,
+      'tipo': tipo,
+      'timestamp': Timestamp.fromDate(timestamp),
+      'latitud': latitud,
+      'longitud': longitud,
+      'distanciaMetros': double.parse(distanciaMetros.toStringAsFixed(2)),
+      'confianzaFacial': double.parse(confianzaFacial.toStringAsFixed(2)),
+      'estadoSync': estadoSync,
+      if (editadoPor != null) 'editadoPor': editadoPor,
+      if (motivoAuditoria != null) 'motivoAuditoria': motivoAuditoria,
+      if (fechaEdicion != null)
+        'fechaEdicion': Timestamp.fromDate(fechaEdicion!),
+    };
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'empleadoId': empleadoId,
+      'empleadoNombre': empleadoNombre,
+      'obraId': obraId,
+      'tipo': tipo,
+      'timestamp': timestamp.toIso8601String(),
+      'latitud': latitud,
+      'longitud': longitud,
+      'distanciaMetros': distanciaMetros,
+      'confianzaFacial': confianzaFacial,
+      'estadoSync': estadoSync,
+      if (editadoPor != null) 'editadoPor': editadoPor,
+      if (motivoAuditoria != null) 'motivoAuditoria': motivoAuditoria,
+      if (fechaEdicion != null)
+        'fechaEdicion': fechaEdicion!.toIso8601String(),
+      'hasPendingWrites': hasPendingWrites,
+    };
+  }
+
+  factory AsistenciaModel.fromJson(Map<String, dynamic> json) {
+    return AsistenciaModel(
+      id: (json['id'] as String?) ?? '',
+      empleadoId: (json['empleadoId'] as String?) ?? '',
+      empleadoNombre: (json['empleadoNombre'] as String?) ?? 'Desconocido',
+      obraId: (json['obraId'] as String?) ?? 'obra_01',
+      tipo: (json['tipo'] as String?) ?? 'ENTRADA',
+      timestamp: _parseDateTime(json['timestamp']),
+      latitud: ((json['latitud'] as num?) ?? 0.0).toDouble(),
+      longitud: ((json['longitud'] as num?) ?? 0.0).toDouble(),
+      distanciaMetros: ((json['distanciaMetros'] as num?) ?? 0.0).toDouble(),
+      confianzaFacial: ((json['confianzaFacial'] as num?) ?? 0.0).toDouble(),
+      estadoSync: (json['estadoSync'] as String?) ?? 'SINCRONIZADO',
+      editadoPor: json['editadoPor'] as String?,
+      motivoAuditoria: json['motivoAuditoria'] as String?,
+      fechaEdicion: json['fechaEdicion'] != null
+          ? _parseDateTime(json['fechaEdicion'])
+          : null,
+      hasPendingWrites: (json['hasPendingWrites'] as bool?) ?? false,
+    );
+  }
+
+  AsistenciaModel copyWith({
+    String? id,
+    String? empleadoId,
+    String? empleadoNombre,
+    String? obraId,
+    String? tipo,
+    DateTime? timestamp,
+    double? latitud,
+    double? longitud,
+    double? distanciaMetros,
+    double? confianzaFacial,
+    String? estadoSync,
+    String? editadoPor,
+    String? motivoAuditoria,
+    DateTime? fechaEdicion,
+    bool? hasPendingWrites,
+  }) {
+    return AsistenciaModel(
+      id: id ?? this.id,
+      empleadoId: empleadoId ?? this.empleadoId,
+      empleadoNombre: empleadoNombre ?? this.empleadoNombre,
+      obraId: obraId ?? this.obraId,
+      tipo: tipo ?? this.tipo,
+      timestamp: timestamp ?? this.timestamp,
+      latitud: latitud ?? this.latitud,
+      longitud: longitud ?? this.longitud,
+      distanciaMetros: distanciaMetros ?? this.distanciaMetros,
+      confianzaFacial: confianzaFacial ?? this.confianzaFacial,
+      estadoSync: estadoSync ?? this.estadoSync,
+      editadoPor: editadoPor ?? this.editadoPor,
+      motivoAuditoria: motivoAuditoria ?? this.motivoAuditoria,
+      fechaEdicion: fechaEdicion ?? this.fechaEdicion,
+      hasPendingWrites: hasPendingWrites ?? this.hasPendingWrites,
+    );
+  }
+}

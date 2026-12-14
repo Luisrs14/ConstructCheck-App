@@ -1,0 +1,460 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+
+import '../models/asistencia_model.dart';
+import '../models/empleado_model.dart';
+import '../models/obra_model.dart';
+import '../models/user_role.dart';
+import '../services/auth_service.dart';
+import '../services/connectivity_service.dart';
+import '../services/firestore_service.dart';
+import '../services/local_cache_service.dart';
+import '../services/location_service.dart';
+
+class AppProvider extends ChangeNotifier {
+  final FirestoreService firestoreService;
+  final AuthService authService;
+  final LocationService locationService;
+  final LocalCacheService cacheService;
+  final ConnectivityService connectivityService;
+
+  AppProvider({
+    required this.firestoreService,
+    required this.authService,
+    required this.locationService,
+    required this.cacheService,
+    required this.connectivityService,
+  });
+
+  bool _isInitialized = false;
+  bool _isOnline = true;
+  bool _simulateGpsInObra = false;
+  bool _isRefreshingLocation = false;
+  UserRole _currentRole = UserRole.kiosco;
+  String _currentIdentity = 'Quiosco Obra';
+  String _activeObraId = 'obra_01';
+
+  List<ObraModel> _obras = [ObraModel.defaultObra];
+  List<EmpleadoModel> _empleados = [];
+  List<AsistenciaModel> _asistencias = [];
+  LocationSnapshot _location = const LocationSnapshot();
+  AsistenciaModel? _lastComprobante;
+
+  StreamSubscription<bool>? _connectivitySub;
+  StreamSubscription<List<ObraModel>>? _obrasSub;
+  StreamSubscription<List<EmpleadoModel>>? _empleadosSub;
+  StreamSubscription<List<AsistenciaModel>>? _asistenciasSub;
+
+  // -------------------- GETTERS --------------------
+
+  bool get isInitialized => _isInitialized;
+  bool get isOnline => _isOnline;
+  bool get simulateGpsInObra => _simulateGpsInObra;
+  bool get isRefreshingLocation => _isRefreshingLocation;
+  UserRole get currentRole => _currentRole;
+  String get currentIdentity => _currentIdentity;
+  String get activeObraId => _activeObraId;
+  List<ObraModel> get obras => List.unmodifiable(_obras);
+  List<EmpleadoModel> get empleados => List.unmodifiable(_empleados);
+  List<AsistenciaModel> get asistencias => List.unmodifiable(_asistencias);
+  LocationSnapshot get location => _location;
+  AsistenciaModel? get lastComprobante => _lastComprobante;
+
+  ObraModel get activeObra {
+    for (final obra in _obras) {
+      if (obra.id == _activeObraId) return obra;
+    }
+    return _obras.isNotEmpty ? _obras.first : ObraModel.defaultObra;
+  }
+
+  List<EmpleadoModel> get empleadosObraActiva {
+    return _empleados
+        .where((e) => e.obraId == activeObra.id && e.activo)
+        .toList();
+  }
+
+  List<AsistenciaModel> get asistenciasObraActiva {
+    return _asistencias.where((a) => a.obraId == activeObra.id).toList();
+  }
+
+  int get pendingSyncCount {
+    return _asistencias
+        .where((a) => a.hasPendingWrites || a.estadoSync == 'PENDIENTE_SYNC')
+        .length;
+  }
+
+  /// Effective latitude (returns obra coordinates when GPS simulation is ON).
+  double? get effectiveLatitud {
+    if (_simulateGpsInObra) return activeObra.latitud;
+    return _location.latitud;
+  }
+
+  /// Effective longitude (returns obra coordinates when GPS simulation is ON).
+  double? get effectiveLongitud {
+    if (_simulateGpsInObra) return activeObra.longitud;
+    return _location.longitud;
+  }
+
+  /// Current distance in meters to the active obra using Geolocator.distanceBetween.
+  double? get distanceToActiveObraMeters {
+    final lat = effectiveLatitud;
+    final lng = effectiveLongitud;
+    if (lat == null || lng == null) return null;
+    return locationService.calculateDistanceMeters(
+      startLat: lat,
+      startLng: lng,
+      endLat: activeObra.latitud,
+      endLng: activeObra.longitud,
+    );
+  }
+
+  bool get isWithinGeofence {
+    final dist = distanceToActiveObraMeters;
+    if (dist == null) return false;
+    return dist <= activeObra.radioMetros;
+  }
+
+  EmpleadoModel? getEmpleadoById(String id) {
+    for (final emp in _empleados) {
+      if (emp.id == id) return emp;
+    }
+    return null;
+  }
+
+  ObraModel? getObraById(String id) {
+    for (final obra in _obras) {
+      if (obra.id == id) return obra;
+    }
+    return null;
+  }
+
+  AsistenciaModel? getLastAsistenciaToday(String empleadoId) {
+    final now = DateTime.now();
+    for (final a in _asistencias) {
+      if (a.empleadoId == empleadoId &&
+          a.timestamp.year == now.year &&
+          a.timestamp.month == now.month &&
+          a.timestamp.day == now.day) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  int get trabajadoresPresentesHoyObraActiva {
+    final now = DateTime.now();
+    final presentIds = <String>{};
+    for (final a in _asistencias) {
+      if (a.obraId == activeObra.id &&
+          a.timestamp.year == now.year &&
+          a.timestamp.month == now.month &&
+          a.timestamp.day == now.day &&
+          a.esEntrada) {
+        presentIds.add(a.empleadoId);
+      }
+    }
+    return presentIds.length;
+  }
+
+  int get asistenciasHoyGlobal {
+    final now = DateTime.now();
+    return _asistencias
+        .where(
+          (a) =>
+              a.timestamp.year == now.year &&
+              a.timestamp.month == now.month &&
+              a.timestamp.day == now.day,
+        )
+        .length;
+  }
+
+  // -------------------- INITIALIZATION --------------------
+
+  Future<void> initialize() async {
+    if (_isInitialized) return;
+
+    // 1. Ensure default SHA-256 PIN hash & load local cache immediately (offline-first).
+    await cacheService.ensureDefaultPinHash();
+    _simulateGpsInObra = await cacheService.loadSimulateGps();
+
+    final cachedObras = await cacheService.loadObras();
+    if (cachedObras.isNotEmpty) _obras = cachedObras;
+    final cachedEmpleados = await cacheService.loadEmpleados();
+    if (cachedEmpleados.isNotEmpty) _empleados = cachedEmpleados;
+    final cachedAsistencias = await cacheService.loadAsistencias();
+    if (cachedAsistencias.isNotEmpty) _asistencias = cachedAsistencias;
+
+    // 2. Connectivity monitoring
+    _isOnline = await connectivityService.checkIsOnline();
+    _connectivitySub = connectivityService.onStatusChanged.listen((online) {
+      if (_isOnline != online) {
+        _isOnline = online;
+        notifyListeners();
+      }
+    });
+
+    // 3. Firebase Auth: keep existing privileged user or start anonymous session
+    await authService.ensureAnonymousSession();
+    _currentRole = authService.resolveRoleFromCurrentUser();
+    if (_currentRole != UserRole.kiosco) {
+      _currentIdentity = authService.currentUser?.email ?? _currentRole.label;
+    }
+
+    // 4. Seed initial obra/workers if empty in Firestore
+    await firestoreService.seedInitialDataIfNeeded();
+
+    // 5. Subscribe to real-time Firestore streams (backed by offline persistence)
+    _obrasSub = firestoreService.watchObras().listen(
+      (list) {
+        if (list.isNotEmpty) {
+          _obras = list;
+          cacheService.saveObras(list);
+          notifyListeners();
+        }
+      },
+      onError: (_) {},
+    );
+
+    _empleadosSub = firestoreService.watchEmpleados().listen(
+      (list) {
+        if (list.isNotEmpty) {
+          _empleados = list;
+          cacheService.saveEmpleados(list);
+          notifyListeners();
+        } else if (_empleados.isEmpty) {
+          notifyListeners();
+        }
+      },
+      onError: (_) {},
+    );
+
+    _asistenciasSub = firestoreService.watchAsistencias().listen(
+      (list) {
+        _asistencias = list;
+        cacheService.saveAsistencias(list);
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    // 6. Initial GPS fetch (non-blocking if slow)
+    unawaited(refreshLocation());
+
+    _isInitialized = true;
+    notifyListeners();
+  }
+
+  // -------------------- LOCATION / GEOFENCE --------------------
+
+  Future<void> refreshLocation() async {
+    _isRefreshingLocation = true;
+    notifyListeners();
+
+    final snap = await locationService.getCurrentLocation();
+    _location = snap;
+    _isRefreshingLocation = false;
+    notifyListeners();
+  }
+
+  Future<void> toggleSimulateGps(bool enabled) async {
+    _simulateGpsInObra = enabled;
+    await cacheService.saveSimulateGps(enabled);
+    notifyListeners();
+  }
+
+  void setActiveObra(String obraId) {
+    _activeObraId = obraId;
+    notifyListeners();
+  }
+
+  // -------------------- AUTH / RBAC --------------------
+
+  Future<AuthResult> loginWithPin(String pin) async {
+    final result = await authService.signInWithPin(pin);
+    if (result.success) {
+      _currentRole = result.role;
+      _currentIdentity = result.displayIdentity ?? 'Capataz (PIN)';
+      notifyListeners();
+    }
+    return result;
+  }
+
+  Future<AuthResult> loginWithEmailPassword(String email, String password) async {
+    final result = await authService.signInWithEmailPassword(
+      email: email,
+      password: password,
+    );
+    if (result.success) {
+      _currentRole = result.role;
+      _currentIdentity = result.displayIdentity ?? email;
+      notifyListeners();
+    }
+    return result;
+  }
+
+  Future<void> logoutToKiosco() async {
+    await authService.signOutToKiosco();
+    _currentRole = UserRole.kiosco;
+    _currentIdentity = 'Quiosco Obra';
+    notifyListeners();
+  }
+
+  // -------------------- ATTENDANCE REGISTRATION --------------------
+
+  Future<AsistenciaModel> registrarAsistencia({
+    required EmpleadoModel empleado,
+    required String tipo,
+    required double confianzaFacial,
+  }) async {
+    final obra = activeObra;
+    final lat = effectiveLatitud ?? obra.latitud;
+    final lng = effectiveLongitud ?? obra.longitud;
+    final dist = distanceToActiveObraMeters ?? 0.0;
+    final syncStatus = _isOnline ? 'SINCRONIZADO' : 'PENDIENTE_SYNC';
+
+    final draft = AsistenciaModel(
+      id: '',
+      empleadoId: empleado.id,
+      empleadoNombre: empleado.nombre,
+      obraId: obra.id,
+      tipo: tipo,
+      timestamp: DateTime.now(),
+      latitud: lat,
+      longitud: lng,
+      distanciaMetros: dist,
+      confianzaFacial: confianzaFacial,
+      estadoSync: syncStatus,
+      hasPendingWrites: !_isOnline,
+    );
+
+    final saved = await firestoreService.createAsistencia(draft);
+    _lastComprobante = saved;
+
+    // Optimistic local cache update in case stream hasn't emitted yet
+    if (!_asistencias.any((a) => a.id == saved.id)) {
+      _asistencias = [saved, ..._asistencias];
+      await cacheService.saveAsistencias(_asistencias);
+    }
+
+    notifyListeners();
+    return saved;
+  }
+
+  // -------------------- CRUD: EMPLEADOS --------------------
+
+  Future<EmpleadoModel> crearEmpleado({
+    required String nombre,
+    required String puesto,
+    required String cuadrilla,
+    required String obraId,
+    bool perfilFacialRegistrado = true,
+    String? fotoBase64,
+    List<double>? faceDescriptor,
+  }) async {
+    final draft = EmpleadoModel(
+      id: '',
+      nombre: nombre.trim(),
+      puesto: puesto.trim(),
+      cuadrilla: cuadrilla.trim(),
+      obraId: obraId,
+      activo: true,
+      perfilFacialRegistrado: perfilFacialRegistrado,
+      fotoBase64: fotoBase64,
+      faceDescriptor: faceDescriptor,
+      fechaAlta: DateTime.now(),
+    );
+    final created = await firestoreService.createEmpleado(draft);
+    if (!_empleados.any((e) => e.id == created.id)) {
+      _empleados = [..._empleados, created]
+        ..sort((a, b) => a.nombre.compareTo(b.nombre));
+      await cacheService.saveEmpleados(_empleados);
+      notifyListeners();
+    }
+    return created;
+  }
+
+  Future<void> actualizarEmpleado(EmpleadoModel empleado) async {
+    await firestoreService.updateEmpleado(empleado);
+    final idx = _empleados.indexWhere((e) => e.id == empleado.id);
+    if (idx != -1) {
+      final copy = [..._empleados];
+      copy[idx] = empleado;
+      _empleados = copy;
+      await cacheService.saveEmpleados(_empleados);
+      notifyListeners();
+    }
+  }
+
+  Future<void> eliminarEmpleado(String empleadoId) async {
+    await firestoreService.deleteEmpleado(empleadoId);
+    _empleados = _empleados.where((e) => e.id != empleadoId).toList();
+    await cacheService.saveEmpleados(_empleados);
+    notifyListeners();
+  }
+
+  // -------------------- CRUD: OBRAS --------------------
+
+  Future<void> guardarObra(ObraModel obra) async {
+    await firestoreService.saveObra(obra);
+    final idx = _obras.indexWhere((o) => o.id == obra.id);
+    if (idx != -1) {
+      final copy = [..._obras];
+      copy[idx] = obra;
+      _obras = copy;
+    } else if (obra.id.isNotEmpty) {
+      _obras = [..._obras, obra];
+    }
+    await cacheService.saveObras(_obras);
+    notifyListeners();
+  }
+
+  // -------------------- CRUD: ASISTENCIAS (ADMIN) --------------------
+
+  Future<void> actualizarAsistenciaConAuditoria({
+    required AsistenciaModel asistencia,
+    required String nuevoTipo,
+    required DateTime nuevoTimestamp,
+    required String motivoAuditoria,
+  }) async {
+    final editor = _currentIdentity.isNotEmpty
+        ? _currentIdentity
+        : 'admin@constructcheck.mx';
+    await firestoreService.updateAsistenciaAudited(
+      original: asistencia,
+      newTipo: nuevoTipo,
+      newTimestamp: nuevoTimestamp,
+      editadoPor: editor,
+      motivoAuditoria: motivoAuditoria,
+    );
+    final idx = _asistencias.indexWhere((a) => a.id == asistencia.id);
+    if (idx != -1) {
+      final copy = [..._asistencias];
+      copy[idx] = asistencia.copyWith(
+        tipo: nuevoTipo,
+        timestamp: nuevoTimestamp,
+        editadoPor: editor,
+        motivoAuditoria: motivoAuditoria.trim(),
+        fechaEdicion: DateTime.now(),
+      );
+      _asistencias = copy;
+      await cacheService.saveAsistencias(_asistencias);
+      notifyListeners();
+    }
+  }
+
+  Future<void> eliminarAsistencia(String asistenciaId) async {
+    await firestoreService.deleteAsistencia(asistenciaId);
+    _asistencias = _asistencias.where((a) => a.id != asistenciaId).toList();
+    await cacheService.saveAsistencias(_asistencias);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _connectivitySub?.cancel();
+    _obrasSub?.cancel();
+    _empleadosSub?.cancel();
+    _asistenciasSub?.cancel();
+    super.dispose();
+  }
+}
