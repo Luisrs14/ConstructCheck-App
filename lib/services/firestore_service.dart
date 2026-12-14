@@ -163,8 +163,59 @@ class FirestoreService {
         ? _asistenciasRef.doc()
         : _asistenciasRef.doc(asistencia.id);
     final toSave = asistencia.copyWith(id: docRef.id);
-    await _offlineSafeWrite(docRef.set(toSave.toFirestoreMap()));
+    // Persist 'SINCRONIZADO' as the server value; while queued offline,
+    // Firestore metadata.hasPendingWrites == true automatically marks it PENDIENTE_SYNC.
+    final payload = toSave.copyWith(estadoSync: 'SINCRONIZADO').toFirestoreMap();
+    await _offlineSafeWrite(docRef.set(payload));
     return toSave;
+  }
+
+  /// Forces Firestore network reconnection, flushes local offline queue,
+  /// and fetches fresh server snapshots.
+  Future<({List<ObraModel> obras, List<EmpleadoModel> empleados, List<AsistenciaModel> asistencias})>
+      forceSyncWithServer({required bool isAdmin}) async {
+    await _db.enableNetwork();
+    await _db.waitForPendingWrites().timeout(const Duration(seconds: 12));
+
+    const serverOnly = GetOptions(source: Source.server);
+    final obrasSnap =
+        await _obrasRef.get(serverOnly).timeout(const Duration(seconds: 10));
+    final empleadosSnap = await _empleadosRef
+        .get(serverOnly)
+        .timeout(const Duration(seconds: 10));
+    final asistenciasSnap = await _asistenciasRef
+        .orderBy('timestamp', descending: true)
+        .limit(300)
+        .get(serverOnly)
+        .timeout(const Duration(seconds: 10));
+
+    // If Admin runs manual sync, also clean up any legacy docs whose text field
+    // still reads 'PENDIENTE_SYNC' even though they are already on the server.
+    if (isAdmin) {
+      final batch = _db.batch();
+      int legacyFixes = 0;
+      for (final doc in asistenciasSnap.docs) {
+        if (doc.data()['estadoSync'] == 'PENDIENTE_SYNC') {
+          batch.update(doc.reference, {'estadoSync': 'SINCRONIZADO'});
+          legacyFixes++;
+        }
+      }
+      if (legacyFixes > 0) {
+        await batch.commit().timeout(const Duration(seconds: 8));
+      }
+    }
+
+    final obras = obrasSnap.docs
+        .map((doc) => ObraModel.fromMap(doc.id, doc.data()))
+        .toList();
+    final empleados = empleadosSnap.docs
+        .map((doc) => EmpleadoModel.fromMap(doc.id, doc.data()))
+        .toList()
+      ..sort((a, b) => a.nombre.compareTo(b.nombre));
+    final asistencias =
+        asistenciasSnap.docs.map(AsistenciaModel.fromFirestore).toList();
+
+    return (obras: obras, empleados: empleados, asistencias: asistencias);
   }
 
   Future<void> updateAsistenciaAudited({

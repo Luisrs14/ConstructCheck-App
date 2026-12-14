@@ -50,6 +50,18 @@ class _AdminScreenState extends State<AdminScreen>
     }
   }
 
+  Future<void> _sincronizarManual() async {
+    final res = await context.read<AppProvider>().sincronizarAhora();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor:
+            res.success ? AppTheme.greenSuccess : AppTheme.orangeAction,
+        content: Text(res.message),
+      ),
+    );
+  }
+
   Future<void> _volverAKiosco() async {
     await context.read<AppProvider>().logoutToKiosco();
     if (mounted) context.go('/kiosco');
@@ -702,6 +714,20 @@ class _AdminScreenState extends State<AdminScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Sincronizar con Firestore ahora',
+            onPressed: provider.isSyncing ? null : _sincronizarManual,
+            icon: provider.isSyncing
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.sync_rounded, color: Colors.white),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: NetworkStatusBadge(
@@ -721,34 +747,72 @@ class _AdminScreenState extends State<AdminScreen>
       ),
       body: Column(
         children: [
-          // Consolidated Global Metrics Strip
+          // Consolidated Global Metrics Strip + Manual Sync Action
           Container(
             color: AppTheme.navyPrimary.withValues(alpha: 0.06),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
+            child: Column(
               children: [
-                _AdminMetric(
-                  label: 'Obras',
-                  value: '${obras.length}',
-                  color: AppTheme.navyPrimary,
+                Row(
+                  children: [
+                    _AdminMetric(
+                      label: 'Obras',
+                      value: '${obras.length}',
+                      color: AppTheme.navyPrimary,
+                    ),
+                    const SizedBox(width: 8),
+                    _AdminMetric(
+                      label: 'Empleados',
+                      value: '${provider.empleados.length}',
+                      color: AppTheme.navyLight,
+                    ),
+                    const SizedBox(width: 8),
+                    _AdminMetric(
+                      label: 'Checadas Hoy',
+                      value: '${provider.asistenciasHoyGlobal}',
+                      color: AppTheme.greenSuccess,
+                    ),
+                    const SizedBox(width: 8),
+                    _AdminMetric(
+                      label: 'Pend. Sync',
+                      value: '${provider.pendingSyncCount}',
+                      color: AppTheme.orangeAction,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                _AdminMetric(
-                  label: 'Empleados',
-                  value: '${provider.empleados.length}',
-                  color: AppTheme.navyLight,
-                ),
-                const SizedBox(width: 8),
-                _AdminMetric(
-                  label: 'Checadas Hoy',
-                  value: '${provider.asistenciasHoyGlobal}',
-                  color: AppTheme.greenSuccess,
-                ),
-                const SizedBox(width: 8),
-                _AdminMetric(
-                  label: 'Pend. Sync',
-                  value: '${provider.pendingSyncCount}',
-                  color: AppTheme.orangeAction,
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                      backgroundColor: Colors.white,
+                      foregroundColor: provider.pendingSyncCount > 0
+                          ? AppTheme.orangeAction
+                          : AppTheme.navyPrimary,
+                      side: BorderSide(
+                        color: provider.pendingSyncCount > 0
+                            ? AppTheme.orangeAction
+                            : AppTheme.navyPrimary,
+                        width: 1.5,
+                      ),
+                    ),
+                    onPressed: provider.isSyncing ? null : _sincronizarManual,
+                    icon: provider.isSyncing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync_rounded, size: 19),
+                    label: Text(
+                      provider.isSyncing
+                          ? 'Sincronizando con Firestore...'
+                          : provider.pendingSyncCount > 0
+                              ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
+                              : 'Sincronizar con Cloud Firestore',
+                    ),
+                  ),
                 ),
               ],
             ),

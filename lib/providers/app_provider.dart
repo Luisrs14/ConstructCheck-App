@@ -28,6 +28,7 @@ class AppProvider extends ChangeNotifier {
 
   bool _isInitialized = false;
   bool _isOnline = true;
+  bool _isSyncing = false;
   bool _simulateGpsInObra = false;
   bool _isRefreshingLocation = false;
   UserRole _currentRole = UserRole.kiosco;
@@ -37,6 +38,7 @@ class AppProvider extends ChangeNotifier {
   List<ObraModel> _obras = [ObraModel.defaultObra];
   List<EmpleadoModel> _empleados = [];
   List<AsistenciaModel> _asistencias = [];
+  Map<String, String> _demoPasswords = {};
   LocationSnapshot _location = const LocationSnapshot();
   AsistenciaModel? _lastComprobante;
 
@@ -49,6 +51,7 @@ class AppProvider extends ChangeNotifier {
 
   bool get isInitialized => _isInitialized;
   bool get isOnline => _isOnline;
+  bool get isSyncing => _isSyncing;
   bool get simulateGpsInObra => _simulateGpsInObra;
   bool get isRefreshingLocation => _isRefreshingLocation;
   UserRole get currentRole => _currentRole;
@@ -57,6 +60,7 @@ class AppProvider extends ChangeNotifier {
   List<ObraModel> get obras => List.unmodifiable(_obras);
   List<EmpleadoModel> get empleados => List.unmodifiable(_empleados);
   List<AsistenciaModel> get asistencias => List.unmodifiable(_asistencias);
+  Map<String, String> get demoPasswords => Map.unmodifiable(_demoPasswords);
   LocationSnapshot get location => _location;
   AsistenciaModel? get lastComprobante => _lastComprobante;
 
@@ -79,7 +83,7 @@ class AppProvider extends ChangeNotifier {
 
   int get pendingSyncCount {
     return _asistencias
-        .where((a) => a.hasPendingWrites || a.estadoSync == 'PENDIENTE_SYNC')
+        .where((a) => a.hasPendingWrites)
         .length;
   }
 
@@ -176,6 +180,7 @@ class AppProvider extends ChangeNotifier {
     // 1. Ensure default SHA-256 PIN hash & load local cache immediately (offline-first).
     await cacheService.ensureDefaultPinHash();
     _simulateGpsInObra = await cacheService.loadSimulateGps();
+    _demoPasswords = await cacheService.loadDemoPasswords();
 
     final cachedObras = await cacheService.loadObras();
     if (cachedObras.isNotEmpty) _obras = cachedObras;
@@ -190,6 +195,9 @@ class AppProvider extends ChangeNotifier {
       if (_isOnline != online) {
         _isOnline = online;
         notifyListeners();
+        if (online) {
+          unawaited(sincronizarAhora());
+        }
       }
     });
 
@@ -287,9 +295,77 @@ class AppProvider extends ChangeNotifier {
     if (result.success) {
       _currentRole = result.role;
       _currentIdentity = result.displayIdentity ?? email;
+      await saveDemoPassword(email, password);
       notifyListeners();
     }
     return result;
+  }
+
+  Future<void> saveDemoPassword(String email, String password) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail.isEmpty) return;
+    await cacheService.saveDemoPassword(cleanEmail, password);
+    _demoPasswords = {
+      ..._demoPasswords,
+      cleanEmail: password,
+    };
+    notifyListeners();
+  }
+
+  /// Manually forces Firestore synchronization and flushes offline pending writes.
+  Future<({bool success, String message})> sincronizarAhora() async {
+    if (_isSyncing) {
+      return (success: false, message: 'Sincronización ya en progreso...');
+    }
+
+    _isSyncing = true;
+    notifyListeners();
+
+    try {
+      final online = await connectivityService.checkIsOnline();
+      _isOnline = online;
+      if (!online) {
+        _isSyncing = false;
+        notifyListeners();
+        return (
+          success: false,
+          message:
+              'Sin conexión a internet. Los registros permanecen seguros en cola local.',
+        );
+      }
+
+      await authService.ensureAnonymousSession();
+      final result = await firestoreService.forceSyncWithServer(
+        isAdmin: _currentRole == UserRole.admin,
+      );
+
+      if (result.obras.isNotEmpty) {
+        _obras = result.obras;
+        await cacheService.saveObras(_obras);
+      }
+      if (result.empleados.isNotEmpty) {
+        _empleados = result.empleados;
+        await cacheService.saveEmpleados(_empleados);
+      }
+      _asistencias = result.asistencias;
+      await cacheService.saveAsistencias(_asistencias);
+
+      _isSyncing = false;
+      notifyListeners();
+      return (
+        success: true,
+        message:
+            'Sincronización completada con Cloud Firestore ($pendingSyncCount pendientes).',
+      );
+    } catch (e) {
+      _isSyncing = false;
+      notifyListeners();
+      return (
+        success: false,
+        message:
+            'No se pudo completar la sincronización ahora. Verifica tu señal o intenta de nuevo.',
+      );
+    }
   }
 
   Future<void> logoutToKiosco() async {

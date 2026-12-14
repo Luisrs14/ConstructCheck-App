@@ -294,6 +294,18 @@ class _CapatazScreenState extends State<CapatazScreen>
     }
   }
 
+  Future<void> _sincronizarManual() async {
+    final res = await context.read<AppProvider>().sincronizarAhora();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor:
+            res.success ? AppTheme.greenSuccess : AppTheme.orangeAction,
+        content: Text(res.message),
+      ),
+    );
+  }
+
   Future<void> _volverAKiosco() async {
     await context.read<AppProvider>().logoutToKiosco();
     if (mounted) context.go('/kiosco');
@@ -324,6 +336,20 @@ class _CapatazScreenState extends State<CapatazScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Sincronizar con Firestore ahora',
+            onPressed: provider.isSyncing ? null : _sincronizarManual,
+            icon: provider.isSyncing
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.sync_rounded, color: Colors.white),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: NetworkStatusBadge(
@@ -343,33 +369,71 @@ class _CapatazScreenState extends State<CapatazScreen>
       ),
       body: Column(
         children: [
-          // Top KPIs Strip
+          // Top KPIs Strip + Manual Sync Action
           Container(
             color: AppTheme.navyPrimary.withValues(alpha: 0.06),
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-            child: Row(
+            child: Column(
               children: [
-                Expanded(
-                  child: _KpiTile(
-                    icon: Icons.groups_rounded,
-                    color: AppTheme.greenSuccess,
-                    label: 'Presentes Hoy',
-                    value: '$presentes / $totalPersonal',
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _KpiTile(
+                        icon: Icons.groups_rounded,
+                        color: AppTheme.greenSuccess,
+                        label: 'Presentes Hoy',
+                        value: '$presentes / $totalPersonal',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _KpiTile(
+                        icon: provider.isOnline
+                            ? Icons.cloud_done_rounded
+                            : Icons.cloud_off_rounded,
+                        color: provider.pendingSyncCount > 0 || !provider.isOnline
+                            ? AppTheme.orangeAction
+                            : AppTheme.navyPrimary,
+                        label: 'Sincronización',
+                        value: provider.pendingSyncCount > 0
+                            ? '${provider.pendingSyncCount} pendientes'
+                            : (provider.isOnline ? 'Al día' : 'Modo Local'),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _KpiTile(
-                    icon: provider.isOnline
-                        ? Icons.cloud_done_rounded
-                        : Icons.cloud_off_rounded,
-                    color: provider.isOnline
-                        ? AppTheme.navyPrimary
-                        : AppTheme.orangeAction,
-                    label: 'Sincronización',
-                    value: provider.pendingSyncCount > 0
-                        ? '${provider.pendingSyncCount} pendientes'
-                        : (provider.isOnline ? 'Al día' : 'Modo Local'),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                      backgroundColor: Colors.white,
+                      foregroundColor: provider.pendingSyncCount > 0
+                          ? AppTheme.orangeAction
+                          : AppTheme.navyPrimary,
+                      side: BorderSide(
+                        color: provider.pendingSyncCount > 0
+                            ? AppTheme.orangeAction
+                            : AppTheme.navyPrimary,
+                        width: 1.5,
+                      ),
+                    ),
+                    onPressed: provider.isSyncing ? null : _sincronizarManual,
+                    icon: provider.isSyncing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync_rounded, size: 19),
+                    label: Text(
+                      provider.isSyncing
+                          ? 'Sincronizando con Firestore...'
+                          : provider.pendingSyncCount > 0
+                              ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
+                              : 'Sincronizar con Cloud Firestore',
+                    ),
                   ),
                 ),
               ],

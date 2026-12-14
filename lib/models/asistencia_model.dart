@@ -60,8 +60,8 @@ class AsistenciaModel {
   ) {
     final data = doc.data() ?? {};
     final pending = doc.metadata.hasPendingWrites;
-    final storedSync = (data['estadoSync'] as String?) ?? 'SINCRONIZADO';
-    final effectiveSync = pending ? 'PENDIENTE_SYNC' : storedSync;
+    // Firestore metadata is the source of truth: once uploaded, hasPendingWrites is false.
+    final effectiveSync = pending ? 'PENDIENTE_SYNC' : 'SINCRONIZADO';
 
     return AsistenciaModel(
       id: doc.id,

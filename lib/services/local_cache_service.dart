@@ -12,6 +12,7 @@ class LocalCacheService {
   static const String _keyAsistencias = 'cc_cache_asistencias';
   static const String _keyCapatazPinHash = 'cc_capataz_pin_sha256';
   static const String _keySimulateGps = 'cc_simulate_gps';
+  static const String _keyDemoPasswords = 'cc_demo_passwords';
 
   /// Precomputed SHA-256 digest of default site PIN (never stored in plaintext).
   static const String _defaultPinSha256 =
@@ -106,5 +107,25 @@ class LocalCacheService {
   Future<void> saveSimulateGps(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keySimulateGps, value);
+  }
+
+  /// Stores test-mode passwords locally so the demo login screen can display them.
+  Future<void> saveDemoPassword(String email, String password) async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = await loadDemoPasswords();
+    map[email.trim().toLowerCase()] = password;
+    await prefs.setString(_keyDemoPasswords, jsonEncode(map));
+  }
+
+  Future<Map<String, String>> loadDemoPasswords() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyDemoPasswords);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      return {};
+    }
   }
 }

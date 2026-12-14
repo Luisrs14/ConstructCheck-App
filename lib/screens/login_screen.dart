@@ -91,6 +91,136 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
+  Future<void> _editDemoPassword(String email, String? currentPassword) async {
+    final ctrl = TextEditingController(text: currentPassword ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Guardar Contraseña (Modo Prueba)',
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              email,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppTheme.navyPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(
+                labelText: 'Contraseña actual en Firebase',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(100, 44),
+              backgroundColor: AppTheme.navyPrimary,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true && mounted) {
+      await context.read<AppProvider>().saveDemoPassword(email, ctrl.text);
+    }
+    ctrl.dispose();
+  }
+
+  Widget _buildDemoAccountTile({
+    required String roleLabel,
+    required String email,
+    required String? password,
+    required IconData icon,
+  }) {
+    final hasPass = password != null && password.isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: AppTheme.navyPrimary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$roleLabel: $email',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.navyPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  hasPass
+                      ? 'Contraseña actual: $password'
+                      : 'Contraseña: (inicia sesión una vez o toca el lápiz)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: hasPass
+                        ? AppTheme.greenSuccess
+                        : AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Editar contraseña de prueba',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.edit_outlined,
+              size: 18,
+              color: AppTheme.textSecondary,
+            ),
+            onPressed: () => _editDemoPassword(email, password),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 36),
+            ),
+            onPressed: () {
+              _emailController.text = email;
+              if (hasPass) {
+                _passwordController.text = password;
+              }
+            },
+            child: const Text(
+              'Usar',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
@@ -306,34 +436,57 @@ class _LoginScreenState extends State<LoginScreen>
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.admin_panel_settings_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('admin@constructcheck.mx'),
-                            onPressed: () {
-                              _emailController.text = 'admin@constructcheck.mx';
-                            },
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.navyPrimary.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppTheme.navyPrimary.withValues(alpha: 0.2),
                           ),
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.engineering_rounded,
-                              size: 16,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.science_outlined,
+                                  size: 17,
+                                  color: AppTheme.navyPrimary,
+                                ),
+                                SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'MODO PRUEBA — PERFILES Y CONTRASEÑAS',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.navyPrimary,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            label: const Text('capataz@constructcheck.mx'),
-                            onPressed: () {
-                              _emailController.text =
-                                  'capataz@constructcheck.mx';
-                            },
-                          ),
-                        ],
+                            _buildDemoAccountTile(
+                              roleLabel: 'Admin',
+                              email: 'admin@constructcheck.mx',
+                              password: provider
+                                  .demoPasswords['admin@constructcheck.mx'],
+                              icon: Icons.admin_panel_settings_rounded,
+                            ),
+                            _buildDemoAccountTile(
+                              roleLabel: 'Capataz',
+                              email: 'capataz@constructcheck.mx',
+                              password: provider
+                                  .demoPasswords['capataz@constructcheck.mx'],
+                              icon: Icons.engineering_rounded,
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 18),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.navyPrimary,
