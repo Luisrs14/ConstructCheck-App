@@ -28,12 +28,20 @@ class FaceEnrollmentSheet extends StatefulWidget {
 }
 
 class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
-  static const int _requiredAngles = 4;
+  static const int _requiredAngles = 5;
   static const List<String> _poseInstructions = [
-    'Ángulo 1/4: Mira de frente a la cámara',
-    'Ángulo 2/4: Gira ligeramente a la izquierda',
-    'Ángulo 3/4: Gira ligeramente a la derecha',
-    'Ángulo 4/4: Inclina el rostro ligeramente hacia arriba',
+    'Foto 1/5 (Principal): Mira de frente a la cámara',
+    'Foto 2/5: Mira ligeramente hacia arriba',
+    'Foto 3/5: Mira ligeramente hacia abajo',
+    'Foto 4/5: Mira ligeramente a la izquierda',
+    'Foto 5/5: Mira ligeramente a la derecha',
+  ];
+  static const List<IconData> _poseIcons = [
+    Icons.center_focus_strong_rounded,
+    Icons.arrow_upward_rounded,
+    Icons.arrow_downward_rounded,
+    Icons.arrow_back_rounded,
+    Icons.arrow_forward_rounded,
   ];
 
   final FaceDetectionService _faceService = FaceDetectionService();
@@ -171,7 +179,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
         faceDescriptor: _capturedTemplates.first,
         faceTemplates: List<List<double>>.from(_capturedTemplates),
         summary:
-            'Mapa facial completo guardado (${_capturedTemplates.length} ángulos).',
+            'Mapa facial completo guardado (${_capturedTemplates.length} fotos: frente + 4 direcciones).',
       ),
     );
   }
@@ -201,7 +209,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Registro Facial Completo (4 Ángulos)',
+                        'Registro Facial (5 Fotos)',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w900,
@@ -233,7 +241,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
             ),
             const SizedBox(height: 10),
 
-            // 4-angle mapping progress bar
+            // 5-photo mapping progress bar
             Row(
               children: List.generate(_requiredAngles, (i) {
                 final done = i < _capturedTemplates.length;
@@ -242,7 +250,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                   child: Container(
                     height: 6,
                     margin: EdgeInsets.only(
-                      right: i < _requiredAngles - 1 ? 6 : 0,
+                      right: i < _requiredAngles - 1 ? 5 : 0,
                     ),
                     decoration: BoxDecoration(
                       color: done
@@ -257,14 +265,36 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
               }),
             ),
             const SizedBox(height: 10),
-            Text(
-              _poseInstructions[stepIdx],
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w900,
-                color: AppTheme.navyPrimary,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: stepIdx == 0
+                        ? AppTheme.navyPrimary
+                        : AppTheme.orangeAction,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    _poseIcons[stepIdx],
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _poseInstructions[stepIdx],
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.navyPrimary,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
 
@@ -345,7 +375,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
               )
             else
               const Text(
-                'Registra los 4 ángulos para crear un mapa único y evitar suplantaciones.',
+                'Captura frente (principal) + arriba, abajo, izquierda y derecha para máxima precisión.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
@@ -372,8 +402,8 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                     : const Icon(Icons.face_retouching_natural_rounded),
                 label: Text(
                   _capturing
-                      ? 'MAPEANDO ÁNGULO...'
-                      : 'CAPTURAR ÁNGULO ${_capturedTemplates.length + 1} DE $_requiredAngles',
+                      ? 'PROCESANDO FOTO...'
+                      : 'CAPTURAR FOTO ${_capturedTemplates.length + 1} DE $_requiredAngles',
                 ),
               ),
           ],

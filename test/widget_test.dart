@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
@@ -63,83 +65,93 @@ void main() {
     expect(diffResult.combinedPercent, lessThan(70.0));
   });
 
-  test('Circular3dLivenessTracker approves real 3D circular head motion and rejects tilted flat 2D photo & static photo', () {
-    final t0 = DateTime(2026, 12, 15, 16, 0, 0);
+  test(
+    'RandomDirectional3dTracker uses 4 unique non-repeatable directions, passes real 3D motion, and rejects flat 2D & static photos',
+    () {
+      final t0 = DateTime(2026, 12, 15, 16, 0, 0);
 
-    // 1. REAL 3D HUMAN moving head in circles: strong projective nose parallax & cheek asymmetry
-    final realTracker = Circular3dLivenessTracker();
-    final realCircleSteps = [
-      (yaw: 0.0, pitch: 11.0, hNose: 0.50, vNose: 0.38, asym: 0.00), // Top
-      (yaw: -14.0, pitch: 2.0, hNose: 0.66, vNose: 0.46, asym: 0.22), // Right
-      (yaw: 0.0, pitch: -11.0, hNose: 0.50, vNose: 0.56, asym: 0.00), // Bottom
-      (yaw: 14.0, pitch: 0.0, hNose: 0.34, vNose: 0.46, asym: -0.22), // Left
-    ];
-    bool realConfirmed = false;
-    for (int i = 0; i < realCircleSteps.length; i++) {
-      final s = realCircleSteps[i];
-      final res = realTracker.update(
-        trackingId: 10,
-        yawDeg: s.yaw,
-        pitchDeg: s.pitch,
-        horizNoseRatio: s.hNose,
-        vertNoseRatio: s.vNose,
-        cheekAsymmetry: s.asym,
-        leftEyeOpen: 0.88,
-        rightEyeOpen: 0.89,
-        meshDepthRatio: 0.24,
-        nowOverride: t0.add(Duration(seconds: i + 1)),
-      );
-      realConfirmed = res.confirmed;
-    }
-    expect(realConfirmed, isTrue);
+      // 1. REAL 3D HUMAN following the 4 unique random directions in order
+      final realTracker = RandomDirectional3dTracker(random: math.Random(42));
+      expect(realTracker.sequence.length, 4);
+      expect(realTracker.sequence.toSet().length, 4); // Non-repeatable!
 
-    // 2. ATTACK A: Flat 2D photo tilted in circles (affine invariance: nose ratios stay ~constant!)
-    final tiltedPhotoTracker = Circular3dLivenessTracker();
-    final flatCircleSteps = [
-      (yaw: 0.0, pitch: 11.0, hNose: 0.50, vNose: 0.46, asym: 0.01),
-      (yaw: -14.0, pitch: 0.0, hNose: 0.52, vNose: 0.46, asym: 0.03),
-      (yaw: 0.0, pitch: -11.0, hNose: 0.50, vNose: 0.47, asym: 0.01),
-      (yaw: 14.0, pitch: 0.0, hNose: 0.48, vNose: 0.46, asym: -0.02),
-    ];
-    bool flatRejected = false;
-    for (int i = 0; i < flatCircleSteps.length; i++) {
-      final s = flatCircleSteps[i];
-      final res = tiltedPhotoTracker.update(
-        trackingId: 20,
-        yawDeg: s.yaw,
-        pitchDeg: s.pitch,
-        horizNoseRatio: s.hNose,
-        vertNoseRatio: s.vNose,
-        cheekAsymmetry: s.asym,
-        leftEyeOpen: 0.90,
-        rightEyeOpen: 0.90,
-        meshDepthRatio: 0.16,
-        nowOverride: t0.add(Duration(seconds: i + 1)),
-      );
-      expect(res.confirmed, isFalse);
-      flatRejected = res.rejectedSpoof;
-    }
-    expect(flatRejected, isTrue);
+      final realPoseByDir = <LookDirection,
+          ({double yaw, double pitch, double hNose, double vNose, double asym})>{
+        LookDirection.up: (yaw: 0.0, pitch: 10.5, hNose: 0.50, vNose: 0.38, asym: 0.00),
+        LookDirection.down: (yaw: 0.0, pitch: -10.5, hNose: 0.50, vNose: 0.56, asym: 0.00),
+        LookDirection.left: (yaw: 13.5, pitch: 0.0, hNose: 0.34, vNose: 0.46, asym: -0.22),
+        LookDirection.right: (yaw: -13.5, pitch: 0.0, hNose: 0.66, vNose: 0.46, asym: 0.22),
+      };
 
-    // 3. ATTACK B: Static photo held still for 13 seconds -> locks as rejected spoof!
-    final staticTracker = Circular3dLivenessTracker();
-    bool staticRejected = false;
-    for (int sec = 0; sec <= 13; sec++) {
-      final res = staticTracker.update(
-        trackingId: 30,
-        yawDeg: 1.0,
-        pitchDeg: 0.5,
-        horizNoseRatio: 0.50,
-        vertNoseRatio: 0.46,
-        cheekAsymmetry: 0.01,
-        leftEyeOpen: 0.92,
-        rightEyeOpen: 0.91,
-        meshDepthRatio: 0.18,
-        nowOverride: t0.add(Duration(seconds: sec)),
-      );
-      expect(res.confirmed, isFalse);
-      staticRejected = res.rejectedSpoof;
-    }
-    expect(staticRejected, isTrue);
-  });
+      bool realPassed = false;
+      LivenessPhase lastPhase = LivenessPhase.directionalChallenge;
+      for (int i = 0; i < 4; i++) {
+        final target = realTracker.currentTarget!;
+        final pose = realPoseByDir[target]!;
+        final res = realTracker.update(
+          trackingId: 10,
+          yawDeg: pose.yaw,
+          pitchDeg: pose.pitch,
+          horizNoseRatio: pose.hNose,
+          vertNoseRatio: pose.vNose,
+          cheekAsymmetry: pose.asym,
+          meshDepthRatio: 0.24,
+          nowOverride: t0.add(Duration(seconds: i + 1)),
+        );
+        realPassed = res.directionsPassed;
+        lastPhase = res.phase;
+      }
+      expect(realPassed, isTrue);
+      expect(lastPhase, LivenessPhase.holdStillFrontal);
+      expect(realTracker.progressState.allCompleted, isTrue);
+
+      // 2. ATTACK A: Flat 2D photo tilted in all 4 requested directions (affine invariance -> no parallax)
+      final flatTracker = RandomDirectional3dTracker(random: math.Random(7));
+      final flatPoseByDir = <LookDirection,
+          ({double yaw, double pitch, double hNose, double vNose, double asym})>{
+        LookDirection.up: (yaw: 0.0, pitch: 10.5, hNose: 0.50, vNose: 0.46, asym: 0.01),
+        LookDirection.down: (yaw: 0.0, pitch: -10.5, hNose: 0.50, vNose: 0.47, asym: 0.01),
+        LookDirection.left: (yaw: 13.5, pitch: 0.0, hNose: 0.48, vNose: 0.46, asym: -0.02),
+        LookDirection.right: (yaw: -13.5, pitch: 0.0, hNose: 0.52, vNose: 0.46, asym: 0.02),
+      };
+
+      bool flatRejected = false;
+      for (int i = 0; i < 4; i++) {
+        final target = flatTracker.currentTarget!;
+        final pose = flatPoseByDir[target]!;
+        final res = flatTracker.update(
+          trackingId: 20,
+          yawDeg: pose.yaw,
+          pitchDeg: pose.pitch,
+          horizNoseRatio: pose.hNose,
+          vertNoseRatio: pose.vNose,
+          cheekAsymmetry: pose.asym,
+          meshDepthRatio: 0.16,
+          nowOverride: t0.add(Duration(seconds: i + 1)),
+        );
+        expect(res.directionsPassed, isFalse);
+        flatRejected = res.rejectedSpoof;
+      }
+      expect(flatRejected, isTrue);
+
+      // 3. ATTACK B: Static photo held still for 13 seconds -> timeout spoof rejection
+      final staticTracker = RandomDirectional3dTracker(random: math.Random(99));
+      bool staticRejected = false;
+      for (int sec = 0; sec <= 13; sec++) {
+        final res = staticTracker.update(
+          trackingId: 30,
+          yawDeg: 1.0,
+          pitchDeg: 0.5,
+          horizNoseRatio: 0.50,
+          vertNoseRatio: 0.46,
+          cheekAsymmetry: 0.01,
+          meshDepthRatio: 0.18,
+          nowOverride: t0.add(Duration(seconds: sec)),
+        );
+        expect(res.directionsPassed, isFalse);
+        staticRejected = res.rejectedSpoof;
+      }
+      expect(staticRejected, isTrue);
+    },
+  );
 }

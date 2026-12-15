@@ -45,8 +45,11 @@ class _EscanerScreenState extends State<EscanerScreen> {
   List<List<double>> _referenceTemplates = [];
   List<List<double>> _otherEmployeesTemplates = [];
   bool _isPreparingProfile = true;
-  int _consecutiveMatches = 0;
-  int _consecutiveMismatches = 0;
+
+  // Fading directional arrow indicator (fades out to preserve camera visibility)
+  LookDirection? _activeArrowDirection;
+  double _arrowOpacity = 0.0;
+  Timer? _arrowFadeTimer;
 
   // Final locked verdict (stays fixed on screen until user taps "Reintentar")
   _ScanVerdict _verdict = _ScanVerdict.scanning;
@@ -87,17 +90,35 @@ class _EscanerScreenState extends State<EscanerScreen> {
     });
   }
 
+  void _triggerFadingArrow(LookDirection dir) {
+    _arrowFadeTimer?.cancel();
+    _activeArrowDirection = dir;
+    _arrowOpacity = 0.92;
+    _arrowFadeTimer = Timer(const Duration(milliseconds: 950), () {
+      if (mounted &&
+          _verdict == _ScanVerdict.scanning &&
+          _activeArrowDirection == dir) {
+        setState(() => _arrowOpacity = 0.14);
+      }
+    });
+  }
+
+  void _clearFadingArrow() {
+    _arrowFadeTimer?.cancel();
+    _activeArrowDirection = null;
+    _arrowOpacity = 0.0;
+  }
+
   void _retryVerification() {
     _faceService.resetLivenessChallenge();
+    _clearFadingArrow();
     setState(() {
       _verdict = _referenceTemplates.isEmpty
           ? _ScanVerdict.rejectedNoProfile
           : _ScanVerdict.scanning;
       _lockedVerdictDetail = _referenceTemplates.isEmpty
-          ? 'Este perfil no tiene mapeo facial de 4 ángulos registrado. Enrólalo en Capataz o Admin.'
+          ? 'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo en Capataz o Admin.'
           : null;
-      _consecutiveMatches = 0;
-      _consecutiveMismatches = 0;
       _analysis = FaceAnalysisResult.empty;
     });
   }
@@ -153,7 +174,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         if (_referenceTemplates.isEmpty) {
           _verdict = _ScanVerdict.rejectedNoProfile;
           _lockedVerdictDetail =
-              'Este perfil no tiene mapeo facial de 4 ángulos registrado. Enrólalo primero en Capataz o Admin.';
+              'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo primero en Capataz o Admin.';
         }
       });
     }
@@ -234,38 +255,43 @@ class _EscanerScreenState extends State<EscanerScreen> {
       setState(() {
         _analysis = result;
 
-        // 1. Spoof / flat photo detected -> LOCK final rejection on screen
+        // 1. Spoof / flat photo / timeout detected -> LOCK final rejection on screen
         if (result.phase == LivenessPhase.spoofRejected ||
             result.suspectedStaticSpoof) {
+          _clearFadingArrow();
           _verdict = _ScanVerdict.rejectedSpoof;
           _lockedVerdictDetail = result.spoofReason ??
               'Se detectó una imagen o fotografía sin relieve 3D real.';
           return;
         }
 
-        // 2. 3D Circle completed -> strict 1:1 identity evaluation ONLY for this profile
+        // 2. Random 4-direction challenge -> flash fading arrow on each new direction
+        if (result.phase == LivenessPhase.directionalChallenge &&
+            result.targetDirection != null) {
+          if (result.targetDirection != _activeArrowDirection) {
+            _triggerFadingArrow(result.targetDirection!);
+          }
+          return;
+        }
+
+        // 3. Hold-still frontal phase (collecting 5 clean frontal frames)
+        if (result.phase == LivenessPhase.holdStillFrontal) {
+          _clearFadingArrow();
+          return;
+        }
+
+        // 4. Final averaged 5-frame 1:1 identity evaluation -> lock verdict immediately
         if (result.phase == LivenessPhase.liveConfirmed) {
+          _clearFadingArrow();
           if (!result.hasReferenceProfile) {
             _verdict = _ScanVerdict.rejectedNoProfile;
             _lockedVerdictDetail = result.statusMessage;
-            return;
-          }
-
-          if (result.isFullyVerified) {
-            _consecutiveMatches++;
-            _consecutiveMismatches = 0;
-            if (_consecutiveMatches >= 2) {
-              _verdict = _ScanVerdict.verified;
-              _lockedVerdictDetail = result.statusMessage;
-            }
-          } else if (result.verificationProgress >= 0.99 &&
-              !result.identityMatched) {
-            _consecutiveMismatches++;
-            _consecutiveMatches = 0;
-            if (_consecutiveMismatches >= 2) {
-              _verdict = _ScanVerdict.rejectedIdentity;
-              _lockedVerdictDetail = result.statusMessage;
-            }
+          } else if (result.isFullyVerified) {
+            _verdict = _ScanVerdict.verified;
+            _lockedVerdictDetail = result.statusMessage;
+          } else {
+            _verdict = _ScanVerdict.rejectedIdentity;
+            _lockedVerdictDetail = result.statusMessage;
           }
         }
       });
@@ -344,8 +370,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
             ? 'Autenticación facial no completada tras 60s. Requiere revisión del Admin.'
             : null,
         fotoEvidenciaBase64: evidenceBase64,
-        metodoVerificacion:
-            conAuditoriaExcepcional ? 'CONTINGENCIA_60S' : 'FACIAL_3D_CIRCULAR',
+        metodoVerificacion: conAuditoriaExcepcional
+            ? 'CONTINGENCIA_60S'
+            : 'FACIAL_3D_DIRECCIONAL',
       );
       if (!mounted) return;
       context.go('/kiosco/comprobante', extra: saved);
@@ -364,9 +391,36 @@ class _EscanerScreenState extends State<EscanerScreen> {
   @override
   void dispose() {
     _fallbackTimer?.cancel();
+    _arrowFadeTimer?.cancel();
     _stopCameraSafely();
     _faceService.dispose();
     super.dispose();
+  }
+
+  IconData _iconForDirection(LookDirection dir) {
+    switch (dir) {
+      case LookDirection.up:
+        return Icons.arrow_upward_rounded;
+      case LookDirection.down:
+        return Icons.arrow_downward_rounded;
+      case LookDirection.left:
+        return Icons.arrow_back_rounded;
+      case LookDirection.right:
+        return Icons.arrow_forward_rounded;
+    }
+  }
+
+  Alignment _alignmentForDirection(LookDirection dir) {
+    switch (dir) {
+      case LookDirection.up:
+        return const Alignment(0.0, -0.32);
+      case LookDirection.down:
+        return const Alignment(0.0, 0.32);
+      case LookDirection.left:
+        return const Alignment(-0.34, 0.0);
+      case LookDirection.right:
+        return const Alignment(0.34, 0.0);
+    }
   }
 
   @override
@@ -398,6 +452,11 @@ class _EscanerScreenState extends State<EscanerScreen> {
     final bool fallbackUnlocked =
         !isVerified && _attemptSeconds >= _fallbackUnlockSeconds;
 
+    final bool isHoldStill =
+        isScanning && _analysis.phase == LivenessPhase.holdStillFrontal;
+    final double holdFraction =
+        ((_analysis.verificationProgress - 0.80) / 0.18).clamp(0.0, 1.0);
+
     // Single crystal-clear instruction text during scanning
     String primaryInstruction;
     if (isVerified) {
@@ -408,10 +467,13 @@ class _EscanerScreenState extends State<EscanerScreen> {
       primaryInstruction = 'Perfil sin rostro registrado';
     } else if (_verdict == _ScanVerdict.rejectedIdentity) {
       primaryInstruction = 'Rostro no coincide';
-    } else if (_analysis.phase == LivenessPhase.liveConfirmed) {
-      primaryInstruction = 'Mira de frente un instante';
+    } else if (isHoldStill) {
+      primaryInstruction = 'Quédate quieto mirando de frente';
+    } else if (_analysis.targetDirection != null) {
+      primaryInstruction =
+          '${_analysis.targetDirection!.instruction} (${_analysis.currentStepNumber}/4)';
     } else {
-      primaryInstruction = 'Mueve el rostro en círculos';
+      primaryInstruction = 'Alinea tu rostro en el óvalo';
     }
 
     return Scaffold(
@@ -500,11 +562,49 @@ class _EscanerScreenState extends State<EscanerScreen> {
                         meshPoints:
                             isScanning ? _analysis.normalizedMeshPoints : const [],
                         ringLightActive: continuousRingLightOn,
+                        isHoldStill: isHoldStill,
                         isVerified: isVerified,
                         isRejected: isRejected,
                       ),
                     ),
                   ),
+
+                  // Fading directional arrow indicator (fades smoothly so camera stays clear)
+                  if (isScanning && _activeArrowDirection != null)
+                    IgnorePointer(
+                      child: Align(
+                        alignment:
+                            _alignmentForDirection(_activeArrowDirection!),
+                        child: AnimatedOpacity(
+                          opacity: _arrowOpacity,
+                          duration: const Duration(milliseconds: 650),
+                          curve: Curves.easeOut,
+                          child: Container(
+                            width: 82,
+                            height: 82,
+                            decoration: BoxDecoration(
+                              color: AppTheme.navyPrimary.withValues(alpha: 0.78),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                width: 3,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.30),
+                                  blurRadius: 14,
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              _iconForDirection(_activeArrowDirection!),
+                              color: Colors.white,
+                              size: 48,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // SINGLE BOLD INSTRUCTION AT TOP (uncluttered, unmistakable!)
                   Positioned(
@@ -523,7 +623,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 ? AppTheme.redDanger
                                 : isVerified
                                     ? AppTheme.greenSuccess
-                                    : AppTheme.navyPrimary,
+                                    : isHoldStill
+                                        ? const Color(0xFF0E7490)
+                                        : AppTheme.navyPrimary,
                             borderRadius: BorderRadius.circular(16),
                             boxShadow: [
                               BoxShadow(
@@ -532,15 +634,36 @@ class _EscanerScreenState extends State<EscanerScreen> {
                               ),
                             ],
                           ),
-                          child: Text(
-                            primaryInstruction,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 21,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.2,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                primaryInstruction,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              if (isHoldStill) ...[
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: holdFraction,
+                                    minHeight: 5,
+                                    backgroundColor:
+                                        Colors.white.withValues(alpha: 0.28),
+                                    valueColor:
+                                        const AlwaysStoppedAnimation<Color>(
+                                      Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         if (isRejected && _lockedVerdictDetail != null) ...[
@@ -797,6 +920,7 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
   final CircleProgressState circleProgress;
   final List<Offset> meshPoints;
   final bool ringLightActive;
+  final bool isHoldStill;
   final bool isVerified;
   final bool isRejected;
 
@@ -804,6 +928,7 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
     required this.circleProgress,
     required this.meshPoints,
     required this.ringLightActive,
+    required this.isHoldStill,
     required this.isVerified,
     required this.isRejected,
   });
@@ -851,9 +976,11 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
           ? AppTheme.redDanger
           : isVerified
               ? AppTheme.greenSuccess
-              : const Color(0xFF94A3B8)
+              : isHoldStill
+                  ? const Color(0xFF06B6D4)
+                  : const Color(0xFF94A3B8)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5.0;
+      ..strokeWidth = isHoldStill ? 6.0 : 5.0;
     canvas.drawOval(ovalRect, baseBorderPaint);
 
     if (!isRejected) {
@@ -904,6 +1031,7 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _FaceIdCircularOverlayPainter oldDelegate) {
     return oldDelegate.ringLightActive != ringLightActive ||
+        oldDelegate.isHoldStill != isHoldStill ||
         oldDelegate.isVerified != isVerified ||
         oldDelegate.isRejected != isRejected ||
         oldDelegate.circleProgress.completedCount !=
