@@ -40,28 +40,32 @@ class FaceMatchResult {
 
 enum LivenessPhase {
   searching,
-  stabilizing, // Phase 0: framing & ambient baseline warm-up (~0.9s)
-  photometricPulse, // Phase 1A: 3D screen-flash photometric relief & depth-vs-bg check (~0.8s)
-  verifyingLife, // Phase 1B: discreet biological life proof (blink / muscle expression)
-  liveConfirmed, // Phase 2: 3D real live human confirmed -> identity gate unlocks check-in
+  circularChallenge, // Active Face-ID style "Mueve el rostro en círculos"
+  liveConfirmed, // Real 3D circular parallax confirmed -> evaluate 1:1 identity
+  spoofRejected, // Final fixed verdict: flat 2D photo / no real 3D parallax
 }
 
-class PhotometricZoneSample {
-  final double noseLuma;
-  final double cheeksLuma;
-  final double socketsLuma;
-  final double backgroundLuma;
-  final double faceSharpness;
-  final double bgSharpness;
+class CircleProgressState {
+  final bool topDone;
+  final bool rightDone;
+  final bool bottomDone;
+  final bool leftDone;
 
-  const PhotometricZoneSample({
-    required this.noseLuma,
-    required this.cheeksLuma,
-    required this.socketsLuma,
-    required this.backgroundLuma,
-    required this.faceSharpness,
-    required this.bgSharpness,
+  const CircleProgressState({
+    this.topDone = false,
+    this.rightDone = false,
+    this.bottomDone = false,
+    this.leftDone = false,
   });
+
+  int get completedCount =>
+      (topDone ? 1 : 0) +
+      (rightDone ? 1 : 0) +
+      (bottomDone ? 1 : 0) +
+      (leftDone ? 1 : 0);
+
+  bool get allCompleted => topDone && rightDone && bottomDone && leftDone;
+  double get fraction => completedCount / 4.0;
 }
 
 class FaceAnalysisResult {
@@ -71,12 +75,11 @@ class FaceAnalysisResult {
   final bool livenessPassed;
   final bool passiveAntiSpoofPassed;
   final bool suspectedStaticSpoof;
-  final bool requestScreenFlash;
-  final bool depth3dConfirmed;
-  final double meshDepthScore; // 0..100 3D relief indicator
-  final List<ui.Offset> normalizedMeshPoints; // 0..1 upright coords for subtle 3D dot mesh UI
+  final String? spoofReason;
+  final CircleProgressState circleProgress;
+  final List<ui.Offset> normalizedMeshPoints;
   final LivenessPhase phase;
-  final double verificationProgress; // 0.0..1.0 discreet UI progress bar
+  final double verificationProgress; // 0.0..1.0
   final bool hasReferenceProfile;
   final bool identityMatched;
   final double matchPercent;
@@ -92,9 +95,8 @@ class FaceAnalysisResult {
     this.livenessPassed = false,
     this.passiveAntiSpoofPassed = false,
     this.suspectedStaticSpoof = false,
-    this.requestScreenFlash = false,
-    this.depth3dConfirmed = false,
-    this.meshDepthScore = 0.0,
+    this.spoofReason,
+    this.circleProgress = const CircleProgressState(),
     this.normalizedMeshPoints = const [],
     this.phase = LivenessPhase.searching,
     this.verificationProgress = 0.0,
@@ -117,135 +119,145 @@ class FaceAnalysisResult {
     faceDetected: false,
     phase: LivenessPhase.searching,
     verificationProgress: 0.0,
-    statusMessage: 'Alinea tu rostro dentro del marco ovalado',
+    statusMessage: 'Alinea tu rostro dentro del óvalo y muévelo en círculos',
   );
 }
 
-/// Three-Layer Sequential 3D Depth + Photometric Relief + Passive Liveness Engine (v4):
+/// Face-ID Style Circular 3D Projective Anti-Spoofing Tracker (v5):
 ///
-/// Phase 0 — Stabilization & Ambient Baseline (6 steady frames, ~0.9s):
-///   Requires steady boundingBox (rejects fast photo entry & waving), frontal pose,
-///   and BOTH eyes clearly open (>= 0.62). Records ambient zone luminances.
-///
-/// Phase 1A — Screen-Flash Photometric 3D Relief Pulse (5 steady frames, ~0.8s):
-///   Requests bright white/cyan screen halo illumination around the oval.
-///   Measures physical light reflection gradient across 3D facial planes vs distant background:
-///   - Real 3D face at ~40cm: face reflects flash (+deltaNose > +deltaSockets),
-///     distant background stays nearly unchanged (fgVsBgSeparation > 0.018),
-///     optical depth-of-field focuses on face (faceSharpness > bgSharpness * 1.12),
-///     AND 468-pt FaceMesh confirms strong Z-axis nose prominence.
-///   - Phone screen showing photo: self-lit (faceResponse ~0 / flat glare) -> fails photometric check!
-///   - Printed photo paper: face & printed background lie on same 2D plane (fgVsBg ~0) -> fails!
-///
-/// Phase 1B — Discreet Biological Life Proof (fallback when outdoor sun washes out screen flash
-///   OR when flat surface was suspected):
-///   Requires true bilateral blink OR sustained non-rigid muscular expression while steady.
-///
-/// Phase 2 — Confirmed Real 3D Live Human:
-///   Unlocks 1:1 structural facial verification -> check-in buttons.
-class PassiveLivenessTracker {
-  static const int _warmupRequiredFrames = 6;
-  static const int _photometricPulseFrames = 5;
+/// How it mathematically defeats BOTH static photos AND tilted/waved photos:
+/// 1. User smoothly moves head in a circle covering all 4 quadrants:
+///    Left (yaw), Right (yaw), Up (pitch), Down (pitch).
+/// 2. Projective Invariance Theorem (3D Head vs. Flat 2D Plane):
+///    - On a FLAT 2D PHOTO tilted by angle theta, all collinear distances scale by
+///      cos(theta), so ratios cancel out:
+///        R_h = (noseX - leftEyeX) / (rightEyeX - leftEyeX)  ≈ CONSTANT!
+///        R_v = (noseY - eyeMidY) / (mouthY - eyeMidY)       ≈ CONSTANT!
+///      And the outer face boundary stays symmetric around the nose.
+///    - On a REAL 3D HUMAN HEAD, the nose tip protrudes along +Z in front of the
+///      eyes and cheeks. Rotating in yaw/pitch adds +Z*sin(theta) to the nose
+///      projection, causing LARGE non-linear parallax shifts in R_h, R_v, AND
+///      left-vs-right cheek foreshortening asymmetry!
+/// 3. Timeout Spoof Verdict:
+///    - If a face remains present for >= 12 seconds without completing real 3D
+///      circular rotation, locks to `LivenessPhase.spoofRejected`.
+///    - If all 4 quadrants are triggered by tilting a flat photo, the projective
+///      3D parallax test fails and locks immediately to `LivenessPhase.spoofRejected`.
+class Circular3dLivenessTracker {
+  static const int _maxChallengeSeconds = 12;
 
   int? _activeTrackingId;
+  DateTime? _sessionStartedAt;
   DateTime? _lastSeenAt;
 
-  ui.Rect? _prevBox;
-  double? _prevYaw;
-  int _warmupSteadyFrames = 0;
-  int _pulseFrames = 0;
-  int _phase1bFrames = 0;
+  bool _topDone = false;
+  bool _rightDone = false;
+  bool _bottomDone = false;
+  bool _leftDone = false;
 
-  // Ambient baseline (Phase 0)
-  double _ambNoseSum = 0;
-  double _ambCheeksSum = 0;
-  double _ambSocketsSum = 0;
-  double _ambBgSum = 0;
-  int _ambCount = 0;
+  // Projective 3D parallax accumulators across the circular rotation
+  double _minHorizNoseRatio = double.infinity;
+  double _maxHorizNoseRatio = double.negativeInfinity;
+  double _minVertNoseRatio = double.infinity;
+  double _maxVertNoseRatio = double.negativeInfinity;
+  double _minCheekAsym = double.infinity;
+  double _maxCheekAsym = double.negativeInfinity;
+  double _minYaw = double.infinity;
+  double _maxYaw = double.negativeInfinity;
+  double _minPitch = double.infinity;
+  double _maxPitch = double.negativeInfinity;
+  double _maxMeshDepth = 0.0;
 
-  // Screen-flash response (Phase 1A)
-  double _flashNoseSum = 0;
-  double _flashCheeksSum = 0;
-  double _flashSocketsSum = 0;
-  double _flashBgSum = 0;
-  double _faceSharpSum = 0;
-  double _bgSharpSum = 0;
-  double _meshDepthMax = 0;
-  int _flashCount = 0;
-  bool _photometricDone = false;
-  bool _depth3dConfirmed = false;
-  bool _flatSpoofFlagged = false;
+  // Natural eye/blink bonus observation
+  double _minEyeOpen = 1.0;
+  double _maxEyeOpen = 0.0;
 
-  // Phase 1B biological detectors
-  bool _sawBilateralBlinkDip = false;
-  int _blinkDipFrames = 0;
-  bool _sawNeutralSmile = false;
-  int _sustainedSmileFrames = 0;
-  double? _baselineLipGap;
-  int _sustainedMouthFrames = 0;
+  bool _confirmed3d = false;
+  bool _rejectedSpoof = false;
+  String? _rejectionReason;
 
-  bool _livenessConfirmed = false;
+  bool get isConfirmed => _confirmed3d;
+  bool get isRejected => _rejectedSpoof;
 
-  bool get isConfirmed => _livenessConfirmed;
-  bool get isDepth3dConfirmed => _depth3dConfirmed;
+  CircleProgressState get progressState => CircleProgressState(
+        topDone: _topDone,
+        rightDone: _rightDone,
+        bottomDone: _bottomDone,
+        leftDone: _leftDone,
+      );
 
   void reset() {
     _activeTrackingId = null;
+    _sessionStartedAt = null;
     _lastSeenAt = null;
-    _prevBox = null;
-    _prevYaw = null;
-    _warmupSteadyFrames = 0;
-    _pulseFrames = 0;
-    _phase1bFrames = 0;
-    _ambNoseSum = 0;
-    _ambCheeksSum = 0;
-    _ambSocketsSum = 0;
-    _ambBgSum = 0;
-    _ambCount = 0;
-    _flashNoseSum = 0;
-    _flashCheeksSum = 0;
-    _flashSocketsSum = 0;
-    _flashBgSum = 0;
-    _faceSharpSum = 0;
-    _bgSharpSum = 0;
-    _meshDepthMax = 0;
-    _flashCount = 0;
-    _photometricDone = false;
-    _depth3dConfirmed = false;
-    _flatSpoofFlagged = false;
-    _sawBilateralBlinkDip = false;
-    _blinkDipFrames = 0;
-    _sawNeutralSmile = false;
-    _sustainedSmileFrames = 0;
-    _baselineLipGap = null;
-    _sustainedMouthFrames = 0;
-    _livenessConfirmed = false;
+    _topDone = false;
+    _rightDone = false;
+    _bottomDone = false;
+    _leftDone = false;
+    _minHorizNoseRatio = double.infinity;
+    _maxHorizNoseRatio = double.negativeInfinity;
+    _minVertNoseRatio = double.infinity;
+    _maxVertNoseRatio = double.negativeInfinity;
+    _minCheekAsym = double.infinity;
+    _maxCheekAsym = double.negativeInfinity;
+    _minYaw = double.infinity;
+    _maxYaw = double.negativeInfinity;
+    _minPitch = double.infinity;
+    _maxPitch = double.negativeInfinity;
+    _maxMeshDepth = 0.0;
+    _minEyeOpen = 1.0;
+    _maxEyeOpen = 0.0;
+    _confirmed3d = false;
+    _rejectedSpoof = false;
+    _rejectionReason = null;
   }
 
   ({
     LivenessPhase phase,
     bool confirmed,
-    bool suspectedStatic,
-    bool requestFlash,
-    bool depth3dConfirmed,
+    bool rejectedSpoof,
+    String? rejectionReason,
+    CircleProgressState circle,
     double progress,
   }) update({
     required int? trackingId,
-    required ui.Rect boundingBox,
+    required double yawDeg,
+    required double pitchDeg,
+    required double? horizNoseRatio,
+    required double? vertNoseRatio,
+    required double? cheekAsymmetry,
     required double? leftEyeOpen,
     required double? rightEyeOpen,
-    required double? smiling,
-    required double yawDeg,
-    required double rollDeg,
-    required double? lipGapRatio,
-    PhotometricZoneSample? zoneSample,
     double meshDepthRatio = 0.0,
+    DateTime? nowOverride,
   }) {
-    final now = DateTime.now();
+    final now = nowOverride ?? DateTime.now();
 
-    // 1. Reset on disappearance > 1.2s or face swap (trackingId change)
+    // Keep final verdict locked until explicit user "Reintentar" reset()!
+    if (_confirmed3d) {
+      return (
+        phase: LivenessPhase.liveConfirmed,
+        confirmed: true,
+        rejectedSpoof: false,
+        rejectionReason: null,
+        circle: progressState,
+        progress: 1.0,
+      );
+    }
+    if (_rejectedSpoof) {
+      return (
+        phase: LivenessPhase.spoofRejected,
+        confirmed: false,
+        rejectedSpoof: true,
+        rejectionReason: _rejectionReason,
+        circle: progressState,
+        progress: progressState.fraction,
+      );
+    }
+
+    // Reset if face disappeared > 2.0s or swapped to a different trackingId mid-challenge
     final timedOut = _lastSeenAt != null &&
-        now.difference(_lastSeenAt!).inMilliseconds > 1200;
+        now.difference(_lastSeenAt!).inMilliseconds > 2000;
     final idChanged = _activeTrackingId != null &&
         trackingId != null &&
         trackingId != _activeTrackingId;
@@ -253,284 +265,134 @@ class PassiveLivenessTracker {
       reset();
     }
 
-    // 2. Frame-to-frame stability guard (blocks fast photo insertion & photo waving)
-    bool isSteady = true;
-    if (_prevBox != null && _prevBox!.width > 10) {
-      final centerShift =
-          (boundingBox.center - _prevBox!.center).distance / _prevBox!.width;
-      final sizeChange =
-          (boundingBox.width - _prevBox!.width).abs() / _prevBox!.width;
-      final yawJump = _prevYaw != null ? (yawDeg - _prevYaw!).abs() : 0.0;
-
-      if (centerShift > 0.16 || sizeChange > 0.16 || yawJump > 10.0) {
-        isSteady = false;
-        if (!_livenessConfirmed) {
-          reset();
-        }
-      }
-    }
-
     _activeTrackingId = trackingId ?? _activeTrackingId;
+    _sessionStartedAt ??= now;
     _lastSeenAt = now;
-    _prevBox = boundingBox;
-    _prevYaw = yawDeg;
-    if (meshDepthRatio > _meshDepthMax) _meshDepthMax = meshDepthRatio;
 
-    if (_livenessConfirmed) {
-      return (
-        phase: LivenessPhase.liveConfirmed,
-        confirmed: true,
-        suspectedStatic: false,
-        requestFlash: false,
-        depth3dConfirmed: _depth3dConfirmed,
-        progress: 1.0,
-      );
+    // Update 4-quadrant circular head rotation progress
+    // Thresholds tuned for comfortable natural head circle (like Apple Face ID)
+    if (pitchDeg >= 7.5) _topDone = true;
+    if (pitchDeg <= -7.5) _bottomDone = true;
+    if (yawDeg >= 10.5) _leftDone = true;
+    if (yawDeg <= -10.5) _rightDone = true;
+
+    // Accumulate projective 3D parallax signals
+    if (yawDeg < _minYaw) _minYaw = yawDeg;
+    if (yawDeg > _maxYaw) _maxYaw = yawDeg;
+    if (pitchDeg < _minPitch) _minPitch = pitchDeg;
+    if (pitchDeg > _maxPitch) _maxPitch = pitchDeg;
+
+    if (horizNoseRatio != null) {
+      if (horizNoseRatio < _minHorizNoseRatio) {
+        _minHorizNoseRatio = horizNoseRatio;
+      }
+      if (horizNoseRatio > _maxHorizNoseRatio) {
+        _maxHorizNoseRatio = horizNoseRatio;
+      }
+    }
+    if (vertNoseRatio != null) {
+      if (vertNoseRatio < _minVertNoseRatio) _minVertNoseRatio = vertNoseRatio;
+      if (vertNoseRatio > _maxVertNoseRatio) _maxVertNoseRatio = vertNoseRatio;
+    }
+    if (cheekAsymmetry != null) {
+      if (cheekAsymmetry < _minCheekAsym) _minCheekAsym = cheekAsymmetry;
+      if (cheekAsymmetry > _maxCheekAsym) _maxCheekAsym = cheekAsymmetry;
+    }
+    if (meshDepthRatio > _maxMeshDepth) _maxMeshDepth = meshDepthRatio;
+
+    if (leftEyeOpen != null && rightEyeOpen != null) {
+      final avgEye = (leftEyeOpen + rightEyeOpen) / 2.0;
+      if (avgEye < _minEyeOpen) _minEyeOpen = avgEye;
+      if (avgEye > _maxEyeOpen) _maxEyeOpen = avgEye;
     }
 
-    final frontalSteady = isSteady && yawDeg.abs() <= 18 && rollDeg.abs() <= 18;
-    final hasEyeScores = leftEyeOpen != null && rightEyeOpen != null;
+    final circle = progressState;
 
-    // -----------------------------------------------------------------
-    // PHASE 0: Mandatory Stabilization Warm-Up & Ambient Baseline
-    // -----------------------------------------------------------------
-    if (_warmupSteadyFrames < _warmupRequiredFrames) {
-      final bothEyesClearlyOpen =
-          hasEyeScores && leftEyeOpen >= 0.62 && rightEyeOpen >= 0.62;
-      if (frontalSteady && bothEyesClearlyOpen) {
-        _warmupSteadyFrames++;
-        if (smiling != null && smiling <= 0.30) {
-          _sawNeutralSmile = true;
-        }
-        if (lipGapRatio != null) {
-          _baselineLipGap = _baselineLipGap == null
-              ? lipGapRatio
-              : (_baselineLipGap! * 0.7 + lipGapRatio * 0.3);
-        }
-        if (zoneSample != null) {
-          _ambNoseSum += zoneSample.noseLuma;
-          _ambCheeksSum += zoneSample.cheeksLuma;
-          _ambSocketsSum += zoneSample.socketsLuma;
-          _ambBgSum += zoneSample.backgroundLuma;
-          _ambCount++;
-        }
-      } else {
-        _warmupSteadyFrames = math.max(0, _warmupSteadyFrames - 1);
-      }
+    // Once all 4 quadrants of the circular motion are completed -> run 3D Projective Verdict!
+    if (circle.allCompleted) {
+      final horizRange = _maxHorizNoseRatio.isFinite && _minHorizNoseRatio.isFinite
+          ? (_maxHorizNoseRatio - _minHorizNoseRatio).abs()
+          : 0.0;
+      final vertRange = _maxVertNoseRatio.isFinite && _minVertNoseRatio.isFinite
+          ? (_maxVertNoseRatio - _minVertNoseRatio).abs()
+          : 0.0;
+      final cheekRange = _maxCheekAsym.isFinite && _minCheekAsym.isFinite
+          ? (_maxCheekAsym - _minCheekAsym).abs()
+          : 0.0;
+      final yawSpan =
+          _maxYaw.isFinite && _minYaw.isFinite ? (_maxYaw - _minYaw).abs() : 0.0;
+      final pitchSpan = _maxPitch.isFinite && _minPitch.isFinite
+          ? (_maxPitch - _minPitch).abs()
+          : 0.0;
 
-      final progress =
-          (_warmupSteadyFrames / _warmupRequiredFrames * 0.35).clamp(0.05, 0.35);
-      return (
-        phase: LivenessPhase.stabilizing,
-        confirmed: false,
-        suspectedStatic: false,
-        requestFlash: false,
-        depth3dConfirmed: false,
-        progress: progress,
-      );
-    }
+      // Real 3D head parallax check:
+      // On a tilted 2D photo, horizRange & vertRange stay near zero (affine invariance!).
+      // On a real 3D head rotating >=21 deg yaw and >=15 deg pitch, the protruding nose
+      // produces unmistakable horizontal parallax (>=0.18), vertical parallax (>=0.09),
+      // and cheek foreshortening asymmetry (>=0.14).
+      final bool real3dHorizontal = horizRange >= 0.18 && yawSpan >= 21.0;
+      final bool real3dVertical = vertRange >= 0.09 && pitchSpan >= 15.0;
+      final bool real3dCheekForeshortening = cheekRange >= 0.14;
+      final bool validMeshDepth = _maxMeshDepth == 0.0 || _maxMeshDepth >= 0.13;
 
-    // -----------------------------------------------------------------
-    // PHASE 1A: Screen-Flash Photometric 3D Relief & Depth-vs-Background
-    // -----------------------------------------------------------------
-    if (!_photometricDone && zoneSample != null && _ambCount > 0) {
-      _pulseFrames++;
-      // Skip frame 1 of pulse so screen brightness physically ramps up before sampling
-      if (_pulseFrames >= 2 && frontalSteady) {
-        _flashNoseSum += zoneSample.noseLuma;
-        _flashCheeksSum += zoneSample.cheeksLuma;
-        _flashSocketsSum += zoneSample.socketsLuma;
-        _flashBgSum += zoneSample.backgroundLuma;
-        _faceSharpSum += zoneSample.faceSharpness;
-        _bgSharpSum += zoneSample.bgSharpness;
-        _flashCount++;
-      }
-
-      // Also listen for a natural blink even during the pulse!
-      _checkBiologicalSignals(
-        frontalSteady: frontalSteady,
-        hasEyeScores: hasEyeScores,
-        leftEyeOpen: leftEyeOpen,
-        rightEyeOpen: rightEyeOpen,
-        smiling: smiling,
-        lipGapRatio: lipGapRatio,
-      );
-
-      if (_livenessConfirmed) {
+      if (real3dHorizontal &&
+          real3dVertical &&
+          real3dCheekForeshortening &&
+          validMeshDepth) {
+        _confirmed3d = true;
         return (
           phase: LivenessPhase.liveConfirmed,
           confirmed: true,
-          suspectedStatic: false,
-          requestFlash: false,
-          depth3dConfirmed: _depth3dConfirmed,
+          rejectedSpoof: false,
+          rejectionReason: null,
+          circle: circle,
           progress: 1.0,
         );
-      }
-
-      if (_pulseFrames < _photometricPulseFrames) {
-        final progress =
-            (0.35 + (_pulseFrames / _photometricPulseFrames) * 0.35)
-                .clamp(0.35, 0.70);
+      } else {
+        // All 4 angles were faked by tilting a flat 2D image -> lock REJECTED!
+        _rejectedSpoof = true;
+        _rejectionReason =
+            'Se detectó una superficie plana 2D (fotografía o pantalla) sin relieve 3D real al rotar.';
         return (
-          phase: LivenessPhase.photometricPulse,
+          phase: LivenessPhase.spoofRejected,
           confirmed: false,
-          suspectedStatic: false,
-          requestFlash: true,
-          depth3dConfirmed: false,
-          progress: progress,
+          rejectedSpoof: true,
+          rejectionReason: _rejectionReason,
+          circle: circle,
+          progress: circle.fraction,
         );
-      }
-
-      // Evaluate collected photometric 3D relief & foreground-vs-background depth
-      _photometricDone = true;
-      if (_flashCount >= 2) {
-        final baseNose = _ambNoseSum / _ambCount;
-        final baseCheeks = _ambCheeksSum / _ambCount;
-        final baseSockets = _ambSocketsSum / _ambCount;
-        final baseBg = _ambBgSum / _ambCount;
-
-        final deltaNose = (_flashNoseSum / _flashCount) - baseNose;
-        final deltaCheeks = (_flashCheeksSum / _flashCount) - baseCheeks;
-        final deltaSockets = (_flashSocketsSum / _flashCount) - baseSockets;
-        final deltaBg = (_flashBgSum / _flashCount) - baseBg;
-
-        final faceResponse = (deltaNose + deltaCheeks) / 2.0;
-        final fgVsBgSep = faceResponse - deltaBg;
-        final relief3d = (deltaNose - deltaSockets).abs();
-        final avgFaceSharp = _faceSharpSum / _flashCount;
-        final avgBgSharp = (_bgSharpSum / _flashCount).clamp(0.001, 1.0);
-        final dofRatio = avgFaceSharp / avgBgSharp;
-
-        // Strong physical 3D relief + real distant background + optical depth-of-field + 3D mesh:
-        // Allows confirming a real 3D human even if they barely move!
-        final bool strongPhotometric3D = faceResponse >= 0.025 &&
-            fgVsBgSep >= 0.018 &&
-            relief3d >= 0.012 &&
-            dofRatio >= 1.12 &&
-            (_meshDepthMax == 0.0 || _meshDepthMax >= 0.14);
-
-        // Flat printed paper detector: both face AND surrounding bg jumped equally together
-        final bool flatPaperDetected =
-            faceResponse >= 0.020 && deltaBg >= 0.015 && fgVsBgSep.abs() < 0.008;
-
-        if (strongPhotometric3D && !flatPaperDetected) {
-          _depth3dConfirmed = true;
-          _livenessConfirmed = true;
-          return (
-            phase: LivenessPhase.liveConfirmed,
-            confirmed: true,
-            suspectedStatic: false,
-            requestFlash: false,
-            depth3dConfirmed: true,
-            progress: 1.0,
-          );
-        }
-
-        if (flatPaperDetected) {
-          _flatSpoofFlagged = true;
-        }
       }
     }
 
-    // -----------------------------------------------------------------
-    // PHASE 1B: Discreet Biological Life Proof (Blink / Muscular Gesture)
-    // Used when outdoor sun washes out screen flash or flat plane suspected
-    // -----------------------------------------------------------------
-    _phase1bFrames++;
-    _checkBiologicalSignals(
-      frontalSteady: frontalSteady,
-      hasEyeScores: hasEyeScores,
-      leftEyeOpen: leftEyeOpen,
-      rightEyeOpen: rightEyeOpen,
-      smiling: smiling,
-      lipGapRatio: lipGapRatio,
-    );
-
-    if (_livenessConfirmed) {
+    // If a face sits in front of the camera >= 12 seconds without completing the 3D circle
+    // (classic static photo held in front of camera) -> lock REJECTED!
+    final elapsedSec = now.difference(_sessionStartedAt!).inSeconds;
+    if (elapsedSec >= _maxChallengeSeconds && circle.completedCount < 4) {
+      _rejectedSpoof = true;
+      _rejectionReason =
+          'No se detectó movimiento 3D real en círculos (posible fotografía fija o pantalla).';
       return (
-        phase: LivenessPhase.liveConfirmed,
-        confirmed: true,
-        suspectedStatic: false,
-        requestFlash: false,
-        depth3dConfirmed: _depth3dConfirmed,
-        progress: 1.0,
+        phase: LivenessPhase.spoofRejected,
+        confirmed: false,
+        rejectedSpoof: true,
+        rejectionReason: _rejectionReason,
+        circle: circle,
+        progress: circle.fraction,
       );
     }
 
-    final staticThreshold = _flatSpoofFlagged ? 16 : 26;
-    final suspectedStatic = _phase1bFrames >= staticThreshold;
-    final progress = (0.70 + (_phase1bFrames.clamp(0, 24) / 24.0) * 0.22)
-        .clamp(0.70, 0.92);
     return (
-      phase: LivenessPhase.verifyingLife,
+      phase: LivenessPhase.circularChallenge,
       confirmed: false,
-      suspectedStatic: suspectedStatic,
-      requestFlash: false,
-      depth3dConfirmed: _depth3dConfirmed,
-      progress: progress,
+      rejectedSpoof: false,
+      rejectionReason: null,
+      circle: circle,
+      progress: circle.fraction * 0.9,
     );
-  }
-
-  void _checkBiologicalSignals({
-    required bool frontalSteady,
-    required bool hasEyeScores,
-    required double? leftEyeOpen,
-    required double? rightEyeOpen,
-    required double? smiling,
-    required double? lipGapRatio,
-  }) {
-    // (A) True Bilateral Natural Blink while face stays steady
-    if (hasEyeScores && frontalSteady) {
-      final lEye = leftEyeOpen!;
-      final rEye = rightEyeOpen!;
-      final bothClosedOrDipping = lEye <= 0.34 && rEye <= 0.34;
-      final bothReopened = lEye >= 0.60 && rEye >= 0.60;
-
-      if (bothClosedOrDipping) {
-        _sawBilateralBlinkDip = true;
-        _blinkDipFrames++;
-      } else if (_sawBilateralBlinkDip && bothReopened && _blinkDipFrames <= 8) {
-        _livenessConfirmed = true;
-      } else if (_blinkDipFrames > 8) {
-        _sawBilateralBlinkDip = false;
-        _blinkDipFrames = 0;
-      }
-    }
-
-    // (B) Sustained Non-Rigid Muscular Expression (with steady head/box)
-    if (!_livenessConfirmed && frontalSteady) {
-      if (smiling != null) {
-        if (smiling <= 0.28) {
-          _sawNeutralSmile = true;
-          _sustainedSmileFrames = 0;
-        } else if (_sawNeutralSmile && smiling >= 0.65) {
-          _sustainedSmileFrames++;
-          if (_sustainedSmileFrames >= 2) {
-            _livenessConfirmed = true;
-          }
-        }
-      }
-
-      if (!_livenessConfirmed &&
-          lipGapRatio != null &&
-          _baselineLipGap != null &&
-          hasEyeScores &&
-          leftEyeOpen! >= 0.55 &&
-          rightEyeOpen! >= 0.55) {
-        final lipDelta = (lipGapRatio - _baselineLipGap!).abs();
-        if (lipDelta >= 0.085) {
-          _sustainedMouthFrames++;
-          if (_sustainedMouthFrames >= 2) {
-            _livenessConfirmed = true;
-          }
-        } else {
-          _sustainedMouthFrames = 0;
-        }
-      }
-    }
   }
 }
 
-/// Structural v2 Face Recognition + 468-Point 3D Mesh + Photometric Depth Engine
+/// Structural v2 Face Recognition + 468-Point 3D Mesh + Face-ID Circular 3D Parallax Engine
 class FaceDetectionService {
   static const int geoLength = 32;
   static const int upperPatchW = 8;
@@ -564,14 +426,14 @@ class FaceDetectionService {
     ),
   );
 
-  final PassiveLivenessTracker _passiveLiveness = PassiveLivenessTracker();
+  final Circular3dLivenessTracker _circleTracker = Circular3dLivenessTracker();
   bool _isClosed = false;
   int _meshFrameCounter = 0;
   double _lastMeshDepthRatio = 0.0;
   List<ui.Offset> _lastNormalizedMeshPoints = const [];
 
-  void resetPassiveLiveness() {
-    _passiveLiveness.reset();
+  void resetLivenessChallenge() {
+    _circleTracker.reset();
     _lastMeshDepthRatio = 0.0;
     _lastNormalizedMeshPoints = const [];
   }
@@ -721,7 +583,7 @@ class FaceDetectionService {
   }
 
   // =========================================================================
-  // LIVE SCANNER: 468-pt 3D Mesh + Photometric Relief + Passive Liveness + 1:1
+  // LIVE SCANNER: Face-ID Circular 3D Parallax + 468-pt 3D Mesh + 1:1 Match
   // =========================================================================
 
   Future<FaceAnalysisResult> processCameraImage({
@@ -751,13 +613,14 @@ class FaceDetectionService {
         _lastNormalizedMeshPoints = const [];
         return FaceAnalysisResult(
           faceDetected: false,
+          circleProgress: _circleTracker.progressState,
           hasReferenceProfile: hasRef,
-          statusMessage: 'Alinea tu rostro dentro del marco ovalado',
+          statusMessage: 'Alinea tu rostro en el óvalo y muévelo en círculos',
         );
       }
 
       if (faces.length > 1) {
-        resetPassiveLiveness();
+        resetLivenessChallenge();
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: faces.length,
@@ -770,13 +633,12 @@ class FaceDetectionService {
         );
       }
 
-      // Compute upright image size for 3D mesh normalization & photometric sampling
       final rotated90 =
           camera.sensorOrientation == 90 || camera.sensorOrientation == 270;
       final uprightW = (rotated90 ? image.height : image.width).toDouble();
       final uprightH = (rotated90 ? image.width : image.height).toDouble();
 
-      // Run 468-point 3D Face Mesh every 2nd frame to keep frame rate crisp (~6 fps)
+      // Run 468-point 3D Face Mesh every 2nd frame for 3D Z prominence & HUD
       _meshFrameCounter++;
       if (_meshFrameCounter % 2 == 1) {
         try {
@@ -791,9 +653,7 @@ class FaceDetectionService {
               mirrorX: camera.lensDirection == CameraLensDirection.front,
             );
           }
-        } catch (_) {
-          // Graceful fallback if FaceMesh native model is still initializing
-        }
+        } catch (_) {}
       }
 
       final face = faces.first;
@@ -801,154 +661,167 @@ class FaceDetectionService {
       final rightEye = face.rightEyeOpenProbability;
       final smiling = face.smilingProbability;
       final yawRaw = face.headEulerAngleY ?? 0.0;
-      final rollRaw = face.headEulerAngleZ ?? 0.0;
-      final yaw = yawRaw.abs();
-      final roll = rollRaw.abs();
+      final pitchRaw = face.headEulerAngleX ?? 0.0;
 
-      // Sample photometric 3D zones (nose tip, cheeks, recessed sockets, distant background)
-      final sampler = _buildCameraLumaSampler(image, camera.sensorOrientation);
-      final zoneSample = _samplePhotometricZones(
-        face: face,
-        sampleLuma: sampler,
-        uprightW: uprightW,
-        uprightH: uprightH,
-      );
+      // Compute projective 3D parallax invariants (nose position vs eyes/cheeks/mouth)
+      double? horizNoseRatio;
+      double? vertNoseRatio;
+      double? cheekAsym;
 
-      // Compute non-rigid lip-gap ratio from ML Kit contours
-      double? lipGapRatio;
       final leftEyeLm = face.landmarks[FaceLandmarkType.leftEye];
       final rightEyeLm = face.landmarks[FaceLandmarkType.rightEye];
-      if (leftEyeLm != null && rightEyeLm != null) {
-        final dxEye = (rightEyeLm.position.x - leftEyeLm.position.x).toDouble();
-        final dyEye = (rightEyeLm.position.y - leftEyeLm.position.y).toDouble();
-        final eyeDist = math.sqrt(dxEye * dxEye + dyEye * dyEye);
-        if (eyeDist > 12.0) {
-          final upperLip = face.contours[FaceContourType.upperLipBottom];
-          final lowerLip = face.contours[FaceContourType.lowerLipTop];
-          if (upperLip != null &&
-              lowerLip != null &&
-              upperLip.points.isNotEmpty &&
-              lowerLip.points.isNotEmpty) {
-            final uMid = upperLip.points[upperLip.points.length ~/ 2].y;
-            final lMid = lowerLip.points[lowerLip.points.length ~/ 2].y;
-            lipGapRatio = (lMid - uMid).abs() / eyeDist;
-          } else {
-            final noseLm = face.landmarks[FaceLandmarkType.noseBase];
-            final bottomMouthLm = face.landmarks[FaceLandmarkType.bottomMouth];
-            if (noseLm != null && bottomMouthLm != null) {
-              lipGapRatio =
-                  (bottomMouthLm.position.y - noseLm.position.y).abs() / eyeDist;
-            }
+      final noseLm = face.landmarks[FaceLandmarkType.noseBase];
+      final bottomMouthLm = face.landmarks[FaceLandmarkType.bottomMouth];
+      final leftCheekLm = face.landmarks[FaceLandmarkType.leftCheek];
+      final rightCheekLm = face.landmarks[FaceLandmarkType.rightCheek];
+
+      if (leftEyeLm != null && rightEyeLm != null && noseLm != null) {
+        double lx = leftEyeLm.position.x.toDouble();
+        double rx = rightEyeLm.position.x.toDouble();
+        if (lx > rx) {
+          final tmp = lx;
+          lx = rx;
+          rx = tmp;
+        }
+        final eyeSpanX = (rx - lx).abs();
+        if (eyeSpanX > 12.0) {
+          // Ratio of nose X relative to left-right eye span:
+          // Constant on a tilted flat 2D photo, shifts strongly on a 3D protruding nose!
+          horizNoseRatio = (noseLm.position.x - lx) / eyeSpanX;
+        }
+
+        if (bottomMouthLm != null) {
+          final eyeMidY =
+              (leftEyeLm.position.y + rightEyeLm.position.y) / 2.0;
+          final eyeToMouthY = (bottomMouthLm.position.y - eyeMidY).abs();
+          if (eyeToMouthY > 12.0) {
+            // Vertical projective ratio: cancels cos(pitch) on a 2D photo, shifts on 3D nose!
+            vertNoseRatio = (noseLm.position.y - eyeMidY) / eyeToMouthY;
           }
         }
       }
 
-      final passiveState = _passiveLiveness.update(
+      if (leftCheekLm != null && rightCheekLm != null && noseLm != null) {
+        final dL = (noseLm.position.x - leftCheekLm.position.x).abs();
+        final dR = (rightCheekLm.position.x - noseLm.position.x).abs();
+        final total = dL + dR;
+        if (total > 12.0) {
+          // Cheek foreshortening asymmetry (0 when frontal, shifts left/right in real 3D)
+          cheekAsym = (dL - dR) / total;
+        }
+      } else if (noseLm != null && face.boundingBox.width > 20) {
+        final dL = (noseLm.position.x - face.boundingBox.left).abs();
+        final dR = (face.boundingBox.right - noseLm.position.x).abs();
+        cheekAsym = (dL - dR) / face.boundingBox.width;
+      }
+
+      final challenge = _circleTracker.update(
         trackingId: face.trackingId,
-        boundingBox: face.boundingBox,
+        yawDeg: yawRaw,
+        pitchDeg: pitchRaw,
+        horizNoseRatio: horizNoseRatio,
+        vertNoseRatio: vertNoseRatio,
+        cheekAsymmetry: cheekAsym,
         leftEyeOpen: leftEye,
         rightEyeOpen: rightEye,
-        smiling: smiling,
-        yawDeg: yawRaw,
-        rollDeg: rollRaw,
-        lipGapRatio: lipGapRatio,
-        zoneSample: zoneSample,
         meshDepthRatio: _lastMeshDepthRatio,
       );
 
-      final meshScorePct =
-          (_lastMeshDepthRatio * 340.0).clamp(0.0, 99.5);
-      final frontalEnough = yaw <= 20 && roll <= 20;
-
-      if (!frontalEnough) {
-        return FaceAnalysisResult(
-          faceDetected: true,
-          faceCount: 1,
-          confidencePercent: 0.0,
-          livenessPassed: false,
-          passiveAntiSpoofPassed: passiveState.confirmed,
-          suspectedStaticSpoof: passiveState.suspectedStatic,
-          requestScreenFlash: false,
-          depth3dConfirmed: passiveState.depth3dConfirmed,
-          meshDepthScore: meshScorePct,
-          normalizedMeshPoints: _lastNormalizedMeshPoints,
-          phase: passiveState.phase,
-          verificationProgress: passiveState.progress,
-          hasReferenceProfile: hasRef,
-          identityMatched: false,
-          statusMessage: 'Mira de frente a la cámara',
-          leftEyeOpenProb: leftEye,
-          rightEyeOpenProb: rightEye,
-          smilingProb: smiling,
-        );
-      }
-
-      // STRICT SEQUENTIAL GATE: Phase 0 -> Phase 1A (3D Photometric) -> Phase 1B (Biological Life)
-      if (!passiveState.confirmed) {
-        String discreetMsg;
-        if (passiveState.suspectedStatic) {
-          discreetMsg =
-              'Presencia 3D en vivo no verificada — usa rostro real, no fotografía';
-        } else if (passiveState.phase == LivenessPhase.stabilizing) {
-          discreetMsg =
-              'Verificando identidad... mantén tu rostro quieto al centro';
-        } else if (passiveState.phase == LivenessPhase.photometricPulse) {
-          discreetMsg = 'Analizando relieve 3D... mantente quieto un instante';
-        } else {
-          discreetMsg =
-              'Verificando identidad... mantén tu vista natural en la cámara';
-        }
-
+      // SPOOF DETECTED (locked verdict -> UI freezes and shows "Reintentar")
+      if (challenge.rejectedSpoof) {
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
           confidencePercent: 0.0,
           livenessPassed: false,
           passiveAntiSpoofPassed: false,
-          suspectedStaticSpoof: passiveState.suspectedStatic,
-          requestScreenFlash: passiveState.requestFlash,
-          depth3dConfirmed: passiveState.depth3dConfirmed,
-          meshDepthScore: meshScorePct,
+          suspectedStaticSpoof: true,
+          spoofReason: challenge.rejectionReason,
+          circleProgress: challenge.circle,
           normalizedMeshPoints: _lastNormalizedMeshPoints,
-          phase: passiveState.phase,
-          verificationProgress: passiveState.progress,
+          phase: LivenessPhase.spoofRejected,
+          verificationProgress: challenge.progress,
           hasReferenceProfile: hasRef,
           identityMatched: false,
           matchPercent: 0.0,
-          statusMessage: discreetMsg,
+          statusMessage: 'FOTOGRAFÍA O SUPERFICIE PLANA DETECTADA',
           leftEyeOpenProb: leftEye,
           rightEyeOpenProb: rightEye,
           smilingProb: smiling,
         );
       }
 
-      // PHASE 2: Real 3D living human verified -> now validate 1:1 facial structure
+      // PHASE 1 STILL RUNNING: Guide circular motion ("Mueve el rostro en círculos")
+      if (!challenge.confirmed) {
+        final done = challenge.circle.completedCount;
+        return FaceAnalysisResult(
+          faceDetected: true,
+          faceCount: 1,
+          confidencePercent: 0.0,
+          livenessPassed: false,
+          passiveAntiSpoofPassed: false,
+          suspectedStaticSpoof: false,
+          circleProgress: challenge.circle,
+          normalizedMeshPoints: _lastNormalizedMeshPoints,
+          phase: LivenessPhase.circularChallenge,
+          verificationProgress: challenge.progress,
+          hasReferenceProfile: hasRef,
+          identityMatched: false,
+          matchPercent: 0.0,
+          statusMessage:
+              'Mueve el rostro lentamente en círculos ($done/4 completado)',
+          leftEyeOpenProb: leftEye,
+          rightEyeOpenProb: rightEye,
+          smilingProb: smiling,
+        );
+      }
+
+      // PHASE 2: Real 3D circle confirmed! Now wait for a brief frontal frame to match 1:1 identity
       if (!hasRef) {
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
-          confidencePercent: 96.0,
+          confidencePercent: 97.0,
           livenessPassed: true,
           passiveAntiSpoofPassed: true,
           suspectedStaticSpoof: false,
-          requestScreenFlash: false,
-          depth3dConfirmed: passiveState.depth3dConfirmed,
-          meshDepthScore: meshScorePct,
+          circleProgress: challenge.circle,
           normalizedMeshPoints: _lastNormalizedMeshPoints,
           phase: LivenessPhase.liveConfirmed,
           verificationProgress: 1.0,
           hasReferenceProfile: false,
           identityMatched: true,
-          matchPercent: 96.0,
-          statusMessage: passiveState.depth3dConfirmed
-              ? 'Relieve 3D verificado (sin mapeo facial enrolado)'
-              : 'Presencia en vivo verificada (sin mapeo facial enrolado)',
+          matchPercent: 97.0,
+          statusMessage: 'Rostro 3D en vivo verificado (sin mapeo enrolado)',
           leftEyeOpenProb: leftEye,
           rightEyeOpenProb: rightEye,
           smilingProb: smiling,
         );
       }
 
+      // Ask user to look straight briefly for crisp 1:1 facial matching
+      if (yawRaw.abs() > 22 || pitchRaw.abs() > 20) {
+        return FaceAnalysisResult(
+          faceDetected: true,
+          faceCount: 1,
+          confidencePercent: 0.0,
+          livenessPassed: true,
+          passiveAntiSpoofPassed: true,
+          suspectedStaticSpoof: false,
+          circleProgress: challenge.circle,
+          normalizedMeshPoints: _lastNormalizedMeshPoints,
+          phase: LivenessPhase.liveConfirmed,
+          verificationProgress: 0.94,
+          hasReferenceProfile: true,
+          identityMatched: false,
+          statusMessage: '¡Círculo 3D completo! Ahora mira de frente un instante',
+          leftEyeOpenProb: leftEye,
+          rightEyeOpenProb: rightEye,
+          smilingProb: smiling,
+        );
+      }
+
+      final sampler = _buildCameraLumaSampler(image, camera.sensorOrientation);
       final normalDesc = _buildDescriptor(
         face: face,
         sampleLuma: sampler,
@@ -968,15 +841,13 @@ class FaceDetectionService {
           livenessPassed: true,
           passiveAntiSpoofPassed: true,
           suspectedStaticSpoof: false,
-          requestScreenFlash: false,
-          depth3dConfirmed: passiveState.depth3dConfirmed,
-          meshDepthScore: meshScorePct,
+          circleProgress: challenge.circle,
           normalizedMeshPoints: _lastNormalizedMeshPoints,
           phase: LivenessPhase.liveConfirmed,
-          verificationProgress: 0.9,
+          verificationProgress: 0.95,
           hasReferenceProfile: true,
           identityMatched: false,
-          statusMessage: 'Centra tu rostro para completar verificación...',
+          statusMessage: 'Mira de frente al centro para confirmar identidad...',
           leftEyeOpenProb: leftEye,
           rightEyeOpenProb: rightEye,
           smilingProb: smiling,
@@ -1006,9 +877,7 @@ class FaceDetectionService {
 
       final match = bestMatch!;
       final statusMsg = match.isMatch
-          ? (passiveState.depth3dConfirmed
-              ? 'Identidad y relieve 3D verificados • ${match.combinedPercent.toStringAsFixed(1)}%'
-              : 'Identidad y presencia en vivo verificadas • ${match.combinedPercent.toStringAsFixed(1)}%')
+          ? 'Identidad y relieve 3D verificados • ${match.combinedPercent.toStringAsFixed(1)}%'
           : 'ROSTRO NO COINCIDE con el perfil (${match.combinedPercent.toStringAsFixed(1)}%)';
 
       return FaceAnalysisResult(
@@ -1018,12 +887,10 @@ class FaceDetectionService {
         livenessPassed: true,
         passiveAntiSpoofPassed: true,
         suspectedStaticSpoof: false,
-        requestScreenFlash: false,
-        depth3dConfirmed: passiveState.depth3dConfirmed,
-        meshDepthScore: meshScorePct,
+        circleProgress: challenge.circle,
         normalizedMeshPoints: _lastNormalizedMeshPoints,
         phase: LivenessPhase.liveConfirmed,
-        verificationProgress: match.isMatch ? 1.0 : 0.9,
+        verificationProgress: 1.0,
         hasReferenceProfile: true,
         identityMatched: match.isMatch,
         matchPercent: match.combinedPercent,
@@ -1035,23 +902,20 @@ class FaceDetectionService {
     } catch (_) {
       return FaceAnalysisResult(
         faceDetected: false,
+        circleProgress: _circleTracker.progressState,
         hasReferenceProfile: hasRef,
-        statusMessage: 'Analizando mapeo 3D...',
+        statusMessage: 'Analizando movimiento 3D...',
       );
     }
   }
 
   // =========================================================================
-  // 468-POINT 3D MESH DEPTH & PHOTOMETRIC ZONE SAMPLING
+  // 468-POINT 3D MESH HELPERS
   // =========================================================================
 
-  /// Computes normalized 3D nose prominence along the Z-axis from ML Kit's 468-pt mesh.
   double _computeMesh3dProminence(FaceMesh mesh) {
     final pts = mesh.points;
     if (pts.length < 468 || mesh.boundingBox.width < 20) return 0.0;
-
-    // Standard MediaPipe/ML Kit indices:
-    // 1 = nose tip (protrudes toward camera), 234 & 454 = left/right temples (deepest Z)
     final noseTip = pts[1];
     final leftTemple = pts[234];
     final rightTemple = pts[454];
@@ -1060,7 +924,6 @@ class FaceDetectionService {
     return zProminence.clamp(0.0, 1.0);
   }
 
-  /// Subsamples ~78 key 3D face mesh vertices for a crisp, lightweight HUD overlay.
   List<ui.Offset> _extractVisualMeshDots(
     FaceMesh mesh, {
     required double uprightW,
@@ -1077,96 +940,6 @@ class FaceDetectionService {
       dots.add(ui.Offset(nx, ny));
     }
     return dots;
-  }
-
-  /// Samples nose tip, cheeks, recessed eye sockets, distant background ring,
-  /// and optical depth-of-field sharpness directly from the camera Y luminance plane.
-  PhotometricZoneSample _samplePhotometricZones({
-    required Face face,
-    required double Function(double ux, double uy) sampleLuma,
-    required double uprightW,
-    required double uprightH,
-  }) {
-    final box = face.boundingBox;
-    final cx = box.center.dx;
-    final cy = box.center.dy;
-    final w = box.width;
-    final h = box.height;
-
-    double avgRegion(double x, double y, double radius) {
-      double sum = 0.0;
-      int cnt = 0;
-      for (int dy = -2; dy <= 2; dy++) {
-        for (int dx = -2; dx <= 2; dx++) {
-          final sx = (x + dx * radius * 0.4).clamp(0.0, uprightW - 1.0);
-          final sy = (y + dy * radius * 0.4).clamp(0.0, uprightH - 1.0);
-          sum += sampleLuma(sx, sy);
-          cnt++;
-        }
-      }
-      return sum / cnt;
-    }
-
-    double regionSharpness(double x0, double y0, double rw, double rh) {
-      double gradSum = 0.0;
-      int cnt = 0;
-      const int steps = 8;
-      for (int iy = 1; iy < steps; iy++) {
-        final sy = (y0 + (rh * iy / steps)).clamp(1.0, uprightH - 2.0);
-        for (int ix = 1; ix < steps; ix++) {
-          final sx = (x0 + (rw * ix / steps)).clamp(1.0, uprightW - 2.0);
-          final gx = (sampleLuma(sx + 2, sy) - sampleLuma(sx - 2, sy)).abs();
-          final gy = (sampleLuma(sx, sy + 2) - sampleLuma(sx, sy - 2)).abs();
-          gradSum += gx + gy;
-          cnt++;
-        }
-      }
-      return cnt > 0 ? gradSum / cnt : 0.0;
-    }
-
-    final noseLm = face.landmarks[FaceLandmarkType.noseBase];
-    final noseX = noseLm != null ? noseLm.position.x.toDouble() : cx;
-    final noseY = noseLm != null ? noseLm.position.y.toDouble() : cy;
-
-    final noseLuma = avgRegion(noseX, noseY - h * 0.04, w * 0.08);
-    final cheekL = avgRegion(cx - w * 0.25, cy + h * 0.05, w * 0.09);
-    final cheekR = avgRegion(cx + w * 0.25, cy + h * 0.05, w * 0.09);
-    final socketL = avgRegion(cx - w * 0.20, cy - h * 0.14, w * 0.07);
-    final socketR = avgRegion(cx + w * 0.20, cy - h * 0.14, w * 0.07);
-
-    // Sample distant background outside head silhouette (left, right, top corners)
-    final bgLeft = avgRegion((box.left - w * 0.35).clamp(4.0, uprightW - 5.0), cy, w * 0.08);
-    final bgRight = avgRegion((box.right + w * 0.35).clamp(4.0, uprightW - 5.0), cy, w * 0.08);
-    final bgTop = avgRegion(cx, (box.top - h * 0.30).clamp(4.0, uprightH - 5.0), w * 0.08);
-    final backgroundLuma = (bgLeft + bgRight + bgTop) / 3.0;
-
-    final faceSharp = regionSharpness(
-      box.left + w * 0.18,
-      box.top + h * 0.18,
-      w * 0.64,
-      h * 0.64,
-    );
-    final bgSharpLeft = regionSharpness(
-      (box.left - w * 0.45).clamp(2.0, uprightW - 20.0),
-      box.top,
-      (w * 0.30).clamp(12.0, uprightW * 0.25),
-      h * 0.7,
-    );
-    final bgSharpRight = regionSharpness(
-      (box.right + w * 0.15).clamp(2.0, uprightW - 20.0),
-      box.top,
-      (w * 0.30).clamp(12.0, uprightW * 0.25),
-      h * 0.7,
-    );
-
-    return PhotometricZoneSample(
-      noseLuma: noseLuma,
-      cheeksLuma: (cheekL + cheekR) / 2.0,
-      socketsLuma: (socketL + socketR) / 2.0,
-      backgroundLuma: backgroundLuma,
-      faceSharpness: faceSharp,
-      bgSharpness: (bgSharpLeft + bgSharpRight) / 2.0,
-    );
   }
 
   // =========================================================================
