@@ -192,10 +192,13 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
                               '${record.distanciaMetros.toStringAsFixed(1)} metros',
                         ),
                         _AuditRow(
-                          icon: Icons.face_retouching_natural_rounded,
-                          label: 'Confianza Facial',
-                          value:
-                              '${record.confianzaFacial.toStringAsFixed(1)}% (Prueba de vida OK)',
+                          icon: record.metodoVerificacion == 'HUELLA_DIGITAL'
+                              ? Icons.fingerprint_rounded
+                              : Icons.face_retouching_natural_rounded,
+                          label: 'Verificación',
+                          value: record.metodoVerificacion == 'HUELLA_DIGITAL'
+                              ? 'Huella Digital del dispositivo (100%)'
+                              : '${record.confianzaFacial.toStringAsFixed(1)}% (${record.metodoVerificacion})',
                         ),
                         _AuditRow(
                           icon: isSynced

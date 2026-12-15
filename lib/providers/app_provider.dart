@@ -7,6 +7,7 @@ import '../models/obra_model.dart';
 import '../models/user_role.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/fingerprint_service.dart';
 import '../services/firestore_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_service.dart';
@@ -17,6 +18,7 @@ class AppProvider extends ChangeNotifier {
   final LocationService locationService;
   final LocalCacheService cacheService;
   final ConnectivityService connectivityService;
+  final FingerprintService fingerprintService = FingerprintService();
 
   AppProvider({
     required this.firestoreService,
@@ -388,6 +390,7 @@ class AppProvider extends ChangeNotifier {
     bool requiereAuditoria = false,
     String? motivoExcepcion,
     String? fotoEvidenciaBase64,
+    String metodoVerificacion = 'FACIAL_1A1',
   }) async {
     final obra = activeObra;
     final lat = effectiveLatitud ?? obra.latitud;
@@ -412,6 +415,7 @@ class AppProvider extends ChangeNotifier {
       estadoAuditoria: requiereAuditoria ? 'PENDIENTE_AUDITORIA' : null,
       motivoExcepcion: motivoExcepcion,
       fotoEvidenciaBase64: fotoEvidenciaBase64,
+      metodoVerificacion: metodoVerificacion,
     );
 
     final saved = await firestoreService.createAsistencia(draft);
@@ -460,6 +464,25 @@ class AppProvider extends ChangeNotifier {
       notifyListeners();
     }
     return created;
+  }
+
+  Future<FingerprintEnrollResult> vincularHuellaEmpleado(
+    EmpleadoModel empleado,
+  ) async {
+    final res = await fingerprintService.enrollForEmployee(
+      empleadoId: empleado.id,
+      empleadoNombre: empleado.nombre,
+    );
+    if (res.success && res.deviceId != null && res.tokenHash != null) {
+      await actualizarEmpleado(
+        empleado.copyWith(
+          huellaVinculada: true,
+          huellaDeviceId: res.deviceId,
+          huellaTokenHash: res.tokenHash,
+        ),
+      );
+    }
+    return res;
   }
 
   Future<void> actualizarEmpleado(EmpleadoModel empleado) async {

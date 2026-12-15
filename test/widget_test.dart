@@ -62,4 +62,60 @@ void main() {
     expect(diffResult.isMatch, isFalse);
     expect(diffResult.combinedPercent, lessThan(70.0));
   });
+
+  test('PassiveLivenessTracker rejects static photo and approves natural blink', () {
+    final tracker = PassiveLivenessTracker();
+
+    // Simulate 25 frames of a static printed photo (constant eye-open & smile)
+    bool lastConfirmed = false;
+    bool lastSuspected = false;
+    for (int i = 0; i < 25; i++) {
+      final res = tracker.update(
+        trackingId: 101,
+        leftEyeOpen: 0.92,
+        rightEyeOpen: 0.91,
+        smiling: 0.12,
+        yawDeg: 1.5,
+        pitchDeg: 0.5,
+        canonicalNoseX: 0.01,
+        canonicalMouthRatio: 0.65,
+      );
+      lastConfirmed = res.confirmed;
+      lastSuspected = res.suspectedStatic;
+    }
+    expect(lastConfirmed, isFalse);
+    expect(lastSuspected, isTrue);
+
+    // Now simulate a real living person performing an involuntary natural blink
+    tracker.reset();
+    final eyeSequence = [0.91, 0.88, 0.22, 0.18, 0.85, 0.90];
+    bool liveConfirmed = false;
+    for (final eye in eyeSequence) {
+      final res = tracker.update(
+        trackingId: 202,
+        leftEyeOpen: eye,
+        rightEyeOpen: eye,
+        smiling: 0.15,
+        yawDeg: 0.5,
+        pitchDeg: 0.0,
+        canonicalNoseX: 0.0,
+        canonicalMouthRatio: 0.64,
+      );
+      liveConfirmed = res.confirmed;
+    }
+    expect(liveConfirmed, isTrue);
+
+    // Face swap mid-session (different trackingId) must reset liveness immediately
+    final afterSwap = tracker.update(
+      trackingId: 999,
+      leftEyeOpen: 0.92,
+      rightEyeOpen: 0.92,
+      smiling: 0.12,
+      yawDeg: 0.0,
+      pitchDeg: 0.0,
+      canonicalNoseX: 0.0,
+      canonicalMouthRatio: 0.65,
+    );
+    expect(afterSwap.confirmed, isFalse);
+  });
 }

@@ -20,6 +20,7 @@ class AsistenciaModel {
   final String? estadoAuditoria; // "PENDIENTE_AUDITORIA", "APROBADO", "RECHAZADO"
   final String? motivoExcepcion;
   final String? fotoEvidenciaBase64;
+  final String metodoVerificacion; // "FACIAL_1A1", "HUELLA_DIGITAL", "CONTINGENCIA_60S", "SIMULACION"
 
   const AsistenciaModel({
     required this.id,
@@ -41,6 +42,7 @@ class AsistenciaModel {
     this.estadoAuditoria,
     this.motivoExcepcion,
     this.fotoEvidenciaBase64,
+    this.metodoVerificacion = 'FACIAL_1A1',
   });
 
   bool get fueEditado =>
@@ -96,6 +98,8 @@ class AsistenciaModel {
       estadoAuditoria: data['estadoAuditoria'] as String?,
       motivoExcepcion: data['motivoExcepcion'] as String?,
       fotoEvidenciaBase64: data['fotoEvidenciaBase64'] as String?,
+      metodoVerificacion:
+          (data['metodoVerificacion'] as String?) ?? 'FACIAL_1A1',
     );
   }
 
@@ -120,6 +124,7 @@ class AsistenciaModel {
       if (motivoExcepcion != null) 'motivoExcepcion': motivoExcepcion,
       if (fotoEvidenciaBase64 != null)
         'fotoEvidenciaBase64': fotoEvidenciaBase64,
+      'metodoVerificacion': metodoVerificacion,
     };
   }
 
@@ -146,6 +151,7 @@ class AsistenciaModel {
       if (motivoExcepcion != null) 'motivoExcepcion': motivoExcepcion,
       if (fotoEvidenciaBase64 != null)
         'fotoEvidenciaBase64': fotoEvidenciaBase64,
+      'metodoVerificacion': metodoVerificacion,
     };
   }
 
@@ -172,6 +178,8 @@ class AsistenciaModel {
       estadoAuditoria: json['estadoAuditoria'] as String?,
       motivoExcepcion: json['motivoExcepcion'] as String?,
       fotoEvidenciaBase64: json['fotoEvidenciaBase64'] as String?,
+      metodoVerificacion:
+          (json['metodoVerificacion'] as String?) ?? 'FACIAL_1A1',
     );
   }
 
@@ -195,6 +203,7 @@ class AsistenciaModel {
     String? estadoAuditoria,
     String? motivoExcepcion,
     String? fotoEvidenciaBase64,
+    String? metodoVerificacion,
   }) {
     return AsistenciaModel(
       id: id ?? this.id,
@@ -216,6 +225,7 @@ class AsistenciaModel {
       estadoAuditoria: estadoAuditoria ?? this.estadoAuditoria,
       motivoExcepcion: motivoExcepcion ?? this.motivoExcepcion,
       fotoEvidenciaBase64: fotoEvidenciaBase64 ?? this.fotoEvidenciaBase64,
+      metodoVerificacion: metodoVerificacion ?? this.metodoVerificacion,
     );
   }
 }

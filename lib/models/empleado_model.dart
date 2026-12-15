@@ -11,6 +11,9 @@ class EmpleadoModel {
   final String? fotoBase64;
   final List<double>? faceDescriptor;
   final List<List<double>>? faceTemplates;
+  final bool huellaVinculada;
+  final String? huellaDeviceId;
+  final String? huellaTokenHash;
   final DateTime? fechaAlta;
 
   const EmpleadoModel({
@@ -24,6 +27,9 @@ class EmpleadoModel {
     this.fotoBase64,
     this.faceDescriptor,
     this.faceTemplates,
+    this.huellaVinculada = false,
+    this.huellaDeviceId,
+    this.huellaTokenHash,
     this.fechaAlta,
   });
 
@@ -116,6 +122,9 @@ class EmpleadoModel {
       fotoBase64: map['fotoBase64'] as String?,
       faceDescriptor: parsedDescriptor,
       faceTemplates: parsedTemplates,
+      huellaVinculada: (map['huellaVinculada'] as bool?) ?? false,
+      huellaDeviceId: map['huellaDeviceId'] as String?,
+      huellaTokenHash: map['huellaTokenHash'] as String?,
       fechaAlta: parsedFecha,
     );
   }
@@ -138,6 +147,9 @@ class EmpleadoModel {
       if (fotoBase64 != null) 'fotoBase64': fotoBase64,
       if (faceDescriptor != null) 'faceDescriptor': faceDescriptor,
       'faceTemplatesMap': ?templatesMap,
+      'huellaVinculada': huellaVinculada,
+      'huellaDeviceId': ?huellaDeviceId,
+      'huellaTokenHash': ?huellaTokenHash,
       'fechaAlta': (fechaAlta ?? DateTime.now()).toIso8601String(),
     };
   }
@@ -167,6 +179,9 @@ class EmpleadoModel {
     String? fotoBase64,
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
+    bool? huellaVinculada,
+    String? huellaDeviceId,
+    String? huellaTokenHash,
     DateTime? fechaAlta,
   }) {
     return EmpleadoModel(
@@ -181,6 +196,9 @@ class EmpleadoModel {
       fotoBase64: fotoBase64 ?? this.fotoBase64,
       faceDescriptor: faceDescriptor ?? this.faceDescriptor,
       faceTemplates: faceTemplates ?? this.faceTemplates,
+      huellaVinculada: huellaVinculada ?? this.huellaVinculada,
+      huellaDeviceId: huellaDeviceId ?? this.huellaDeviceId,
+      huellaTokenHash: huellaTokenHash ?? this.huellaTokenHash,
       fechaAlta: fechaAlta ?? this.fechaAlta,
     );
   }

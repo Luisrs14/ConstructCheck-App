@@ -46,6 +46,8 @@ class _EscanerScreenState extends State<EscanerScreen> {
   DateTime _lastProcessed = DateTime.fromMillisecondsSinceEpoch(0);
   FaceAnalysisResult _analysis = FaceAnalysisResult.empty;
   bool _isSimulatedFaceValid = false;
+  bool _isFingerprintVerified = false;
+  bool _fingerprintAvailableOnDevice = false;
   bool _isSubmitting = false;
 
   @override
@@ -62,7 +64,12 @@ class _EscanerScreenState extends State<EscanerScreen> {
         timer.cancel();
         return;
       }
-      if (_isSubmitting || _isSimulatedFaceValid || _isPreparingProfile) return;
+      if (_isSubmitting ||
+          _isSimulatedFaceValid ||
+          _isFingerprintVerified ||
+          _isPreparingProfile) {
+        return;
+      }
       final hasProfile = _referenceTemplates.isNotEmpty;
       final alreadyVerified =
           _analysis.isFullyVerified && (!hasProfile || _consecutiveMatches >= 2);
@@ -83,6 +90,14 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
 
     final v2Templates = empleado.validV2Templates;
+    final fpLinked = await provider.fingerprintService
+        .isFingerprintLinkedOnThisDevice(empleado);
+    final fpHardware =
+        await provider.fingerprintService.isBiometricAvailable();
+    if (mounted) {
+      _fingerprintAvailableOnDevice = fpLinked && fpHardware;
+    }
+
     if (v2Templates.isNotEmpty) {
       if (mounted) {
         setState(() {
@@ -169,13 +184,15 @@ class _EscanerScreenState extends State<EscanerScreen> {
   Future<void> _onCameraImage(CameraImage image) async {
     if (_isProcessingFrame ||
         _isSimulatedFaceValid ||
+        _isFingerprintVerified ||
         _isPreparingProfile ||
         _activeCamera == null) {
       return;
     }
 
     final now = DateTime.now();
-    if (now.difference(_lastProcessed).inMilliseconds < 350) return;
+    // 160ms (~6 fps) captures natural involuntary blinks & micro-expressions reliably
+    if (now.difference(_lastProcessed).inMilliseconds < 160) return;
 
     _isProcessingFrame = true;
     _lastProcessed = now;
@@ -186,7 +203,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         camera: _activeCamera!,
         referenceTemplates: _referenceTemplates,
       );
-      if (mounted && !_isSimulatedFaceValid) {
+      if (mounted && !_isSimulatedFaceValid && !_isFingerprintVerified) {
         setState(() {
           _analysis = result;
           if (result.isFullyVerified) {
@@ -201,6 +218,43 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
   }
 
+  Future<void> _verificarConHuella(EmpleadoModel empleado) async {
+    final provider = context.read<AppProvider>();
+    final res = await provider.fingerprintService.verifyForEmployee(empleado);
+    if (!mounted) return;
+
+    if (res.success) {
+      setState(() {
+        _isFingerprintVerified = true;
+        _consecutiveMatches = 3;
+        _analysis = const FaceAnalysisResult(
+          faceDetected: true,
+          faceCount: 1,
+          confidencePercent: 100.0,
+          livenessPassed: true,
+          passiveAntiSpoofPassed: true,
+          hasReferenceProfile: true,
+          identityMatched: true,
+          matchPercent: 100.0,
+          statusMessage: 'Huella digital verificada en hardware del dispositivo',
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.greenSuccess,
+          content: Text(res.message),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.orangeAction,
+          content: Text(res.message),
+        ),
+      );
+    }
+  }
+
   void _activateSimulatedValidation() {
     setState(() {
       _isSimulatedFaceValid = true;
@@ -210,6 +264,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         faceCount: 1,
         confidencePercent: 97.4,
         livenessPassed: true,
+        passiveAntiSpoofPassed: true,
         hasReferenceProfile: true,
         identityMatched: true,
         matchPercent: 97.4,
@@ -278,19 +333,30 @@ class _EscanerScreenState extends State<EscanerScreen> {
       }
       await _stopCameraSafely();
 
+      final metodo = conAuditoriaExcepcional
+          ? 'CONTINGENCIA_60S'
+          : _isFingerprintVerified
+              ? 'HUELLA_DIGITAL'
+              : _isSimulatedFaceValid
+                  ? 'SIMULACION'
+                  : 'FACIAL_1A1';
+
       final saved = await provider.registrarAsistencia(
         empleado: empleado,
         tipo: tipo,
         confianzaFacial: conAuditoriaExcepcional
             ? _analysis.matchPercent
-            : (_analysis.confidencePercent > 0
-                ? _analysis.confidencePercent
-                : 96.5),
+            : _isFingerprintVerified
+                ? 100.0
+                : (_analysis.confidencePercent > 0
+                    ? _analysis.confidencePercent
+                    : 96.5),
         requiereAuditoria: conAuditoriaExcepcional,
         motivoExcepcion: conAuditoriaExcepcional
             ? 'Validación facial no concluyente tras 60s de intento (cambio de luz/lentes/barba). Requiere revisión del Admin.'
             : null,
         fotoEvidenciaBase64: evidenceBase64,
+        metodoVerificacion: metodo,
       );
       if (!mounted) return;
       context.go('/kiosco/comprobante', extra: saved);
@@ -351,13 +417,17 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
 
     final bool hasProfile = _referenceTemplates.isNotEmpty;
+    final bool spoofSuspected = !_isSimulatedFaceValid &&
+        !_isFingerprintVerified &&
+        _analysis.suspectedStaticSpoof;
     final bool identityRejected = hasProfile &&
         !_isSimulatedFaceValid &&
+        !_isFingerprintVerified &&
         _analysis.faceDetected &&
-        _analysis.livenessPassed &&
         !_analysis.identityMatched;
 
     final bool faceValid = _isSimulatedFaceValid ||
+        _isFingerprintVerified ||
         (_analysis.isFullyVerified &&
             (!hasProfile || _consecutiveMatches >= 2));
 
@@ -369,7 +439,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
     final bool fallbackUnlocked =
         hasProfile && !faceValid && remainingFallback == 0;
 
-    final Color ovalColor = !geofenceValid || identityRejected
+    final Color ovalColor = !geofenceValid || identityRejected || spoofSuspected
         ? AppTheme.redDanger
         : faceValid
             ? AppTheme.greenSuccess
@@ -575,30 +645,64 @@ class _EscanerScreenState extends State<EscanerScreen> {
                     ),
                   ),
 
-                  // Emulator Fallback Button
+                  // Dual Biometric Actions (Fingerprint + Emulator Fallback)
                   Positioned(
                     bottom: 12,
-                    left: 16,
-                    right: 16,
-                    child: Center(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: Colors.black.withValues(alpha: 0.72),
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white70),
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
+                    left: 14,
+                    right: 14,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (_fingerprintAvailableOnDevice ||
+                            empleado.huellaVinculada)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _isFingerprintVerified
+                                  ? AppTheme.greenSuccess
+                                  : AppTheme.navyPrimary,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 42),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                            ),
+                            onPressed: _isSubmitting || _isFingerprintVerified
+                                ? null
+                                : () => _verificarConHuella(empleado),
+                            icon: const Icon(Icons.fingerprint_rounded, size: 19),
+                            label: Text(
+                              _isFingerprintVerified
+                                  ? 'Huella Verificada'
+                                  : 'Verificar con Huella Digital',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor:
+                                Colors.black.withValues(alpha: 0.72),
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white70),
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: _activateSimulatedValidation,
+                          icon: const Icon(Icons.bolt_rounded, size: 17),
+                          label: const Text(
+                            'Simular Facial (Emulador)',
+                            style: TextStyle(fontSize: 12),
                           ),
                         ),
-                        onPressed: _activateSimulatedValidation,
-                        icon: const Icon(Icons.bolt_rounded, size: 17),
-                        label: const Text(
-                          'Simular Validación Facial (Emulador)',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
+                      ],
                     ),
                   ),
                 ],
@@ -752,6 +856,37 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (spoofSuspected)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: AppTheme.redSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.redDanger, width: 1.5),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.gpp_bad_rounded,
+                            color: AppTheme.redDanger,
+                            size: 24,
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'PRESENCIA EN VIVO NO DETECTADA: No se permiten fotografías ni pantallas. Coloca tu rostro real frente a la cámara.',
+                              style: TextStyle(
+                                color: AppTheme.redDanger,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
                           ),
                         ],
                       ),

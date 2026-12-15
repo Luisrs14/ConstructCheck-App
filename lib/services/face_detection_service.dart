@@ -42,6 +42,8 @@ class FaceAnalysisResult {
   final int faceCount;
   final double confidencePercent;
   final bool livenessPassed;
+  final bool passiveAntiSpoofPassed;
+  final bool suspectedStaticSpoof;
   final bool hasReferenceProfile;
   final bool identityMatched;
   final double matchPercent;
@@ -55,6 +57,8 @@ class FaceAnalysisResult {
     this.faceCount = 0,
     this.confidencePercent = 0.0,
     this.livenessPassed = false,
+    this.passiveAntiSpoofPassed = false,
+    this.suspectedStaticSpoof = false,
     this.hasReferenceProfile = false,
     this.identityMatched = false,
     this.matchPercent = 0.0,
@@ -65,12 +69,183 @@ class FaceAnalysisResult {
   });
 
   bool get isFullyVerified =>
-      livenessPassed && (!hasReferenceProfile || identityMatched);
+      livenessPassed &&
+      passiveAntiSpoofPassed &&
+      (!hasReferenceProfile || identityMatched);
 
   static const FaceAnalysisResult empty = FaceAnalysisResult(
     faceDetected: false,
     statusMessage: 'Alinea tu rostro dentro del marco ovalado',
   );
+}
+
+/// Discreet multi-frame temporal anti-spoofing tracker.
+/// Detects involuntary living biological signals (natural blink, micro-expressions,
+/// non-rigid mouth/eye dynamics, and 3D nasal parallax) bound to a continuous
+/// ML Kit trackingId without ever instructing the user what gesture to perform.
+class PassiveLivenessTracker {
+  int? _activeTrackingId;
+  DateTime? _lastSeenAt;
+  int _continuousFrames = 0;
+
+  // Eye-open history for natural blink detection
+  double _peakEyeOpen = 0.0;
+  double _minEyeOpen = 1.0;
+  bool _sawEyesOpenBeforeDip = false;
+  bool _sawEyeDip = false;
+  bool _blinkConfirmed = false;
+
+  // Smile / micro-expression history
+  double _minSmile = 1.0;
+  double _maxSmile = 0.0;
+
+  // Non-rigid internal facial ratio (mouth height relative to eyeDist)
+  double _minMouthRatio = double.infinity;
+  double _maxMouthRatio = double.negativeInfinity;
+
+  // 3D head-pose + nose-tip parallax history
+  double _minYaw = double.infinity;
+  double _maxYaw = double.negativeInfinity;
+  double _minPitch = double.infinity;
+  double _maxPitch = double.negativeInfinity;
+  double _minNoseX = double.infinity;
+  double _maxNoseX = double.negativeInfinity;
+
+  bool _livenessConfirmed = false;
+
+  bool get isConfirmed => _livenessConfirmed;
+  int get continuousFrames => _continuousFrames;
+
+  void reset() {
+    _activeTrackingId = null;
+    _lastSeenAt = null;
+    _continuousFrames = 0;
+    _peakEyeOpen = 0.0;
+    _minEyeOpen = 1.0;
+    _sawEyesOpenBeforeDip = false;
+    _sawEyeDip = false;
+    _blinkConfirmed = false;
+    _minSmile = 1.0;
+    _maxSmile = 0.0;
+    _minMouthRatio = double.infinity;
+    _maxMouthRatio = double.negativeInfinity;
+    _minYaw = double.infinity;
+    _maxYaw = double.negativeInfinity;
+    _minPitch = double.infinity;
+    _maxPitch = double.negativeInfinity;
+    _minNoseX = double.infinity;
+    _maxNoseX = double.negativeInfinity;
+    _livenessConfirmed = false;
+  }
+
+  /// Updates temporal history with the current face frame.
+  /// Returns `(confirmed, suspectedStaticPhoto)`.
+  ({bool confirmed, bool suspectedStatic}) update({
+    required int? trackingId,
+    required double? leftEyeOpen,
+    required double? rightEyeOpen,
+    required double? smiling,
+    required double yawDeg,
+    required double pitchDeg,
+    required double? canonicalNoseX,
+    required double? canonicalMouthRatio,
+  }) {
+    final now = DateTime.now();
+
+    // Reset immediately if trackingId changes or face disappeared > 1.6s
+    // (prevents swapping a real face for a photo mid-session)
+    final timedOut = _lastSeenAt != null &&
+        now.difference(_lastSeenAt!).inMilliseconds > 1600;
+    final idChanged = _activeTrackingId != null &&
+        trackingId != null &&
+        trackingId != _activeTrackingId;
+    if (timedOut || idChanged) {
+      reset();
+    }
+
+    _activeTrackingId = trackingId ?? _activeTrackingId;
+    _lastSeenAt = now;
+    _continuousFrames++;
+
+    // 1. Track eye-open dynamics for natural blink
+    if (leftEyeOpen != null && rightEyeOpen != null) {
+      final avgEye = (leftEyeOpen + rightEyeOpen) / 2.0;
+      if (avgEye > _peakEyeOpen) _peakEyeOpen = avgEye;
+      if (avgEye < _minEyeOpen) _minEyeOpen = avgEye;
+
+      if (avgEye >= 0.55) {
+        if (_sawEyeDip) {
+          // Full open -> close/dip -> open natural blink cycle!
+          _blinkConfirmed = true;
+        }
+        _sawEyesOpenBeforeDip = true;
+      } else if (_sawEyesOpenBeforeDip &&
+          (avgEye <= 0.35 || (_peakEyeOpen - avgEye) >= 0.28)) {
+        _sawEyeDip = true;
+      }
+    }
+
+    // 2. Track micro-expression (smiling / lip tension variation)
+    if (smiling != null) {
+      if (smiling < _minSmile) _minSmile = smiling;
+      if (smiling > _maxSmile) _maxSmile = smiling;
+    }
+
+    // 3. Track non-rigid mouth opening / movement
+    if (canonicalMouthRatio != null) {
+      if (canonicalMouthRatio < _minMouthRatio) {
+        _minMouthRatio = canonicalMouthRatio;
+      }
+      if (canonicalMouthRatio > _maxMouthRatio) {
+        _maxMouthRatio = canonicalMouthRatio;
+      }
+    }
+
+    // 4. Track 3D pose + nasal parallax
+    if (yawDeg < _minYaw) _minYaw = yawDeg;
+    if (yawDeg > _maxYaw) _maxYaw = yawDeg;
+    if (pitchDeg < _minPitch) _minPitch = pitchDeg;
+    if (pitchDeg > _maxPitch) _maxPitch = pitchDeg;
+    if (canonicalNoseX != null) {
+      if (canonicalNoseX < _minNoseX) _minNoseX = canonicalNoseX;
+      if (canonicalNoseX > _maxNoseX) _maxNoseX = canonicalNoseX;
+    }
+
+    // Require minimum continuous observation (~0.9s = 5 frames)
+    if (_continuousFrames >= 5 && !_livenessConfirmed) {
+      final eyeRange = (_peakEyeOpen - _minEyeOpen).clamp(0.0, 1.0);
+      final smileRange = (_maxSmile - _minSmile).clamp(0.0, 1.0);
+      final mouthRange = _maxMouthRatio.isFinite && _minMouthRatio.isFinite
+          ? (_maxMouthRatio - _minMouthRatio).abs()
+          : 0.0;
+      final yawRange =
+          _maxYaw.isFinite && _minYaw.isFinite ? (_maxYaw - _minYaw).abs() : 0.0;
+      final pitchRange = _maxPitch.isFinite && _minPitch.isFinite
+          ? (_maxPitch - _minPitch).abs()
+          : 0.0;
+      final noseParallax = _maxNoseX.isFinite && _minNoseX.isFinite
+          ? (_maxNoseX - _minNoseX).abs()
+          : 0.0;
+
+      // Biological living proof (impossible on a rigid static photo):
+      // A) Full natural blink (open -> dip -> open)
+      // B) Genuine facial micro-expression shift (smile >= 0.22 OR non-rigid mouth >= 0.08 + eye motion >= 0.14)
+      // C) Real 3D head movement with genuine 3D nasal parallax AND living eye/smile dynamics
+      final bool microExpressionLive =
+          smileRange >= 0.22 || (mouthRange >= 0.08 && eyeRange >= 0.14);
+      final bool parallax3dLive = (yawRange >= 8.5 || pitchRange >= 7.5) &&
+          noseParallax >= 0.075 &&
+          (eyeRange >= 0.14 || smileRange >= 0.10);
+
+      if (_blinkConfirmed || microExpressionLive || parallax3dLive) {
+        _livenessConfirmed = true;
+      }
+    }
+
+    // After ~22 frames (~3.8s) with zero biological signs -> static photo suspected
+    final suspectedStatic = !_livenessConfirmed && _continuousFrames >= 22;
+    return (confirmed: _livenessConfirmed, suspectedStatic: suspectedStatic);
+  }
 }
 
 /// Structural v2 Face Recognition Engine:
@@ -108,7 +283,12 @@ class FaceDetectionService {
     ),
   );
 
+  final PassiveLivenessTracker _passiveLiveness = PassiveLivenessTracker();
   bool _isClosed = false;
+
+  void resetPassiveLiveness() {
+    _passiveLiveness.reset();
+  }
 
   // =========================================================================
   // ENROLLMENT: Extract v2 structural descriptor + compact thumbnail from file
@@ -294,11 +474,13 @@ class FaceDetectionService {
       }
 
       if (faces.length > 1) {
+        _passiveLiveness.reset();
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: faces.length,
           confidencePercent: 25.0,
           livenessPassed: false,
+          passiveAntiSpoofPassed: false,
           hasReferenceProfile: hasRef,
           identityMatched: false,
           statusMessage: 'Se detectaron varios rostros. Solo 1 persona a la vez.',
@@ -309,40 +491,59 @@ class FaceDetectionService {
       final leftEye = face.leftEyeOpenProbability;
       final rightEye = face.rightEyeOpenProbability;
       final smiling = face.smilingProbability;
-      final yaw = (face.headEulerAngleY ?? 0).abs();
-      final roll = (face.headEulerAngleZ ?? 0).abs();
+      final yawRaw = face.headEulerAngleY ?? 0.0;
+      final pitchRaw = face.headEulerAngleX ?? 0.0;
+      final yaw = yawRaw.abs();
+      final roll = (face.headEulerAngleZ ?? 0.0).abs();
 
-      // Passive liveness + natural pose tolerance (tolerant to glasses/glare on eyes)
-      double livenessScore = 60.0;
-      final eyesAvailable = leftEye != null && rightEye != null;
-      final avgEyeOpen = eyesAvailable ? ((leftEye + rightEye) / 2.0) : 0.78;
-      livenessScore += avgEyeOpen * 20.0;
-
-      if (yaw < 18 && roll < 18) {
-        livenessScore += 12.0;
-      } else if (yaw < 26 && roll < 26) {
-        livenessScore += 6.0;
+      // Compute canonical nose X & non-rigid mouth ratio for discreet 3D/motion anti-spoofing
+      double? canonicalNoseX;
+      double? canonicalMouthRatio;
+      final leftEyeLm = face.landmarks[FaceLandmarkType.leftEye];
+      final rightEyeLm = face.landmarks[FaceLandmarkType.rightEye];
+      if (leftEyeLm != null && rightEyeLm != null) {
+        final dxEye = (rightEyeLm.position.x - leftEyeLm.position.x).toDouble();
+        final dyEye = (rightEyeLm.position.y - leftEyeLm.position.y).toDouble();
+        final eyeDist = math.sqrt(dxEye * dxEye + dyEye * dyEye);
+        if (eyeDist > 12.0) {
+          final eyeMidX = (leftEyeLm.position.x + rightEyeLm.position.x) / 2.0;
+          final noseLm = face.landmarks[FaceLandmarkType.noseBase];
+          final bottomMouthLm = face.landmarks[FaceLandmarkType.bottomMouth];
+          if (noseLm != null) {
+            canonicalNoseX = (noseLm.position.x - eyeMidX) / eyeDist;
+          }
+          if (noseLm != null && bottomMouthLm != null) {
+            canonicalMouthRatio =
+                (bottomMouthLm.position.y - noseLm.position.y).abs() / eyeDist;
+          }
+        }
       }
 
-      if (smiling != null) {
-        livenessScore += (smiling > 0.2 ? 7.0 : 4.5);
-      } else {
-        livenessScore += 4.0;
-      }
+      // Discreet temporal passive anti-spoofing update (never prompts user to blink/smile)
+      final passiveState = _passiveLiveness.update(
+        trackingId: face.trackingId,
+        leftEyeOpen: leftEye,
+        rightEyeOpen: rightEye,
+        smiling: smiling,
+        yawDeg: yawRaw,
+        pitchDeg: pitchRaw,
+        canonicalNoseX: canonicalNoseX,
+        canonicalMouthRatio: canonicalMouthRatio,
+      );
 
-      final clampedLiveness = livenessScore.clamp(0.0, 99.4);
-      // Glasses reflections can lower ML Kit eye-open prob slightly -> use 0.30 floor
-      final eyesOpenEnough = !eyesAvailable || avgEyeOpen >= 0.30;
+      // Alignment check
       final frontalEnough = yaw <= 24 && roll <= 24;
-      final livenessPassed =
-          eyesOpenEnough && frontalEnough && clampedLiveness >= 72.0;
+      final livenessPassed = frontalEnough && passiveState.confirmed;
+      final clampedLiveness = passiveState.confirmed ? 94.5 : 42.0;
 
       if (!frontalEnough) {
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
-          confidencePercent: double.parse(clampedLiveness.toStringAsFixed(1)),
+          confidencePercent: 35.0,
           livenessPassed: false,
+          passiveAntiSpoofPassed: passiveState.confirmed,
+          suspectedStaticSpoof: passiveState.suspectedStatic,
           hasReferenceProfile: hasRef,
           identityMatched: false,
           statusMessage: 'Mira de frente a la cámara',
@@ -352,33 +553,23 @@ class FaceDetectionService {
         );
       }
 
-      if (!eyesOpenEnough) {
-        return FaceAnalysisResult(
-          faceDetected: true,
-          faceCount: 1,
-          confidencePercent: double.parse(clampedLiveness.toStringAsFixed(1)),
-          livenessPassed: false,
-          hasReferenceProfile: hasRef,
-          identityMatched: false,
-          statusMessage: 'Mantén los ojos visibles para prueba de vida',
-          leftEyeOpenProb: leftEye,
-          rightEyeOpenProb: rightEye,
-          smilingProb: smiling,
-        );
-      }
-
       if (!hasRef) {
+        final msg = passiveState.confirmed
+            ? 'Presencia en vivo verificada (sin mapeo facial enrolado)'
+            : passiveState.suspectedStatic
+                ? 'Presencia en vivo no detectada — evita fotografías o pantallas'
+                : 'Analizando rostro... mantén tu mirada al frente';
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
-          confidencePercent: double.parse(clampedLiveness.toStringAsFixed(1)),
+          confidencePercent: clampedLiveness,
           livenessPassed: livenessPassed,
+          passiveAntiSpoofPassed: passiveState.confirmed,
+          suspectedStaticSpoof: passiveState.suspectedStatic,
           hasReferenceProfile: false,
           identityMatched: true,
-          matchPercent: double.parse(clampedLiveness.toStringAsFixed(1)),
-          statusMessage: livenessPassed
-              ? 'Prueba de vida OK (sin mapeo facial enrolado)'
-              : 'Acércate al marco ovalado',
+          matchPercent: clampedLiveness,
+          statusMessage: msg,
           leftEyeOpenProb: leftEye,
           rightEyeOpenProb: rightEye,
           smilingProb: smiling,
@@ -403,9 +594,11 @@ class FaceDetectionService {
           faceCount: 1,
           confidencePercent: 0.0,
           livenessPassed: livenessPassed,
+          passiveAntiSpoofPassed: passiveState.confirmed,
+          suspectedStaticSpoof: passiveState.suspectedStatic,
           hasReferenceProfile: true,
           identityMatched: false,
-          statusMessage: 'Centra tu rostro para mapear facciones...',
+          statusMessage: 'Centra tu rostro dentro del óvalo...',
           leftEyeOpenProb: leftEye,
           rightEyeOpenProb: rightEye,
           smilingProb: smiling,
@@ -435,16 +628,31 @@ class FaceDetectionService {
       }
 
       final match = bestMatch!;
-      final verified = livenessPassed && match.isMatch;
-      final statusMsg = verified
-          ? 'Facciones verificadas • Coincidencia ${match.combinedPercent.toStringAsFixed(1)}%'
-          : 'ROSTRO NO COINCIDE con el mapeo facial (${match.combinedPercent.toStringAsFixed(1)}%)';
+      final verified = passiveState.confirmed && livenessPassed && match.isMatch;
+
+      String statusMsg;
+      if (verified) {
+        statusMsg =
+            'Identidad y presencia en vivo verificadas • ${match.combinedPercent.toStringAsFixed(1)}%';
+      } else if (!match.isMatch) {
+        statusMsg =
+            'ROSTRO NO COINCIDE con el mapeo facial (${match.combinedPercent.toStringAsFixed(1)}%)';
+      } else if (passiveState.suspectedStatic) {
+        // Photo / static screen spoofing detected discreetly!
+        statusMsg =
+            'Verificación en vivo no aprobada — usa rostro real, no fotografía';
+      } else {
+        // Discreet neutral message: does NOT reveal blink/gesture anti-spoofing check
+        statusMsg = 'Analizando identidad... mantén tu rostro frente a la cámara';
+      }
 
       return FaceAnalysisResult(
         faceDetected: true,
         faceCount: 1,
         confidencePercent: match.combinedPercent,
         livenessPassed: livenessPassed,
+        passiveAntiSpoofPassed: passiveState.confirmed,
+        suspectedStaticSpoof: passiveState.suspectedStatic,
         hasReferenceProfile: true,
         identityMatched: match.isMatch,
         matchPercent: match.combinedPercent,
