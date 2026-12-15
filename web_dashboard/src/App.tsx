@@ -137,6 +137,11 @@ export default function App() {
             motivoAuditoria:
               typeof data.motivoAuditoria === 'string' ? data.motivoAuditoria : undefined,
             fechaEdicion: data.fechaEdicion ? parseFirestoreDate(data.fechaEdicion) : undefined,
+            requiereAuditoria: Boolean(data.requiereAuditoria ?? false),
+            estadoAuditoria:
+              typeof data.estadoAuditoria === 'string' ? data.estadoAuditoria : undefined,
+            motivoExcepcion:
+              typeof data.motivoExcepcion === 'string' ? data.motivoExcepcion : undefined,
           };
         });
         setAsistencias(list);

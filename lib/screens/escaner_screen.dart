@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:camera/camera.dart';
@@ -24,6 +25,8 @@ class EscanerScreen extends StatefulWidget {
 }
 
 class _EscanerScreenState extends State<EscanerScreen> {
+  static const int _fallbackUnlockSeconds = 60;
+
   final FaceDetectionService _faceService = FaceDetectionService();
 
   CameraController? _cameraController;
@@ -31,9 +34,13 @@ class _EscanerScreenState extends State<EscanerScreen> {
   bool _isInitializingCamera = true;
   String? _cameraError;
 
-  List<double>? _referenceDescriptor;
+  List<List<double>> _referenceTemplates = [];
   bool _isPreparingProfile = true;
   int _consecutiveMatches = 0;
+
+  // 60-second timer before allowing audited fallback check-in
+  Timer? _fallbackTimer;
+  int _attemptSeconds = 0;
 
   bool _isProcessingFrame = false;
   DateTime _lastProcessed = DateTime.fromMillisecondsSinceEpoch(0);
@@ -46,6 +53,25 @@ class _EscanerScreenState extends State<EscanerScreen> {
     super.initState();
     _prepareReferenceProfile();
     _initFrontCamera();
+    _startFallbackTimer();
+  }
+
+  void _startFallbackTimer() {
+    _fallbackTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_isSubmitting || _isSimulatedFaceValid || _isPreparingProfile) return;
+      final hasProfile = _referenceTemplates.isNotEmpty;
+      final alreadyVerified =
+          _analysis.isFullyVerified && (!hasProfile || _consecutiveMatches >= 2);
+      if (!hasProfile || alreadyVerified) return;
+
+      if (_attemptSeconds < _fallbackUnlockSeconds) {
+        setState(() => _attemptSeconds++);
+      }
+    });
   }
 
   Future<void> _prepareReferenceProfile() async {
@@ -56,26 +82,29 @@ class _EscanerScreenState extends State<EscanerScreen> {
       return;
     }
 
-    if (empleado.hasFaceDescriptor) {
+    final v2Templates = empleado.validV2Templates;
+    if (v2Templates.isNotEmpty) {
       if (mounted) {
         setState(() {
-          _referenceDescriptor = empleado.faceDescriptor;
+          _referenceTemplates = v2Templates;
           _isPreparingProfile = false;
         });
       }
       return;
     }
 
-    // Legacy profile upgrade: extract biometric descriptor from stored fotoBase64
+    // Automatic upgrade from legacy v1 profile / fotoBase64 -> structural v2 mapping
     if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
       try {
         final bytes = base64Decode(empleado.fotoBase64!);
         final extracted = await _faceService.extractProfileFromBytes(bytes);
         if (extracted.success && extracted.descriptor != null) {
-          _referenceDescriptor = extracted.descriptor;
-          // Persist upgraded descriptor to Firestore for instant future check-ins
+          _referenceTemplates = [extracted.descriptor!];
           await provider.actualizarEmpleado(
-            empleado.copyWith(faceDescriptor: extracted.descriptor),
+            empleado.copyWith(
+              faceDescriptor: extracted.descriptor,
+              faceTemplates: [extracted.descriptor!],
+            ),
           );
         }
       } catch (_) {}
@@ -155,7 +184,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
       final result = await _faceService.processCameraImage(
         image: image,
         camera: _activeCamera!,
-        referenceDescriptor: _referenceDescriptor,
+        referenceTemplates: _referenceTemplates,
       );
       if (mounted && !_isSimulatedFaceValid) {
         setState(() {
@@ -192,6 +221,20 @@ class _EscanerScreenState extends State<EscanerScreen> {
     });
   }
 
+  Future<String?> _captureEvidenceSnapshot() async {
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized) return null;
+    try {
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+      final file = await controller.takePicture();
+      return await _faceService.createCompactEvidenceFromFile(file.path);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _stopCameraSafely() async {
     final controller = _cameraController;
     _cameraController = null;
@@ -207,7 +250,11 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
   }
 
-  Future<void> _registrar(EmpleadoModel empleado, String tipo) async {
+  Future<void> _registrar(
+    EmpleadoModel empleado,
+    String tipo, {
+    bool conAuditoriaExcepcional = false,
+  }) async {
     if (_isSubmitting) return;
     final provider = context.read<AppProvider>();
 
@@ -225,13 +272,25 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
     setState(() => _isSubmitting = true);
     try {
+      String? evidenceBase64;
+      if (conAuditoriaExcepcional) {
+        evidenceBase64 = await _captureEvidenceSnapshot();
+      }
       await _stopCameraSafely();
+
       final saved = await provider.registrarAsistencia(
         empleado: empleado,
         tipo: tipo,
-        confianzaFacial: _analysis.confidencePercent > 0
-            ? _analysis.confidencePercent
-            : 96.5,
+        confianzaFacial: conAuditoriaExcepcional
+            ? _analysis.matchPercent
+            : (_analysis.confidencePercent > 0
+                ? _analysis.confidencePercent
+                : 96.5),
+        requiereAuditoria: conAuditoriaExcepcional,
+        motivoExcepcion: conAuditoriaExcepcional
+            ? 'Validación facial no concluyente tras 60s de intento (cambio de luz/lentes/barba). Requiere revisión del Admin.'
+            : null,
+        fotoEvidenciaBase64: evidenceBase64,
       );
       if (!mounted) return;
       context.go('/kiosco/comprobante', extra: saved);
@@ -249,6 +308,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
   @override
   void dispose() {
+    _fallbackTimer?.cancel();
     _stopCameraSafely();
     _faceService.dispose();
     super.dispose();
@@ -290,20 +350,24 @@ class _EscanerScreenState extends State<EscanerScreen> {
       );
     }
 
-    final bool hasProfile = _referenceDescriptor != null;
+    final bool hasProfile = _referenceTemplates.isNotEmpty;
     final bool identityRejected = hasProfile &&
         !_isSimulatedFaceValid &&
         _analysis.faceDetected &&
         _analysis.livenessPassed &&
         !_analysis.identityMatched;
 
-    // Require 2 consecutive verified frames when matching against a real biometric profile
     final bool faceValid = _isSimulatedFaceValid ||
         (_analysis.isFullyVerified &&
             (!hasProfile || _consecutiveMatches >= 2));
 
     final bool geofenceValid = provider.isWithinGeofence;
     final bool canRegister = faceValid && geofenceValid && !_isSubmitting;
+
+    final int remainingFallback =
+        (_fallbackUnlockSeconds - _attemptSeconds).clamp(0, _fallbackUnlockSeconds);
+    final bool fallbackUnlocked =
+        hasProfile && !faceValid && remainingFallback == 0;
 
     final Color ovalColor = !geofenceValid || identityRejected
         ? AppTheme.redDanger
@@ -325,7 +389,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
             ),
             Text(
-              '${empleado.puesto} • ${hasProfile ? 'Verificación 1:1 Activa' : 'Solo prueba de vida'}',
+              '${empleado.puesto} • ${hasProfile ? 'Mapeo Estructural (${_referenceTemplates.length}x)' : 'Solo prueba de vida'}',
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11.5, color: Colors.white70),
             ),
@@ -360,7 +424,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                           CircularProgressIndicator(color: Colors.white),
                           SizedBox(height: 12),
                           Text(
-                            'Cargando cámara frontal y perfil biométrico...',
+                            'Cargando cámara y mapeo de facciones...',
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w600,
@@ -426,7 +490,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
                   // Top Floating Biometric Status Chip
                   Positioned(
-                    top: 14,
+                    top: 12,
                     left: 14,
                     right: 14,
                     child: Container(
@@ -482,7 +546,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 const SizedBox(height: 2),
                                 Text(
                                   hasProfile
-                                      ? 'Similitud 1:1 con perfil: ${_analysis.matchPercent.toStringAsFixed(1)}% (mín. 72%)'
+                                      ? 'Mapeo estructural: ${_analysis.matchPercent.toStringAsFixed(1)}% (luz/lentes/barba tolerante)'
                                       : 'Confianza prueba de vida: ${_analysis.confidencePercent.toStringAsFixed(1)}%',
                                   style: TextStyle(
                                     color: ovalColor,
@@ -490,6 +554,19 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                     fontSize: 11.5,
                                   ),
                                 ),
+                                if (hasProfile &&
+                                    !faceValid &&
+                                    remainingFallback > 0) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Contingencia con auditoría Admin disponible en 00:${remainingFallback.toString().padLeft(2, '0')}',
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -500,7 +577,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
                   // Emulator Fallback Button
                   Positioned(
-                    bottom: 14,
+                    bottom: 12,
                     left: 16,
                     right: 16,
                     child: Center(
@@ -509,17 +586,17 @@ class _EscanerScreenState extends State<EscanerScreen> {
                           backgroundColor: Colors.black.withValues(alpha: 0.72),
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Colors.white70),
-                          minimumSize: const Size(0, 44),
+                          minimumSize: const Size(0, 40),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 8,
+                            vertical: 6,
                           ),
                         ),
                         onPressed: _activateSimulatedValidation,
-                        icon: const Icon(Icons.bolt_rounded, size: 18),
+                        icon: const Icon(Icons.bolt_rounded, size: 17),
                         label: const Text(
                           'Simular Validación Facial (Emulador)',
-                          style: TextStyle(fontSize: 12.5),
+                          style: TextStyle(fontSize: 12),
                         ),
                       ),
                     ),
@@ -529,7 +606,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
             ),
           ),
 
-          // Bottom Action Area (Security Alerts + Entry/Exit Buttons)
+          // Bottom Action Area (Security Alerts + Entry/Exit OR 60s Audited Fallback)
           SafeArea(
             top: false,
             child: Container(
@@ -570,6 +647,115 @@ class _EscanerScreenState extends State<EscanerScreen> {
                         ],
                       ),
                     )
+                  else if (fallbackUnlocked)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: AppTheme.orangeSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border:
+                            Border.all(color: AppTheme.orangeAction, width: 1.6),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.pending_actions_rounded,
+                                color: AppTheme.orangeAction,
+                                size: 22,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'REGISTRO EXCEPCIONAL DESBLOQUEADO (60s)',
+                                  style: TextStyle(
+                                    color: AppTheme.orangeAction,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Se tomará foto evidencia y el registro quedará en PENDIENTE DE AUDITORÍA para aprobación del Administrador.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppTheme.navyPrimary,
+                                    minimumSize: const Size(0, 46),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => _registrar(
+                                            empleado,
+                                            'ENTRADA',
+                                            conAuditoriaExcepcional: true,
+                                          ),
+                                  icon: const Icon(Icons.login_rounded, size: 17),
+                                  label: const Text(
+                                    'ENTRADA\n(AUDITORÍA)',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppTheme.orangeAction,
+                                    minimumSize: const Size(0, 46),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => _registrar(
+                                            empleado,
+                                            'SALIDA',
+                                            conAuditoriaExcepcional: true,
+                                          ),
+                                  icon:
+                                      const Icon(Icons.logout_rounded, size: 17),
+                                  label: const Text(
+                                    'SALIDA\n(AUDITORÍA)',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
                   else if (identityRejected)
                     Container(
                       width: double.infinity,
@@ -590,7 +776,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'SUPLANTACIÓN BLOQUEADA: El rostro detectado no corresponde al perfil de ${empleado.nombre}.',
+                              'FACCIONES NO COINCIDEN con ${empleado.nombre}. Si es un problema de luz, espera 00:${remainingFallback.toString().padLeft(2, '0')} para registro con auditoría Admin.',
                               style: const TextStyle(
                                 color: AppTheme.redDanger,
                                 fontWeight: FontWeight.w800,
@@ -611,7 +797,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 AppTheme.greenSuccess.withValues(alpha: 0.35),
                             foregroundColor: Colors.white,
                             disabledForegroundColor: Colors.white70,
-                            minimumSize: const Size(double.infinity, 60),
+                            minimumSize: const Size(double.infinity, 58),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                           onPressed: canRegister
@@ -647,7 +833,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 AppTheme.orangeAction.withValues(alpha: 0.35),
                             foregroundColor: Colors.white,
                             disabledForegroundColor: Colors.white70,
-                            minimumSize: const Size(double.infinity, 60),
+                            minimumSize: const Size(double.infinity, 58),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                           onPressed: canRegister

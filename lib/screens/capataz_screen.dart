@@ -29,6 +29,7 @@ class _CapatazScreenState extends State<CapatazScreen>
   final _cuadrillaCtrl = TextEditingController();
   String? _capturedPhotoBase64;
   List<double>? _capturedFaceDescriptor;
+  List<List<double>>? _capturedFaceTemplates;
   bool _perfilFacialCapturado = false;
   bool _isSavingEmpleado = false;
 
@@ -95,6 +96,7 @@ class _CapatazScreenState extends State<CapatazScreen>
         _perfilFacialCapturado = true;
         _capturedPhotoBase64 = result.photoBase64;
         _capturedFaceDescriptor = result.faceDescriptor;
+        _capturedFaceTemplates = result.faceTemplates;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -122,6 +124,7 @@ class _CapatazScreenState extends State<CapatazScreen>
               perfilFacialRegistrado: true,
               fotoBase64: result.photoBase64 ?? empleado.fotoBase64,
               faceDescriptor: result.faceDescriptor,
+              faceTemplates: result.faceTemplates,
             ),
           );
       if (mounted) {
@@ -162,6 +165,7 @@ class _CapatazScreenState extends State<CapatazScreen>
         perfilFacialRegistrado: true,
         fotoBase64: _capturedPhotoBase64,
         faceDescriptor: _capturedFaceDescriptor,
+        faceTemplates: _capturedFaceTemplates,
       );
 
       if (!mounted) return;
@@ -172,6 +176,7 @@ class _CapatazScreenState extends State<CapatazScreen>
         _perfilFacialCapturado = false;
         _capturedPhotoBase64 = null;
         _capturedFaceDescriptor = null;
+        _capturedFaceTemplates = null;
         _isSavingEmpleado = false;
       });
 
@@ -633,8 +638,8 @@ class _CapatazScreenState extends State<CapatazScreen>
                               ),
                               subtitle: Text(
                                 enrolled
-                                    ? 'Biometría facial activa (1:1)'
-                                    : 'Sin firma facial — toca cámara para enrolar',
+                                    ? 'Mapeo estructural activo (${emp.enrolledTemplateCount > 0 ? '${emp.enrolledTemplateCount}x' : '1x'})'
+                                    : 'Sin mapeo facial — toca cámara para enrolar',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,

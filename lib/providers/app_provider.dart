@@ -87,6 +87,10 @@ class AppProvider extends ChangeNotifier {
         .length;
   }
 
+  int get pendingAuditoriaCount {
+    return _asistencias.where((a) => a.pendienteAuditoria).length;
+  }
+
   /// Effective latitude (returns obra coordinates when GPS simulation is ON).
   double? get effectiveLatitud {
     if (_simulateGpsInObra) return activeObra.latitud;
@@ -381,6 +385,9 @@ class AppProvider extends ChangeNotifier {
     required EmpleadoModel empleado,
     required String tipo,
     required double confianzaFacial,
+    bool requiereAuditoria = false,
+    String? motivoExcepcion,
+    String? fotoEvidenciaBase64,
   }) async {
     final obra = activeObra;
     final lat = effectiveLatitud ?? obra.latitud;
@@ -401,6 +408,10 @@ class AppProvider extends ChangeNotifier {
       confianzaFacial: confianzaFacial,
       estadoSync: syncStatus,
       hasPendingWrites: !_isOnline,
+      requiereAuditoria: requiereAuditoria,
+      estadoAuditoria: requiereAuditoria ? 'PENDIENTE_AUDITORIA' : null,
+      motivoExcepcion: motivoExcepcion,
+      fotoEvidenciaBase64: fotoEvidenciaBase64,
     );
 
     final saved = await firestoreService.createAsistencia(draft);
@@ -426,6 +437,7 @@ class AppProvider extends ChangeNotifier {
     bool perfilFacialRegistrado = true,
     String? fotoBase64,
     List<double>? faceDescriptor,
+    List<List<double>>? faceTemplates,
   }) async {
     final draft = EmpleadoModel(
       id: '',
@@ -437,6 +449,7 @@ class AppProvider extends ChangeNotifier {
       perfilFacialRegistrado: perfilFacialRegistrado,
       fotoBase64: fotoBase64,
       faceDescriptor: faceDescriptor,
+      faceTemplates: faceTemplates,
       fechaAlta: DateTime.now(),
     );
     final created = await firestoreService.createEmpleado(draft);
@@ -508,6 +521,36 @@ class AppProvider extends ChangeNotifier {
       copy[idx] = asistencia.copyWith(
         tipo: nuevoTipo,
         timestamp: nuevoTimestamp,
+        editadoPor: editor,
+        motivoAuditoria: motivoAuditoria.trim(),
+        fechaEdicion: DateTime.now(),
+      );
+      _asistencias = copy;
+      await cacheService.saveAsistencias(_asistencias);
+      notifyListeners();
+    }
+  }
+
+  Future<void> resolverAuditoriaExcepcion({
+    required AsistenciaModel asistencia,
+    required bool aprobar,
+    required String motivoAuditoria,
+  }) async {
+    final editor = _currentIdentity.isNotEmpty
+        ? _currentIdentity
+        : 'admin@constructcheck.mx';
+    final nuevoEstado = aprobar ? 'APROBADO' : 'RECHAZADO';
+    await firestoreService.resolverAuditoriaExcepcion(
+      original: asistencia,
+      estadoAuditoria: nuevoEstado,
+      editadoPor: editor,
+      motivoAuditoria: motivoAuditoria,
+    );
+    final idx = _asistencias.indexWhere((a) => a.id == asistencia.id);
+    if (idx != -1) {
+      final copy = [..._asistencias];
+      copy[idx] = asistencia.copyWith(
+        estadoAuditoria: nuevoEstado,
         editadoPor: editor,
         motivoAuditoria: motivoAuditoria.trim(),
         fechaEdicion: DateTime.now(),

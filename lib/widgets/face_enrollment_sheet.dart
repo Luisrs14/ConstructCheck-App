@@ -7,11 +7,13 @@ import '../theme/app_theme.dart';
 class FaceCaptureResult {
   final String? photoBase64;
   final List<double>? faceDescriptor;
+  final List<List<double>>? faceTemplates;
   final String summary;
 
   const FaceCaptureResult({
     this.photoBase64,
     this.faceDescriptor,
+    this.faceTemplates,
     required this.summary,
   });
 }
@@ -26,6 +28,12 @@ class FaceEnrollmentSheet extends StatefulWidget {
 }
 
 class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
+  static const List<String> _poseInstructions = [
+    'Paso 1/3: Mira de frente a la cámara',
+    'Paso 2/3: Gira ligeramente a la izquierda (o cambia luz/lentes)',
+    'Paso 3/3: Gira ligeramente a la derecha',
+  ];
+
   final FaceDetectionService _faceService = FaceDetectionService();
 
   List<CameraDescription> _cameras = [];
@@ -34,6 +42,9 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
   bool _loading = true;
   bool _capturing = false;
   String? _error;
+
+  final List<List<double>> _capturedTemplates = [];
+  String? _primaryThumbBase64;
 
   @override
   void initState() {
@@ -54,7 +65,6 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
         return;
       }
 
-      // Default to front camera
       final frontIdx = _cameras.indexWhere(
         (c) => c.lensDirection == CameraLensDirection.front,
       );
@@ -110,7 +120,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
     await _startCamera(_cameras[_cameraIndex]);
   }
 
-  Future<void> _takeAndExtractFace() async {
+  Future<void> _capturePoseStep() async {
     if (_controller == null || !_controller!.value.isInitialized || _capturing) {
       return;
     }
@@ -132,21 +142,36 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
         return;
       }
 
-      Navigator.of(context).pop(
-        FaceCaptureResult(
-          photoBase64: extracted.thumbnailBase64,
-          faceDescriptor: extracted.descriptor,
-          summary:
-              'Perfil biométrico facial capturado y verificado (170 rasgos).',
-        ),
-      );
+      _capturedTemplates.add(extracted.descriptor!);
+      _primaryThumbBase64 ??= extracted.thumbnailBase64;
+
+      if (_capturedTemplates.length >= 3) {
+        _finishWithTemplates();
+      } else {
+        setState(() {
+          _capturing = false;
+          _error = null;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _capturing = false;
-        _error = 'No se pudo capturar el perfil facial ($e).';
+        _error = 'No se pudo capturar el mapeo facial ($e).';
       });
     }
+  }
+
+  void _finishWithTemplates() {
+    Navigator.of(context).pop(
+      FaceCaptureResult(
+        photoBase64: _primaryThumbBase64,
+        faceDescriptor: _capturedTemplates.first,
+        faceTemplates: List<List<double>>.from(_capturedTemplates),
+        summary:
+            'Mapeo facial estructural guardado (${_capturedTemplates.length} muestras multi-ángulo).',
+      ),
+    );
   }
 
   @override
@@ -158,6 +183,8 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final stepIdx = _capturedTemplates.length.clamp(0, 2);
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -172,9 +199,9 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Enrolamiento Biométrico Facial',
+                        'Mapeo Estructural de Facciones',
                         style: TextStyle(
-                          fontSize: 17.5,
+                          fontSize: 17,
                           fontWeight: FontWeight.w900,
                           color: AppTheme.navyPrimary,
                         ),
@@ -202,11 +229,45 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                   ),
               ],
             ),
+            const SizedBox(height: 8),
+
+            // 3-step mapping progress bar
+            Row(
+              children: List.generate(3, (i) {
+                final done = i < _capturedTemplates.length;
+                final current = i == _capturedTemplates.length;
+                return Expanded(
+                  child: Container(
+                    height: 6,
+                    margin: EdgeInsets.only(right: i < 2 ? 6 : 0),
+                    decoration: BoxDecoration(
+                      color: done
+                          ? AppTheme.greenSuccess
+                          : current
+                              ? AppTheme.orangeAction
+                              : AppTheme.borderSubtle,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                );
+              }),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _poseInstructions[stepIdx],
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.navyPrimary,
+              ),
+            ),
             const SizedBox(height: 10),
+
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: Container(
-                height: 290,
+                height: 270,
                 color: Colors.black,
                 child: Stack(
                   fit: StackFit.expand,
@@ -241,12 +302,14 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                     IgnorePointer(
                       child: Center(
                         child: Container(
-                          width: 175,
-                          height: 225,
+                          width: 170,
+                          height: 220,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(110),
                             border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.9),
+                              color: _capturedTemplates.isNotEmpty
+                                  ? AppTheme.greenSuccess
+                                  : Colors.white.withValues(alpha: 0.9),
                               width: 3,
                             ),
                           ),
@@ -278,21 +341,21 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
               )
             else
               const Text(
-                'Coloca el rostro de frente, con buena iluminación y ojos visibles dentro del óvalo.',
+                'Captura 3 muestras para mayor precisión ante cambios de luz, lentes o barba.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   color: AppTheme.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             if (_controller != null && _controller!.value.isInitialized)
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.greenSuccess,
                 ),
-                onPressed: _capturing ? null : _takeAndExtractFace,
+                onPressed: _capturing ? null : _capturePoseStep,
                 icon: _capturing
                     ? const SizedBox(
                         width: 18,
@@ -302,13 +365,23 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.camera_rounded),
+                    : const Icon(Icons.face_retouching_natural_rounded),
                 label: Text(
                   _capturing
-                      ? 'EXTRAYENDO RASGOS BIOMÉTRICOS...'
-                      : 'CAPTURAR Y ENROLAR ROSTRO',
+                      ? 'MAPEANDO FACCIONES...'
+                      : 'CAPTURAR MUESTRA ${_capturedTemplates.length + 1} DE 3',
                 ),
               ),
+            if (_capturedTemplates.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _capturing ? null : _finishWithTemplates,
+                icon: const Icon(Icons.check_rounded),
+                label: Text(
+                  'Guardar con ${_capturedTemplates.length} muestra(s)',
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _capturing

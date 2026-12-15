@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -28,6 +29,7 @@ class _AdminScreenState extends State<AdminScreen>
 
   String _selectedObraFilter = 'TODAS';
   DateTime? _selectedDateFilter;
+  bool _onlyPendingAuditoria = false;
 
   @override
   void initState() {
@@ -305,6 +307,88 @@ class _AdminScreenState extends State<AdminScreen>
     motivoCtrl.dispose();
   }
 
+  Future<void> _resolverAuditoria(
+    AsistenciaModel item, {
+    required bool aprobar,
+  }) async {
+    final motivoCtrl = TextEditingController(
+      text: aprobar
+          ? 'Identidad verificada visualmente por Admin'
+          : 'Registro rechazado tras revisión de evidencia',
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          aprobar
+              ? 'Aprobar Registro Excepcional'
+              : 'Rechazar Registro Excepcional',
+          style: const TextStyle(fontWeight: FontWeight.w900),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${item.empleadoNombre} • ${item.tipo}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppTheme.navyPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: motivoCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Nota de auditoría *',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(110, 44),
+              backgroundColor:
+                  aprobar ? AppTheme.greenSuccess : AppTheme.redDanger,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(aprobar ? 'Aprobar' : 'Rechazar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      await context.read<AppProvider>().resolverAuditoriaExcepcion(
+            asistencia: item,
+            aprobar: aprobar,
+            motivoAuditoria: motivoCtrl.text.trim().isEmpty
+                ? (aprobar ? 'Aprobado por Admin' : 'Rechazado por Admin')
+                : motivoCtrl.text.trim(),
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor:
+                aprobar ? AppTheme.greenSuccess : AppTheme.redDanger,
+            content: Text(
+              aprobar
+                  ? 'Registro excepcional APROBADO en auditoría.'
+                  : 'Registro excepcional RECHAZADO en auditoría.',
+            ),
+          ),
+        );
+      }
+    }
+    motivoCtrl.dispose();
+  }
+
   Future<void> _confirmDeleteAsistencia(AsistenciaModel item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -505,6 +589,7 @@ class _AdminScreenState extends State<AdminScreen>
               perfilFacialRegistrado: true,
               fotoBase64: result.photoBase64 ?? emp.fotoBase64,
               faceDescriptor: result.faceDescriptor,
+              faceTemplates: result.faceTemplates,
             ),
           );
       if (mounted) {
@@ -748,7 +833,8 @@ class _AdminScreenState extends State<AdminScreen>
           (a.timestamp.year == _selectedDateFilter!.year &&
               a.timestamp.month == _selectedDateFilter!.month &&
               a.timestamp.day == _selectedDateFilter!.day);
-      return matchObra && matchDate;
+      final matchPending = !_onlyPendingAuditoria || a.pendienteAuditoria;
+      return matchObra && matchDate && matchPending;
     }).toList();
 
     // Filtered empleados
@@ -1044,6 +1130,32 @@ class _AdminScreenState extends State<AdminScreen>
                         ],
                       ),
                     ),
+                    if (provider.pendingAuditoriaCount > 0 ||
+                        _onlyPendingAuditoria)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilterChip(
+                            selected: _onlyPendingAuditoria,
+                            selectedColor: AppTheme.orangeSoft,
+                            avatar: const Icon(
+                              Icons.pending_actions_rounded,
+                              size: 17,
+                              color: AppTheme.orangeAction,
+                            ),
+                            label: Text(
+                              'Pendientes de Auditoría (${provider.pendingAuditoriaCount})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.orangeAction,
+                              ),
+                            ),
+                            onSelected: (v) =>
+                                setState(() => _onlyPendingAuditoria = v),
+                          ),
+                        ),
+                      ),
                     Expanded(
                       child: filteredAsistencias.isEmpty
                           ? const Center(
@@ -1144,6 +1256,171 @@ class _AdminScreenState extends State<AdminScreen>
                                             color: AppTheme.textSecondary,
                                           ),
                                         ),
+                                        if (item.requiereAuditoria) ...[
+                                          const SizedBox(height: 8),
+                                          Container(
+                                            width: double.infinity,
+                                            padding: const EdgeInsets.all(9),
+                                            decoration: BoxDecoration(
+                                              color: item.pendienteAuditoria
+                                                  ? AppTheme.redSoft
+                                                  : item.estadoAuditoria ==
+                                                          'APROBADO'
+                                                      ? AppTheme.greenSoft
+                                                      : AppTheme.redSoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              border: Border.all(
+                                                color: item.pendienteAuditoria
+                                                    ? AppTheme.redDanger
+                                                    : item.estadoAuditoria ==
+                                                            'APROBADO'
+                                                        ? AppTheme.greenSuccess
+                                                        : AppTheme.redDanger,
+                                              ),
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    if (item.fotoEvidenciaBase64 !=
+                                                            null &&
+                                                        item.fotoEvidenciaBase64!
+                                                            .isNotEmpty)
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.only(
+                                                          right: 10,
+                                                        ),
+                                                        child: ClipRRect(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(8),
+                                                          child: Image.memory(
+                                                            base64Decode(
+                                                              item.fotoEvidenciaBase64!,
+                                                            ),
+                                                            width: 48,
+                                                            height: 48,
+                                                            fit: BoxFit.cover,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Text(
+                                                            'CONTINGENCIA 60s • ${item.estadoAuditoria ?? 'PENDIENTE_AUDITORIA'}',
+                                                            style: TextStyle(
+                                                              fontSize: 11.5,
+                                                              fontWeight:
+                                                                  FontWeight.w900,
+                                                              color: item
+                                                                      .pendienteAuditoria
+                                                                  ? AppTheme
+                                                                      .redDanger
+                                                                  : item.estadoAuditoria ==
+                                                                          'APROBADO'
+                                                                      ? AppTheme
+                                                                          .greenSuccess
+                                                                      : AppTheme
+                                                                          .redDanger,
+                                                            ),
+                                                          ),
+                                                          if (item.motivoExcepcion !=
+                                                              null)
+                                                            Text(
+                                                              item.motivoExcepcion!,
+                                                              style:
+                                                                  const TextStyle(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                if (item.pendienteAuditoria) ...[
+                                                  const SizedBox(height: 8),
+                                                  Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: FilledButton.icon(
+                                                          style: FilledButton
+                                                              .styleFrom(
+                                                            backgroundColor:
+                                                                AppTheme
+                                                                    .greenSuccess,
+                                                            minimumSize:
+                                                                const Size(
+                                                              0,
+                                                              38,
+                                                            ),
+                                                          ),
+                                                          onPressed: () =>
+                                                              _resolverAuditoria(
+                                                            item,
+                                                            aprobar: true,
+                                                          ),
+                                                          icon: const Icon(
+                                                            Icons.check_rounded,
+                                                            size: 16,
+                                                          ),
+                                                          label: const Text(
+                                                            'Aprobar',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      Expanded(
+                                                        child: FilledButton.icon(
+                                                          style: FilledButton
+                                                              .styleFrom(
+                                                            backgroundColor:
+                                                                AppTheme
+                                                                    .redDanger,
+                                                            minimumSize:
+                                                                const Size(
+                                                              0,
+                                                              38,
+                                                            ),
+                                                          ),
+                                                          onPressed: () =>
+                                                              _resolverAuditoria(
+                                                            item,
+                                                            aprobar: false,
+                                                          ),
+                                                          icon: const Icon(
+                                                            Icons.close_rounded,
+                                                            size: 16,
+                                                          ),
+                                                          label: const Text(
+                                                            'Rechazar',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                         if (item.fueEditado) ...[
                                           const SizedBox(height: 6),
                                           Container(

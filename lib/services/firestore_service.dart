@@ -240,6 +240,26 @@ class FirestoreService {
     );
   }
 
+  Future<void> resolverAuditoriaExcepcion({
+    required AsistenciaModel original,
+    required String estadoAuditoria, // "APROBADO" o "RECHAZADO"
+    required String editadoPor,
+    required String motivoAuditoria,
+  }) async {
+    final updated = original.copyWith(
+      estadoAuditoria: estadoAuditoria,
+      editadoPor: editadoPor,
+      motivoAuditoria: motivoAuditoria.trim(),
+      fechaEdicion: DateTime.now(),
+    );
+    await _offlineSafeWrite(
+      _asistenciasRef.doc(original.id).set(
+            updated.toFirestoreMap(),
+            SetOptions(merge: true),
+          ),
+    );
+  }
+
   Future<void> deleteAsistencia(String asistenciaId) async {
     await _offlineSafeWrite(_asistenciasRef.doc(asistenciaId).delete());
   }

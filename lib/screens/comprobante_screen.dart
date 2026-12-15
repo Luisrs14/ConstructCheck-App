@@ -209,6 +209,14 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
                               ? AppTheme.greenSuccess
                               : AppTheme.orangeAction,
                         ),
+                        if (record.requiereAuditoria)
+                          _AuditRow(
+                            icon: Icons.pending_actions_rounded,
+                            label: 'Revisión Admin',
+                            value:
+                                'PENDIENTE DE AUDITORÍA (${record.motivoExcepcion ?? 'Contingencia 60s'})',
+                            valueColor: AppTheme.orangeAction,
+                          ),
                       ],
                     ),
                   ),

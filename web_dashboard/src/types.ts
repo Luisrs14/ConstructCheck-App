@@ -44,6 +44,9 @@ export interface Asistencia {
   editadoPor?: string;
   motivoAuditoria?: string;
   fechaEdicion?: Date;
+  requiereAuditoria?: boolean;
+  estadoAuditoria?: string;
+  motivoExcepcion?: string;
 }
 
 export interface EnrichedAsistencia extends Asistencia {

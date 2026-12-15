@@ -16,6 +16,10 @@ class AsistenciaModel {
   final String? motivoAuditoria;
   final DateTime? fechaEdicion;
   final bool hasPendingWrites;
+  final bool requiereAuditoria;
+  final String? estadoAuditoria; // "PENDIENTE_AUDITORIA", "APROBADO", "RECHAZADO"
+  final String? motivoExcepcion;
+  final String? fotoEvidenciaBase64;
 
   const AsistenciaModel({
     required this.id,
@@ -33,6 +37,10 @@ class AsistenciaModel {
     this.motivoAuditoria,
     this.fechaEdicion,
     this.hasPendingWrites = false,
+    this.requiereAuditoria = false,
+    this.estadoAuditoria,
+    this.motivoExcepcion,
+    this.fotoEvidenciaBase64,
   });
 
   bool get fueEditado =>
@@ -40,6 +48,10 @@ class AsistenciaModel {
       editadoPor!.isNotEmpty &&
       motivoAuditoria != null &&
       motivoAuditoria!.isNotEmpty;
+
+  bool get pendienteAuditoria =>
+      requiereAuditoria &&
+      (estadoAuditoria == null || estadoAuditoria == 'PENDIENTE_AUDITORIA');
 
   bool get esEntrada => tipo.toUpperCase() == 'ENTRADA';
 
@@ -60,7 +72,6 @@ class AsistenciaModel {
   ) {
     final data = doc.data() ?? {};
     final pending = doc.metadata.hasPendingWrites;
-    // Firestore metadata is the source of truth: once uploaded, hasPendingWrites is false.
     final effectiveSync = pending ? 'PENDIENTE_SYNC' : 'SINCRONIZADO';
 
     return AsistenciaModel(
@@ -81,6 +92,10 @@ class AsistenciaModel {
           ? _parseDateTime(data['fechaEdicion'])
           : null,
       hasPendingWrites: pending,
+      requiereAuditoria: (data['requiereAuditoria'] as bool?) ?? false,
+      estadoAuditoria: data['estadoAuditoria'] as String?,
+      motivoExcepcion: data['motivoExcepcion'] as String?,
+      fotoEvidenciaBase64: data['fotoEvidenciaBase64'] as String?,
     );
   }
 
@@ -100,6 +115,11 @@ class AsistenciaModel {
       if (motivoAuditoria != null) 'motivoAuditoria': motivoAuditoria,
       if (fechaEdicion != null)
         'fechaEdicion': Timestamp.fromDate(fechaEdicion!),
+      'requiereAuditoria': requiereAuditoria,
+      if (estadoAuditoria != null) 'estadoAuditoria': estadoAuditoria,
+      if (motivoExcepcion != null) 'motivoExcepcion': motivoExcepcion,
+      if (fotoEvidenciaBase64 != null)
+        'fotoEvidenciaBase64': fotoEvidenciaBase64,
     };
   }
 
@@ -121,6 +141,11 @@ class AsistenciaModel {
       if (fechaEdicion != null)
         'fechaEdicion': fechaEdicion!.toIso8601String(),
       'hasPendingWrites': hasPendingWrites,
+      'requiereAuditoria': requiereAuditoria,
+      if (estadoAuditoria != null) 'estadoAuditoria': estadoAuditoria,
+      if (motivoExcepcion != null) 'motivoExcepcion': motivoExcepcion,
+      if (fotoEvidenciaBase64 != null)
+        'fotoEvidenciaBase64': fotoEvidenciaBase64,
     };
   }
 
@@ -143,6 +168,10 @@ class AsistenciaModel {
           ? _parseDateTime(json['fechaEdicion'])
           : null,
       hasPendingWrites: (json['hasPendingWrites'] as bool?) ?? false,
+      requiereAuditoria: (json['requiereAuditoria'] as bool?) ?? false,
+      estadoAuditoria: json['estadoAuditoria'] as String?,
+      motivoExcepcion: json['motivoExcepcion'] as String?,
+      fotoEvidenciaBase64: json['fotoEvidenciaBase64'] as String?,
     );
   }
 
@@ -162,6 +191,10 @@ class AsistenciaModel {
     String? motivoAuditoria,
     DateTime? fechaEdicion,
     bool? hasPendingWrites,
+    bool? requiereAuditoria,
+    String? estadoAuditoria,
+    String? motivoExcepcion,
+    String? fotoEvidenciaBase64,
   }) {
     return AsistenciaModel(
       id: id ?? this.id,
@@ -179,6 +212,10 @@ class AsistenciaModel {
       motivoAuditoria: motivoAuditoria ?? this.motivoAuditoria,
       fechaEdicion: fechaEdicion ?? this.fechaEdicion,
       hasPendingWrites: hasPendingWrites ?? this.hasPendingWrites,
+      requiereAuditoria: requiereAuditoria ?? this.requiereAuditoria,
+      estadoAuditoria: estadoAuditoria ?? this.estadoAuditoria,
+      motivoExcepcion: motivoExcepcion ?? this.motivoExcepcion,
+      fotoEvidenciaBase64: fotoEvidenciaBase64 ?? this.fotoEvidenciaBase64,
     );
   }
 }

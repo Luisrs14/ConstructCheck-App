@@ -1,3 +1,5 @@
+import '../services/face_detection_service.dart';
+
 class EmpleadoModel {
   final String id;
   final String nombre;
@@ -8,6 +10,7 @@ class EmpleadoModel {
   final bool perfilFacialRegistrado;
   final String? fotoBase64;
   final List<double>? faceDescriptor;
+  final List<List<double>>? faceTemplates;
   final DateTime? fechaAlta;
 
   const EmpleadoModel({
@@ -20,11 +23,33 @@ class EmpleadoModel {
     this.perfilFacialRegistrado = true,
     this.fotoBase64,
     this.faceDescriptor,
+    this.faceTemplates,
     this.fechaAlta,
   });
 
+  /// Returns all valid v2 structural templates (length == 128).
+  List<List<double>> get validV2Templates {
+    final list = <List<double>>[];
+    if (faceTemplates != null) {
+      for (final t in faceTemplates!) {
+        if (t.length == FaceDetectionService.descriptorLength) {
+          list.add(t);
+        }
+      }
+    }
+    if (list.isEmpty &&
+        faceDescriptor != null &&
+        faceDescriptor!.length == FaceDetectionService.descriptorLength) {
+      list.add(faceDescriptor!);
+    }
+    return list;
+  }
+
   bool get hasFaceDescriptor =>
-      faceDescriptor != null && faceDescriptor!.isNotEmpty;
+      validV2Templates.isNotEmpty ||
+      (faceDescriptor != null && faceDescriptor!.isNotEmpty);
+
+  int get enrolledTemplateCount => validV2Templates.length;
 
   String get iniciales {
     final parts = nombre
@@ -63,6 +88,23 @@ class EmpleadoModel {
       if (parsedDescriptor.isEmpty) parsedDescriptor = null;
     }
 
+    // Stored as Firestore-safe Map<String, List<double>> (Firestore forbids nested arrays)
+    List<List<double>>? parsedTemplates;
+    final rawTemplates = map['faceTemplatesMap'];
+    if (rawTemplates is Map) {
+      final templates = <List<double>>[];
+      for (final value in rawTemplates.values) {
+        if (value is List) {
+          final vec = value
+              .whereType<num>()
+              .map((n) => n.toDouble())
+              .toList(growable: false);
+          if (vec.isNotEmpty) templates.add(vec);
+        }
+      }
+      if (templates.isNotEmpty) parsedTemplates = templates;
+    }
+
     return EmpleadoModel(
       id: id,
       nombre: (map['nombre'] as String?) ?? 'Sin nombre',
@@ -73,11 +115,19 @@ class EmpleadoModel {
       perfilFacialRegistrado: (map['perfilFacialRegistrado'] as bool?) ?? true,
       fotoBase64: map['fotoBase64'] as String?,
       faceDescriptor: parsedDescriptor,
+      faceTemplates: parsedTemplates,
       fechaAlta: parsedFecha,
     );
   }
 
   Map<String, dynamic> toMap() {
+    Map<String, List<double>>? templatesMap;
+    if (faceTemplates != null && faceTemplates!.isNotEmpty) {
+      templatesMap = {
+        for (int i = 0; i < faceTemplates!.length; i++) 't$i': faceTemplates![i],
+      };
+    }
+
     return {
       'nombre': nombre,
       'puesto': puesto,
@@ -87,6 +137,7 @@ class EmpleadoModel {
       'perfilFacialRegistrado': perfilFacialRegistrado,
       if (fotoBase64 != null) 'fotoBase64': fotoBase64,
       if (faceDescriptor != null) 'faceDescriptor': faceDescriptor,
+      'faceTemplatesMap': ?templatesMap,
       'fechaAlta': (fechaAlta ?? DateTime.now()).toIso8601String(),
     };
   }
@@ -115,6 +166,7 @@ class EmpleadoModel {
     bool? perfilFacialRegistrado,
     String? fotoBase64,
     List<double>? faceDescriptor,
+    List<List<double>>? faceTemplates,
     DateTime? fechaAlta,
   }) {
     return EmpleadoModel(
@@ -128,6 +180,7 @@ class EmpleadoModel {
           perfilFacialRegistrado ?? this.perfilFacialRegistrado,
       fotoBase64: fotoBase64 ?? this.fotoBase64,
       faceDescriptor: faceDescriptor ?? this.faceDescriptor,
+      faceTemplates: faceTemplates ?? this.faceTemplates,
       fechaAlta: fechaAlta ?? this.fechaAlta,
     );
   }

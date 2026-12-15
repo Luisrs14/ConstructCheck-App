@@ -596,7 +596,20 @@ export function AnalyticsDashboard({
                       <span style={{ color: '#64748b' }}>{r.distanciaMetros.toFixed(1)}m</span>
                     </td>
                     <td>
-                      {r.editadoPor ? (
+                      {r.requiereAuditoria &&
+                      (!r.estadoAuditoria || r.estadoAuditoria === 'PENDIENTE_AUDITORIA') ? (
+                        <span className="badge badge-red" title={r.motivoExcepcion}>
+                          Pendiente Auditoría (60s)
+                        </span>
+                      ) : r.requiereAuditoria && r.estadoAuditoria === 'APROBADO' ? (
+                        <span className="badge badge-green" title={r.motivoAuditoria}>
+                          Excepción Aprobada
+                        </span>
+                      ) : r.requiereAuditoria && r.estadoAuditoria === 'RECHAZADO' ? (
+                        <span className="badge badge-red" title={r.motivoAuditoria}>
+                          Excepción Rechazada
+                        </span>
+                      ) : r.editadoPor ? (
                         <span className="badge badge-amber" title={r.motivoAuditoria}>
                           Editado: {r.motivoAuditoria?.slice(0, 26)}
                         </span>

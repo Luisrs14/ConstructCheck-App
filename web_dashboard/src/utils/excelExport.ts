@@ -77,8 +77,11 @@ export function exportReportToExcel(params: {
     'Distancia GPS (m)': r.distanciaMetros,
     'Confianza Facial (%)': r.confianzaFacial,
     'Estado Sync': r.estadoSync,
+    'Revisión Excepcional': r.requiereAuditoria
+      ? (r.estadoAuditoria ?? 'PENDIENTE_AUDITORIA')
+      : 'Normal',
     'Editado Por': r.editadoPor ?? '',
-    'Motivo Auditoría': r.motivoAuditoria ?? '',
+    'Motivo Auditoría': r.motivoAuditoria ?? r.motivoExcepcion ?? '',
   }));
   const wsDetail = XLSX.utils.json_to_sheet(
     detailRows.length > 0
