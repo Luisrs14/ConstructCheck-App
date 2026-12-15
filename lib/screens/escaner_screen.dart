@@ -233,6 +233,8 @@ class _EscanerScreenState extends State<EscanerScreen> {
           confidencePercent: 100.0,
           livenessPassed: true,
           passiveAntiSpoofPassed: true,
+          phase: LivenessPhase.liveConfirmed,
+          verificationProgress: 1.0,
           hasReferenceProfile: true,
           identityMatched: true,
           matchPercent: 100.0,
@@ -265,6 +267,8 @@ class _EscanerScreenState extends State<EscanerScreen> {
         confidencePercent: 97.4,
         livenessPassed: true,
         passiveAntiSpoofPassed: true,
+        phase: LivenessPhase.liveConfirmed,
+        verificationProgress: 1.0,
         hasReferenceProfile: true,
         identityMatched: true,
         matchPercent: 97.4,
@@ -420,9 +424,11 @@ class _EscanerScreenState extends State<EscanerScreen> {
     final bool spoofSuspected = !_isSimulatedFaceValid &&
         !_isFingerprintVerified &&
         _analysis.suspectedStaticSpoof;
+    // Only flag identity mismatch AFTER Phase 1 life confirmation (strict sequential gate)
     final bool identityRejected = hasProfile &&
         !_isSimulatedFaceValid &&
         !_isFingerprintVerified &&
+        _analysis.phase == LivenessPhase.liveConfirmed &&
         _analysis.faceDetected &&
         !_analysis.identityMatched;
 
@@ -615,15 +621,37 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  hasProfile
-                                      ? 'Mapeo estructural: ${_analysis.matchPercent.toStringAsFixed(1)}% (luz/lentes/barba tolerante)'
-                                      : 'Confianza prueba de vida: ${_analysis.confidencePercent.toStringAsFixed(1)}%',
+                                  _isFingerprintVerified
+                                      ? 'Huella digital verificada (100%)'
+                                      : _analysis.phase !=
+                                                  LivenessPhase.liveConfirmed &&
+                                              !_isSimulatedFaceValid
+                                          ? 'Verificación en curso... (${(_analysis.verificationProgress * 100).round()}%)'
+                                          : hasProfile
+                                              ? 'Mapeo estructural: ${_analysis.matchPercent.toStringAsFixed(1)}%'
+                                              : 'Presencia en vivo verificada',
                                   style: TextStyle(
                                     color: ovalColor,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 11.5,
                                   ),
                                 ),
+                                if (!faceValid &&
+                                    _analysis.faceDetected &&
+                                    !spoofSuspected) ...[
+                                  const SizedBox(height: 5),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: _analysis.verificationProgress,
+                                      minHeight: 4,
+                                      backgroundColor: Colors.white24,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        ovalColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                                 if (hasProfile &&
                                     !faceValid &&
                                     remainingFallback > 0) ...[
