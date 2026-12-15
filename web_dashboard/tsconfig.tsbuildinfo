@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/firebase.ts","./src/main.tsx","./src/types.ts","./src/components/analyticsdashboard.tsx","./src/components/devportal.tsx","./src/components/loginview.tsx","./src/utils/analytics.ts","./src/utils/excelexport.ts"],"version":"5.9.3"}

@@ -51,3 +51,8 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+
+# Web Dashboard build & dependencies
+web_dashboard/node_modules/
+web_dashboard/dist/
+.firebase/

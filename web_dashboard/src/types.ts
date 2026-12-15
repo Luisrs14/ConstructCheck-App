@@ -1,0 +1,95 @@
+export type WebRole = 'admin' | 'dev';
+
+export interface WebUser {
+  uid: string;
+  email: string;
+  role: WebRole;
+  displayName: string;
+}
+
+export interface Obra {
+  id: string;
+  nombre: string;
+  latitud: number;
+  longitud: number;
+  radioMetros: number;
+  horaEntrada: string;
+  horaSalida: string;
+}
+
+export interface Empleado {
+  id: string;
+  nombre: string;
+  puesto: string;
+  cuadrilla: string;
+  obraId: string;
+  activo: boolean;
+  perfilFacialRegistrado: boolean;
+  hasFaceDescriptor: boolean;
+  fotoBase64?: string;
+}
+
+export interface Asistencia {
+  id: string;
+  empleadoId: string;
+  empleadoNombre: string;
+  obraId: string;
+  tipo: 'ENTRADA' | 'SALIDA';
+  timestamp: Date;
+  latitud: number;
+  longitud: number;
+  distanciaMetros: number;
+  confianzaFacial: number;
+  estadoSync: string;
+  editadoPor?: string;
+  motivoAuditoria?: string;
+  fechaEdicion?: Date;
+}
+
+export interface EnrichedAsistencia extends Asistencia {
+  obraNombre: string;
+  puesto: string;
+  cuadrilla: string;
+  horaEntradaEsperada: string;
+  esRetardo: boolean;
+  minutosRetardo: number;
+}
+
+export type DatePreset = 'today' | 'week' | 'month' | 'all' | 'custom';
+
+export interface FilterState {
+  preset: DatePreset;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  obraId: string; // 'ALL' or obra.id
+  cuadrilla: string; // 'ALL' or cuadrilla name
+  empleadoId: string; // 'ALL' or empleado.id
+  tipo: 'ALL' | 'ENTRADA' | 'SALIDA';
+}
+
+export type TicketPriority = 'Baja' | 'Media' | 'Alta' | 'Crítica';
+export type TicketStatus = 'Abierto' | 'En Progreso' | 'En Revisión' | 'Resuelto';
+export type TicketCategory = 'Mejora' | 'Bug' | 'Mantenimiento' | 'Seguridad';
+
+export interface TicketComment {
+  id: string;
+  autorEmail: string;
+  autorRol: WebRole;
+  mensaje: string;
+  fecha: string; // ISO string
+}
+
+export interface DevTicket {
+  id: string;
+  titulo: string;
+  modulo: string;
+  tipo: TicketCategory;
+  prioridad: TicketPriority;
+  estado: TicketStatus;
+  descripcion: string;
+  creadoPor: string;
+  creadoPorRol: WebRole;
+  fechaCreacion: Date;
+  fechaActualizacion: Date;
+  comentarios: TicketComment[];
+}

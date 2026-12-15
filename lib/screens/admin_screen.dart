@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/asistencia_model.dart';
 import '../models/empleado_model.dart';
@@ -20,6 +22,8 @@ class AdminScreen extends StatefulWidget {
 
 class _AdminScreenState extends State<AdminScreen>
     with SingleTickerProviderStateMixin {
+  static const String _webDashboardUrl = 'https://constructcheck-uvm.web.app';
+
   late final TabController _tabController;
 
   String _selectedObraFilter = 'TODAS';
@@ -58,6 +62,61 @@ class _AdminScreenState extends State<AdminScreen>
         backgroundColor:
             res.success ? AppTheme.greenSuccess : AppTheme.orangeAction,
         content: Text(res.message),
+      ),
+    );
+  }
+
+  Future<void> _abrirPortalWeb() async {
+    final uri = Uri.parse(_webDashboardUrl);
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched && mounted) {
+      await Clipboard.setData(const ClipboardData(text: _webDashboardUrl));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppTheme.orangeAction,
+          content: Text(
+            'No se pudo abrir el navegador. Enlace copiado al portapapeles.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _compartirPorWhatsApp() async {
+    const message =
+        'Hola, te comparto el enlace al Portal Web Analítico de ConstructCheck (acceso Admin / Dev): $_webDashboardUrl';
+    final whatsappUri = Uri.parse(
+      'https://wa.me/?text=${Uri.encodeComponent(message)}',
+    );
+    final launched = await launchUrl(
+      whatsappUri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched && mounted) {
+      await Clipboard.setData(const ClipboardData(text: message));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppTheme.orangeAction,
+          content: Text(
+            'WhatsApp no disponible en este dispositivo. Mensaje copiado al portapapeles.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _copiarEnlaceWeb() async {
+    await Clipboard.setData(const ClipboardData(text: _webDashboardUrl));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppTheme.greenSuccess,
+        content: Text('Enlace del Portal Web copiado al portapapeles.'),
       ),
     );
   }
@@ -779,6 +838,104 @@ class _AdminScreenState extends State<AdminScreen>
                       color: AppTheme.orangeAction,
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                // Compact Web Portal Link + WhatsApp Share Row
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppTheme.navyPrimary.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.language_rounded,
+                        size: 20,
+                        color: AppTheme.navyPrimary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InkWell(
+                          onTap: _abrirPortalWeb,
+                          child: const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Portal Web de Reportes y Excel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppTheme.navyPrimary,
+                                ),
+                              ),
+                              Text(
+                                'constructcheck-uvm.web.app',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF2563EB),
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copiar enlace',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _copiarEnlaceWeb,
+                        icon: const Icon(
+                          Icons.copy_rounded,
+                          size: 18,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Abrir en navegador',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _abrirPortalWeb,
+                        icon: const Icon(
+                          Icons.open_in_new_rounded,
+                          size: 19,
+                          color: AppTheme.navyPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: _compartirPorWhatsApp,
+                        icon: const Icon(Icons.share_rounded, size: 15),
+                        label: const Text('WhatsApp'),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
