@@ -93,12 +93,12 @@ class _EscanerScreenState extends State<EscanerScreen> {
   void _triggerFadingArrow(LookDirection dir) {
     _arrowFadeTimer?.cancel();
     _activeArrowDirection = dir;
-    _arrowOpacity = 0.92;
-    _arrowFadeTimer = Timer(const Duration(milliseconds: 950), () {
+    _arrowOpacity = 0.94;
+    _arrowFadeTimer = Timer(const Duration(milliseconds: 1250), () {
       if (mounted &&
           _verdict == _ScanVerdict.scanning &&
           _activeArrowDirection == dir) {
-        setState(() => _arrowOpacity = 0.14);
+        setState(() => _arrowOpacity = 0.16);
       }
     });
   }
@@ -265,10 +265,11 @@ class _EscanerScreenState extends State<EscanerScreen> {
           return;
         }
 
-        // 2. Random 4-direction challenge -> flash fading arrow on each new direction
-        if (result.phase == LivenessPhase.directionalChallenge &&
-            result.targetDirection != null) {
-          if (result.targetDirection != _activeArrowDirection) {
+        // 2. Random 4-direction challenge -> 2s transition pause + fading arrow on each new direction
+        if (result.phase == LivenessPhase.directionalChallenge) {
+          if (result.isTransitioningStep || result.targetDirection == null) {
+            _clearFadingArrow();
+          } else if (result.targetDirection != _activeArrowDirection) {
             _triggerFadingArrow(result.targetDirection!);
           }
           return;
@@ -454,6 +455,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
     final bool isHoldStill =
         isScanning && _analysis.phase == LivenessPhase.holdStillFrontal;
+    final bool isStepTransition = isScanning &&
+        _analysis.phase == LivenessPhase.directionalChallenge &&
+        _analysis.isTransitioningStep;
     final double holdFraction =
         ((_analysis.verificationProgress - 0.80) / 0.18).clamp(0.0, 1.0);
 
@@ -469,6 +473,10 @@ class _EscanerScreenState extends State<EscanerScreen> {
       primaryInstruction = 'Rostro no coincide';
     } else if (isHoldStill) {
       primaryInstruction = 'Quédate quieto mirando de frente';
+    } else if (isStepTransition) {
+      primaryInstruction = _analysis.currentStepNumber < 4
+          ? '✓ Bien (${_analysis.currentStepNumber}/4) · Siguiente...'
+          : '✓ Listo (4/4) · Mira de frente';
     } else if (_analysis.targetDirection != null) {
       primaryInstruction =
           '${_analysis.targetDirection!.instruction} (${_analysis.currentStepNumber}/4)';
@@ -621,7 +629,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                           decoration: BoxDecoration(
                             color: isRejected
                                 ? AppTheme.redDanger
-                                : isVerified
+                                : (isVerified || isStepTransition)
                                     ? AppTheme.greenSuccess
                                     : isHoldStill
                                         ? const Color(0xFF0E7490)

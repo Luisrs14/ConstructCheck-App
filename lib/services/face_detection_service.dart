@@ -99,6 +99,7 @@ class FaceAnalysisResult {
   final String? spoofReason;
   final LookDirection? targetDirection;
   final int currentStepNumber; // 1..4 during challenge
+  final bool isTransitioningStep; // True during 2-second pause before switching arrows
   final CircleProgressState circleProgress;
   final List<ui.Offset> normalizedMeshPoints;
   final LivenessPhase phase;
@@ -118,6 +119,7 @@ class FaceAnalysisResult {
     this.spoofReason,
     this.targetDirection,
     this.currentStepNumber = 0,
+    this.isTransitioningStep = false,
     this.circleProgress = const CircleProgressState(),
     this.normalizedMeshPoints = const [],
     this.phase = LivenessPhase.searching,
@@ -153,6 +155,8 @@ class FaceAnalysisResult {
 ///    primary frontal photo (`t0`) + 4 directional templates (`t1..t4`).
 class RandomDirectional3dTracker {
   static const int _maxStepSeconds = 12;
+  static const int transitionDelayMs = 2000;
+  static const int minReactionMs = 450;
 
   final math.Random _rng;
   List<LookDirection> _sequence = [];
@@ -160,6 +164,7 @@ class RandomDirectional3dTracker {
 
   int? _activeTrackingId;
   DateTime? _stepStartedAt;
+  DateTime? _stepCompletedAt;
   DateTime? _lastSeenAt;
 
   // Projective 3D accumulators across the 4 directions
@@ -181,8 +186,11 @@ class RandomDirectional3dTracker {
   }
 
   List<LookDirection> get sequence => List.unmodifiable(_sequence);
+  bool get isTransitioning => _stepCompletedAt != null;
   LookDirection? get currentTarget =>
-      (!_directionsCompleted && _stepIndex < _sequence.length)
+      (!_directionsCompleted &&
+              _stepCompletedAt == null &&
+              _stepIndex < _sequence.length)
           ? _sequence[_stepIndex]
           : null;
   int get currentStepNumber => (_stepIndex + 1).clamp(1, 4);
@@ -194,7 +202,9 @@ class RandomDirectional3dTracker {
     bool right = false;
     bool down = false;
     bool left = false;
-    for (int i = 0; i < _stepIndex && i < _sequence.length; i++) {
+    final completedUpTo =
+        _stepCompletedAt != null ? _stepIndex + 1 : _stepIndex;
+    for (int i = 0; i < completedUpTo && i < _sequence.length; i++) {
       switch (_sequence[i]) {
         case LookDirection.up:
           up = true;
@@ -225,6 +235,7 @@ class RandomDirectional3dTracker {
     _stepIndex = 0;
     _activeTrackingId = null;
     _stepStartedAt = null;
+    _stepCompletedAt = null;
     _lastSeenAt = null;
     _minHorizNoseRatio = double.infinity;
     _maxHorizNoseRatio = double.negativeInfinity;
@@ -242,6 +253,7 @@ class RandomDirectional3dTracker {
     LivenessPhase phase,
     LookDirection? target,
     int stepNumber,
+    bool isTransitioning,
     bool directionsPassed,
     bool rejectedSpoof,
     String? rejectionReason,
@@ -264,6 +276,7 @@ class RandomDirectional3dTracker {
         phase: LivenessPhase.holdStillFrontal,
         target: null,
         stepNumber: 4,
+        isTransitioning: false,
         directionsPassed: true,
         rejectedSpoof: false,
         rejectionReason: null,
@@ -277,6 +290,7 @@ class RandomDirectional3dTracker {
         phase: LivenessPhase.spoofRejected,
         target: currentTarget,
         stepNumber: currentStepNumber,
+        isTransitioning: false,
         directionsPassed: false,
         rejectedSpoof: true,
         rejectionReason: _rejectionReason,
@@ -318,21 +332,27 @@ class RandomDirectional3dTracker {
     }
     if (meshDepthRatio > _maxMeshDepth) _maxMeshDepth = meshDepthRatio;
 
-    final target = _sequence[_stepIndex];
-    bool directionHit = false;
-    switch (target) {
-      case LookDirection.up:
-        directionHit = pitchDeg >= 7.5;
-      case LookDirection.down:
-        directionHit = pitchDeg <= -7.5;
-      case LookDirection.left:
-        // Front camera mirrored: looking to user's left produces positive yaw in ML Kit
-        directionHit = yawDeg >= 10.0;
-      case LookDirection.right:
-        directionHit = yawDeg <= -10.0;
-    }
+    // 2-SECOND COOLDOWN BETWEEN ARROWS:
+    // After completing a direction, keep its green arc lit and pause 2 seconds
+    // before switching to the next arrow so the user never misses an instruction.
+    if (_stepCompletedAt != null) {
+      final waitedMs = now.difference(_stepCompletedAt!).inMilliseconds;
+      if (waitedMs < transitionDelayMs) {
+        return (
+          phase: LivenessPhase.directionalChallenge,
+          target: null,
+          stepNumber: currentStepNumber,
+          isTransitioning: true,
+          directionsPassed: false,
+          rejectedSpoof: false,
+          rejectionReason: null,
+          circle: progressState,
+          progress: progressState.fraction * 0.8,
+        );
+      }
 
-    if (directionHit) {
+      // 2 seconds elapsed -> advance to next direction (or finish 4-direction challenge)
+      _stepCompletedAt = null;
       _stepIndex++;
       _stepStartedAt = now;
 
@@ -360,6 +380,7 @@ class RandomDirectional3dTracker {
             phase: LivenessPhase.holdStillFrontal,
             target: null,
             stepNumber: 4,
+            isTransitioning: false,
             directionsPassed: true,
             rejectedSpoof: false,
             rejectionReason: null,
@@ -374,6 +395,7 @@ class RandomDirectional3dTracker {
             phase: LivenessPhase.spoofRejected,
             target: null,
             stepNumber: 4,
+            isTransitioning: false,
             directionsPassed: false,
             rejectedSpoof: true,
             rejectionReason: _rejectionReason,
@@ -382,10 +404,56 @@ class RandomDirectional3dTracker {
           );
         }
       }
+
+      // Newly unveiled arrow -> return immediately without evaluating on the first frame
+      return (
+        phase: LivenessPhase.directionalChallenge,
+        target: currentTarget,
+        stepNumber: currentStepNumber,
+        isTransitioning: false,
+        directionsPassed: false,
+        rejectedSpoof: false,
+        rejectionReason: null,
+        circle: progressState,
+        progress: progressState.fraction * 0.8,
+      );
+    }
+
+    final target = _sequence[_stepIndex];
+    final stepElapsedMs = now.difference(_stepStartedAt!).inMilliseconds;
+
+    bool directionHit = false;
+    if (stepElapsedMs >= minReactionMs) {
+      switch (target) {
+        case LookDirection.up:
+          directionHit = pitchDeg >= 7.5;
+        case LookDirection.down:
+          directionHit = pitchDeg <= -7.5;
+        case LookDirection.left:
+          // Front camera mirrored: looking to user's left produces positive yaw in ML Kit
+          directionHit = yawDeg >= 10.0;
+        case LookDirection.right:
+          directionHit = yawDeg <= -10.0;
+      }
+    }
+
+    if (directionHit) {
+      _stepCompletedAt = now;
+      return (
+        phase: LivenessPhase.directionalChallenge,
+        target: null,
+        stepNumber: currentStepNumber,
+        isTransitioning: true,
+        directionsPassed: false,
+        rejectedSpoof: false,
+        rejectionReason: null,
+        circle: progressState,
+        progress: progressState.fraction * 0.8,
+      );
     } else {
       // Timeout per requested direction (blocks static photos held in front of camera)
-      final stepElapsed = now.difference(_stepStartedAt!).inSeconds;
-      if (stepElapsed >= _maxStepSeconds) {
+      final stepElapsedSec = stepElapsedMs ~/ 1000;
+      if (stepElapsedSec >= _maxStepSeconds) {
         _rejectedSpoof = true;
         _rejectionReason =
             'Tiempo agotado sin seguir la dirección indicada (posible fotografía fija).';
@@ -393,6 +461,7 @@ class RandomDirectional3dTracker {
           phase: LivenessPhase.spoofRejected,
           target: target,
           stepNumber: currentStepNumber,
+          isTransitioning: false,
           directionsPassed: false,
           rejectedSpoof: true,
           rejectionReason: _rejectionReason,
@@ -406,6 +475,7 @@ class RandomDirectional3dTracker {
       phase: LivenessPhase.directionalChallenge,
       target: currentTarget,
       stepNumber: currentStepNumber,
+      isTransitioning: false,
       directionsPassed: false,
       rejectedSpoof: false,
       rejectionReason: null,
@@ -789,6 +859,7 @@ class FaceDetectionService {
           suspectedStaticSpoof: false,
           targetDirection: challenge.target,
           currentStepNumber: challenge.stepNumber,
+          isTransitioningStep: challenge.isTransitioning,
           circleProgress: challenge.circle,
           normalizedMeshPoints: _lastNormalizedMeshPoints,
           phase: LivenessPhase.directionalChallenge,
@@ -796,8 +867,12 @@ class FaceDetectionService {
           hasReferenceProfile: hasRef,
           identityMatched: false,
           matchPercent: 0.0,
-          statusMessage:
-              challenge.target?.instruction ?? 'Mueve tu rostro siguiendo la flecha',
+          statusMessage: challenge.isTransitioning
+              ? (challenge.stepNumber < 4
+                  ? '✓ Bien (${challenge.stepNumber}/4)'
+                  : '✓ Listo · Mira de frente')
+              : (challenge.target?.instruction ??
+                  'Mueve tu rostro siguiendo la flecha'),
         );
       }
 

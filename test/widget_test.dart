@@ -85,10 +85,24 @@ void main() {
 
       bool realPassed = false;
       LivenessPhase lastPhase = LivenessPhase.directionalChallenge;
+      DateTime cursor = t0;
       for (int i = 0; i < 4; i++) {
         final target = realTracker.currentTarget!;
         final pose = realPoseByDir[target]!;
-        final res = realTracker.update(
+        // First frame starts step timer
+        realTracker.update(
+          trackingId: 10,
+          yawDeg: 0.0,
+          pitchDeg: 0.0,
+          horizNoseRatio: 0.50,
+          vertNoseRatio: 0.46,
+          cheekAsymmetry: 0.0,
+          meshDepthRatio: 0.24,
+          nowOverride: cursor,
+        );
+        // Hit target direction after reaction delay (>= 450ms)
+        cursor = cursor.add(const Duration(milliseconds: 600));
+        final hitRes = realTracker.update(
           trackingId: 10,
           yawDeg: pose.yaw,
           pitchDeg: pose.pitch,
@@ -96,10 +110,39 @@ void main() {
           vertNoseRatio: pose.vNose,
           cheekAsymmetry: pose.asym,
           meshDepthRatio: 0.24,
-          nowOverride: t0.add(Duration(seconds: i + 1)),
+          nowOverride: cursor,
         );
-        realPassed = res.directionsPassed;
-        lastPhase = res.phase;
+        expect(hitRes.isTransitioning, isTrue);
+
+        // At +1.0s (< 2s cooldown), must STILL be transitioning (not jumping ahead!)
+        cursor = cursor.add(const Duration(milliseconds: 1000));
+        final midRes = realTracker.update(
+          trackingId: 10,
+          yawDeg: 0.0,
+          pitchDeg: 0.0,
+          horizNoseRatio: 0.50,
+          vertNoseRatio: 0.46,
+          cheekAsymmetry: 0.0,
+          meshDepthRatio: 0.24,
+          nowOverride: cursor,
+        );
+        expect(midRes.isTransitioning, isTrue);
+
+        // At +2.1s (>= 2s cooldown), switches cleanly to next arrow / holdStillFrontal
+        cursor = cursor.add(const Duration(milliseconds: 1100));
+        final nextRes = realTracker.update(
+          trackingId: 10,
+          yawDeg: 0.0,
+          pitchDeg: 0.0,
+          horizNoseRatio: 0.50,
+          vertNoseRatio: 0.46,
+          cheekAsymmetry: 0.0,
+          meshDepthRatio: 0.24,
+          nowOverride: cursor,
+        );
+        expect(nextRes.isTransitioning, isFalse);
+        realPassed = nextRes.directionsPassed;
+        lastPhase = nextRes.phase;
       }
       expect(realPassed, isTrue);
       expect(lastPhase, LivenessPhase.holdStillFrontal);
@@ -116,10 +159,22 @@ void main() {
       };
 
       bool flatRejected = false;
+      DateTime flatCursor = t0;
       for (int i = 0; i < 4; i++) {
         final target = flatTracker.currentTarget!;
         final pose = flatPoseByDir[target]!;
-        final res = flatTracker.update(
+        flatTracker.update(
+          trackingId: 20,
+          yawDeg: 0.0,
+          pitchDeg: 0.0,
+          horizNoseRatio: 0.50,
+          vertNoseRatio: 0.46,
+          cheekAsymmetry: 0.0,
+          meshDepthRatio: 0.16,
+          nowOverride: flatCursor,
+        );
+        flatCursor = flatCursor.add(const Duration(milliseconds: 600));
+        flatTracker.update(
           trackingId: 20,
           yawDeg: pose.yaw,
           pitchDeg: pose.pitch,
@@ -127,7 +182,18 @@ void main() {
           vertNoseRatio: pose.vNose,
           cheekAsymmetry: pose.asym,
           meshDepthRatio: 0.16,
-          nowOverride: t0.add(Duration(seconds: i + 1)),
+          nowOverride: flatCursor,
+        );
+        flatCursor = flatCursor.add(const Duration(milliseconds: 2100));
+        final res = flatTracker.update(
+          trackingId: 20,
+          yawDeg: 0.0,
+          pitchDeg: 0.0,
+          horizNoseRatio: 0.50,
+          vertNoseRatio: 0.46,
+          cheekAsymmetry: 0.0,
+          meshDepthRatio: 0.16,
+          nowOverride: flatCursor,
         );
         expect(res.directionsPassed, isFalse);
         flatRejected = res.rejectedSpoof;
