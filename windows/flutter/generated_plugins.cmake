@@ -8,7 +8,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   cloud_firestore
   firebase_auth
   geolocator_windows
-  local_auth_windows
   url_launcher_windows
 )
 

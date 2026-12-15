@@ -59,8 +59,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
   DateTime _lastProcessed = DateTime.fromMillisecondsSinceEpoch(0);
   FaceAnalysisResult _analysis = FaceAnalysisResult.empty;
   bool _isSimulatedFaceValid = false;
-  bool _isFingerprintVerified = false;
-  bool _fingerprintAvailableOnDevice = false;
   bool _isSubmitting = false;
 
   @override
@@ -98,7 +96,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
       _consecutiveMatches = 0;
       _consecutiveMismatches = 0;
       _isSimulatedFaceValid = false;
-      _isFingerprintVerified = false;
       _analysis = FaceAnalysisResult.empty;
     });
   }
@@ -112,14 +109,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
 
     final v2Templates = empleado.validV2Templates;
-    final fpLinked = await provider.fingerprintService
-        .isFingerprintLinkedOnThisDevice(empleado);
-    final fpHardware =
-        await provider.fingerprintService.isBiometricAvailable();
-    if (mounted) {
-      _fingerprintAvailableOnDevice = fpLinked && fpHardware;
-    }
-
     if (v2Templates.isNotEmpty) {
       if (mounted) {
         setState(() {
@@ -266,52 +255,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
   }
 
-  Future<void> _verificarConHuella(EmpleadoModel empleado) async {
-    final provider = context.read<AppProvider>();
-    final res = await provider.fingerprintService.verifyForEmployee(empleado);
-    if (!mounted) return;
-
-    if (res.success) {
-      setState(() {
-        _isFingerprintVerified = true;
-        _verdict = _ScanVerdict.verified;
-        _lockedVerdictDetail = 'Huella digital verificada en hardware del dispositivo';
-        _analysis = const FaceAnalysisResult(
-          faceDetected: true,
-          faceCount: 1,
-          confidencePercent: 100.0,
-          livenessPassed: true,
-          passiveAntiSpoofPassed: true,
-          circleProgress: CircleProgressState(
-            topDone: true,
-            rightDone: true,
-            bottomDone: true,
-            leftDone: true,
-          ),
-          phase: LivenessPhase.liveConfirmed,
-          verificationProgress: 1.0,
-          hasReferenceProfile: true,
-          identityMatched: true,
-          matchPercent: 100.0,
-          statusMessage: 'Huella digital verificada en hardware del dispositivo',
-        );
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.greenSuccess,
-          content: Text(res.message),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.orangeAction,
-          content: Text(res.message),
-        ),
-      );
-    }
-  }
-
   void _activateSimulatedValidation() {
     setState(() {
       _isSimulatedFaceValid = true;
@@ -398,22 +341,18 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
       final metodo = conAuditoriaExcepcional
           ? 'CONTINGENCIA_60S'
-          : _isFingerprintVerified
-              ? 'HUELLA_DIGITAL'
-              : _isSimulatedFaceValid
-                  ? 'SIMULACION'
-                  : 'FACIAL_3D_CIRCULAR';
+          : _isSimulatedFaceValid
+              ? 'SIMULACION'
+              : 'FACIAL_3D_CIRCULAR';
 
       final saved = await provider.registrarAsistencia(
         empleado: empleado,
         tipo: tipo,
         confianzaFacial: conAuditoriaExcepcional
             ? _analysis.matchPercent
-            : _isFingerprintVerified
-                ? 100.0
-                : (_analysis.confidencePercent > 0
-                    ? _analysis.confidencePercent
-                    : 96.5),
+            : (_analysis.confidencePercent > 0
+                ? _analysis.confidencePercent
+                : 96.5),
         requiereAuditoria: conAuditoriaExcepcional,
         motivoExcepcion: conAuditoriaExcepcional
             ? 'Verificación facial no concluyente tras 60s de intento. Requiere revisión del Admin.'
@@ -755,35 +694,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                        if (_fingerprintAvailableOnDevice ||
-                            empleado.huellaVinculada)
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _isFingerprintVerified
-                                  ? AppTheme.greenSuccess
-                                  : AppTheme.navyPrimary,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(0, 42),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                            ),
-                            onPressed: _isSubmitting || _isFingerprintVerified
-                                ? null
-                                : () => _verificarConHuella(empleado),
-                            icon:
-                                const Icon(Icons.fingerprint_rounded, size: 19),
-                            label: Text(
-                              _isFingerprintVerified
-                                  ? 'Huella Verificada'
-                                  : 'Huella Digital',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),

@@ -7,7 +7,6 @@ import '../models/obra_model.dart';
 import '../models/user_role.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
-import '../services/fingerprint_service.dart';
 import '../services/firestore_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_service.dart';
@@ -18,7 +17,6 @@ class AppProvider extends ChangeNotifier {
   final LocationService locationService;
   final LocalCacheService cacheService;
   final ConnectivityService connectivityService;
-  final FingerprintService fingerprintService = FingerprintService();
 
   AppProvider({
     required this.firestoreService,
@@ -464,25 +462,6 @@ class AppProvider extends ChangeNotifier {
       notifyListeners();
     }
     return created;
-  }
-
-  Future<FingerprintEnrollResult> vincularHuellaEmpleado(
-    EmpleadoModel empleado,
-  ) async {
-    final res = await fingerprintService.enrollForEmployee(
-      empleadoId: empleado.id,
-      empleadoNombre: empleado.nombre,
-    );
-    if (res.success && res.deviceId != null && res.tokenHash != null) {
-      await actualizarEmpleado(
-        empleado.copyWith(
-          huellaVinculada: true,
-          huellaDeviceId: res.deviceId,
-          huellaTokenHash: res.tokenHash,
-        ),
-      );
-    }
-    return res;
   }
 
   Future<void> actualizarEmpleado(EmpleadoModel empleado) async {

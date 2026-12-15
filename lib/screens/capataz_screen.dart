@@ -107,19 +107,6 @@ class _CapatazScreenState extends State<CapatazScreen>
     }
   }
 
-  Future<void> _vincularHuellaExistente(EmpleadoModel empleado) async {
-    final res =
-        await context.read<AppProvider>().vincularHuellaEmpleado(empleado);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor:
-            res.success ? AppTheme.greenSuccess : AppTheme.orangeAction,
-        content: Text(res.message),
-      ),
-    );
-  }
-
   Future<void> _enrolarRostroExistente(EmpleadoModel empleado) async {
     final result = await showModalBottomSheet<FaceCaptureResult>(
       context: context,
@@ -619,20 +606,11 @@ class _CapatazScreenState extends State<CapatazScreen>
                         ),
                         const Divider(height: 32),
                         const Text(
-                          'Personal en Obra — Biometría Facial y Huella',
+                          'Personal en Obra — Mapeo Facial 3D',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
                             color: AppTheme.navyPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Nota Android: el sensor de huella valida las huellas registradas en Ajustes de este equipo (ideal para perfiles vinculados en dispositivo propio o pruebas).',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppTheme.textSecondary,
-                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -659,41 +637,27 @@ class _CapatazScreenState extends State<CapatazScreen>
                                 ),
                               ),
                               subtitle: Text(
-                                '${enrolled ? 'Rostro (${emp.enrolledTemplateCount > 0 ? '${emp.enrolledTemplateCount}x' : '1x'})' : 'Sin rostro'} • ${emp.huellaVinculada ? 'Huella OK' : 'Sin huella'}',
+                                enrolled
+                                    ? 'Mapeo estructural activo (${emp.enrolledTemplateCount > 0 ? '${emp.enrolledTemplateCount}x' : '1x'})'
+                                    : 'Sin mapeo facial — toca cámara para enrolar',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: enrolled || emp.huellaVinculada
+                                  color: enrolled
                                       ? AppTheme.greenSuccess
                                       : AppTheme.orangeAction,
                                 ),
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Capturar / Actualizar Rostro',
-                                    icon: Icon(
-                                      Icons.face_retouching_natural_rounded,
-                                      color: enrolled
-                                          ? AppTheme.greenSuccess
-                                          : AppTheme.navyPrimary,
-                                    ),
-                                    onPressed: () =>
-                                        _enrolarRostroExistente(emp),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Vincular Huella Dactilar',
-                                    icon: Icon(
-                                      Icons.fingerprint_rounded,
-                                      color: emp.huellaVinculada
-                                          ? AppTheme.greenSuccess
-                                          : AppTheme.navyPrimary,
-                                    ),
-                                    onPressed: () =>
-                                        _vincularHuellaExistente(emp),
-                                  ),
-                                ],
+                              trailing: IconButton(
+                                tooltip: 'Capturar / Actualizar Rostro',
+                                icon: Icon(
+                                  Icons.face_retouching_natural_rounded,
+                                  color: enrolled
+                                      ? AppTheme.greenSuccess
+                                      : AppTheme.navyPrimary,
+                                ),
+                                onPressed: () =>
+                                    _enrolarRostroExistente(emp),
                               ),
                             ),
                           );

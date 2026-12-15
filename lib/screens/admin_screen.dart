@@ -572,18 +572,6 @@ class _AdminScreenState extends State<AdminScreen>
     cuadrillaCtrl.dispose();
   }
 
-  Future<void> _vincularHuellaEmpleado(EmpleadoModel emp) async {
-    final res = await context.read<AppProvider>().vincularHuellaEmpleado(emp);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor:
-            res.success ? AppTheme.greenSuccess : AppTheme.orangeAction,
-        content: Text(res.message),
-      ),
-    );
-  }
-
   Future<void> _enrolarRostroEmpleado(EmpleadoModel emp) async {
     final result = await showModalBottomSheet<FaceCaptureResult>(
       context: context,
@@ -1505,7 +1493,7 @@ class _AdminScreenState extends State<AdminScreen>
                                 ),
                               ),
                               subtitle: Text(
-                                '${emp.puesto} • ${emp.cuadrilla}\nObra: ${obra?.nombre ?? emp.obraId} • ${emp.hasFaceDescriptor ? 'Rostro OK' : 'Sin rostro'} • ${emp.huellaVinculada ? 'Huella OK' : 'Sin huella'}',
+                                '${emp.puesto} • ${emp.cuadrilla}\nObra: ${obra?.nombre ?? emp.obraId} • ${emp.hasFaceDescriptor ? 'Mapeo 3D OK' : 'Sin rostro'}',
                               ),
                               isThreeLine: true,
                               trailing: Row(
@@ -1521,18 +1509,6 @@ class _AdminScreenState extends State<AdminScreen>
                                           : AppTheme.orangeAction,
                                     ),
                                     onPressed: () => _enrolarRostroEmpleado(emp),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Vincular Huella Dactilar',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      Icons.fingerprint_rounded,
-                                      color: emp.huellaVinculada
-                                          ? AppTheme.greenSuccess
-                                          : AppTheme.navyPrimary,
-                                    ),
-                                    onPressed: () =>
-                                        _vincularHuellaEmpleado(emp),
                                   ),
                                   IconButton(
                                     tooltip: 'Editar empleado',
