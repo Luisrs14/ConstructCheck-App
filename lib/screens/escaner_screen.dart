@@ -557,10 +557,16 @@ class _EscanerScreenState extends State<EscanerScreen> {
                       ),
                     ),
 
-                  // Oval Frame Guide Overlay
+                  // Oval Frame Guide + 3D Mesh Dots + Photometric Screen-Flash Halo
                   IgnorePointer(
                     child: CustomPaint(
-                      painter: _FaceOvalOverlayPainter(borderColor: ovalColor),
+                      painter: _FaceOvalOverlayPainter(
+                        borderColor: ovalColor,
+                        meshPoints: _analysis.normalizedMeshPoints,
+                        flashActive: _analysis.requestScreenFlash &&
+                            !_isSimulatedFaceValid &&
+                            !_isFingerprintVerified,
+                      ),
                     ),
                   ),
 
@@ -1037,8 +1043,14 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
 class _FaceOvalOverlayPainter extends CustomPainter {
   final Color borderColor;
+  final List<Offset> meshPoints;
+  final bool flashActive;
 
-  _FaceOvalOverlayPainter({required this.borderColor});
+  _FaceOvalOverlayPainter({
+    required this.borderColor,
+    required this.meshPoints,
+    required this.flashActive,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1059,20 +1071,40 @@ class _FaceOvalOverlayPainter extends CustomPainter {
       cutoutPath,
     );
 
+    // During photometric pulse, emit bright high-luminance white-cyan halo around oval
+    // to measure physical 3D facial relief (nose/cheeks vs recessed sockets & distant bg)
     final dimPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.48)
+      ..color = flashActive
+          ? const Color(0xF5ECFEFF)
+          : Colors.black.withValues(alpha: 0.48)
       ..style = PaintingStyle.fill;
     canvas.drawPath(overlayPath, dimPaint);
 
+    // Subtle 468-pt 3D biometric mesh HUD dots mapped onto detected face
+    if (meshPoints.isNotEmpty) {
+      final dotPaint = Paint()
+        ..color = (flashActive ? const Color(0xFF06B6D4) : borderColor)
+            .withValues(alpha: 0.65)
+        ..style = PaintingStyle.fill;
+      for (final pt in meshPoints) {
+        final pos = Offset(pt.dx * size.width, pt.dy * size.height);
+        if (ovalRect.inflate(24).contains(pos)) {
+          canvas.drawCircle(pos, 1.8, dotPaint);
+        }
+      }
+    }
+
     final borderPaint = Paint()
-      ..color = borderColor
+      ..color = flashActive ? const Color(0xFF06B6D4) : borderColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.0;
+      ..strokeWidth = flashActive ? 5.0 : 4.0;
     canvas.drawOval(ovalRect, borderPaint);
   }
 
   @override
   bool shouldRepaint(covariant _FaceOvalOverlayPainter oldDelegate) {
-    return oldDelegate.borderColor != borderColor;
+    return oldDelegate.borderColor != borderColor ||
+        oldDelegate.flashActive != flashActive ||
+        oldDelegate.meshPoints != meshPoints;
   }
 }

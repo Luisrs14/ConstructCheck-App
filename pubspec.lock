@@ -373,6 +373,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.3"
+  google_mlkit_face_mesh_detection:
+    dependency: "direct main"
+    description:
+      name: google_mlkit_face_mesh_detection
+      sha256: "92292990cd47c2672a608fd6885806311b8c97f71ba171baff5fa88c459e759c"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.3"
   hooks:
     dependency: transitive
     description:

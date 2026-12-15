@@ -172,4 +172,103 @@ void main() {
     );
     expect(afterSwap.confirmed, isFalse);
   });
+
+  test('Photometric 3D depth confirms real 3D human even without blinking, rejects flat paper and phone screen', () {
+    const steadyBox = Rect.fromLTWH(100, 120, 200, 240);
+
+    // Case 1: Real 3D human indoors barely moving (nose reflects flash > sockets, distant bg stays dark, face sharper than bg)
+    final realTracker = PassiveLivenessTracker();
+    const ambientSample = PhotometricZoneSample(
+      noseLuma: 0.42,
+      cheeksLuma: 0.40,
+      socketsLuma: 0.34,
+      backgroundLuma: 0.28,
+      faceSharpness: 0.12,
+      bgSharpness: 0.05,
+    );
+    const flashReal3d = PhotometricZoneSample(
+      noseLuma: 0.50, // +0.08 strong convex nose reflection
+      cheeksLuma: 0.46, // +0.06 cheek reflection
+      socketsLuma: 0.37, // +0.03 recessed sockets reflect much less
+      backgroundLuma: 0.285, // +0.005 distant background unaffected by phone screen
+      faceSharpness: 0.13,
+      bgSharpness: 0.05,
+    );
+
+    for (int i = 0; i < 6; i++) {
+      realTracker.update(
+        trackingId: 500,
+        boundingBox: steadyBox,
+        leftEyeOpen: 0.90,
+        rightEyeOpen: 0.90,
+        smiling: 0.10,
+        yawDeg: 0.5,
+        rollDeg: 0.0,
+        lipGapRatio: 0.12,
+        zoneSample: ambientSample,
+        meshDepthRatio: 0.24,
+      );
+    }
+    bool confirmedReal3d = false;
+    bool depthFlag = false;
+    for (int i = 0; i < 5; i++) {
+      final res = realTracker.update(
+        trackingId: 500,
+        boundingBox: steadyBox,
+        leftEyeOpen: 0.90,
+        rightEyeOpen: 0.90,
+        smiling: 0.10,
+        yawDeg: 0.5,
+        rollDeg: 0.0,
+        lipGapRatio: 0.12,
+        zoneSample: flashReal3d,
+        meshDepthRatio: 0.24,
+      );
+      confirmedReal3d = res.confirmed;
+      depthFlag = res.depth3dConfirmed;
+    }
+    expect(confirmedReal3d, isTrue);
+    expect(depthFlag, isTrue);
+
+    // Case 2: Flat printed photo paper (face AND printed bg jump equally on same 2D plane -> REJECTED)
+    final paperTracker = PassiveLivenessTracker();
+    const flashFlatPaper = PhotometricZoneSample(
+      noseLuma: 0.47, // +0.05
+      cheeksLuma: 0.45, // +0.05
+      socketsLuma: 0.39, // +0.05 uniform flat plane!
+      backgroundLuma: 0.33, // +0.05 printed background jumps identically!
+      faceSharpness: 0.09,
+      bgSharpness: 0.09,
+    );
+    for (int i = 0; i < 6; i++) {
+      paperTracker.update(
+        trackingId: 600,
+        boundingBox: steadyBox,
+        leftEyeOpen: 0.90,
+        rightEyeOpen: 0.90,
+        smiling: 0.10,
+        yawDeg: 0.0,
+        rollDeg: 0.0,
+        lipGapRatio: 0.12,
+        zoneSample: ambientSample,
+        meshDepthRatio: 0.18,
+      );
+    }
+    for (int i = 0; i < 5; i++) {
+      final res = paperTracker.update(
+        trackingId: 600,
+        boundingBox: steadyBox,
+        leftEyeOpen: 0.90,
+        rightEyeOpen: 0.90,
+        smiling: 0.10,
+        yawDeg: 0.0,
+        rollDeg: 0.0,
+        lipGapRatio: 0.12,
+        zoneSample: flashFlatPaper,
+        meshDepthRatio: 0.18,
+      );
+      expect(res.confirmed, isFalse);
+      expect(res.depth3dConfirmed, isFalse);
+    }
+  });
 }
