@@ -590,6 +590,7 @@ class FaceDetectionService {
     required CameraImage image,
     required CameraDescription camera,
     List<List<double>>? referenceTemplates,
+    List<List<double>>? otherEmployeesTemplates,
   }) async {
     if (_isClosed) return FaceAnalysisResult.empty;
 
@@ -776,12 +777,13 @@ class FaceDetectionService {
         );
       }
 
-      // PHASE 2: Real 3D circle confirmed! Now wait for a brief frontal frame to match 1:1 identity
+      // PHASE 2: Real 3D circle confirmed!
+      // STRICT SECURITY RULE: Never approve an employee who has NO enrolled facial profile!
       if (!hasRef) {
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
-          confidencePercent: 97.0,
+          confidencePercent: 0.0,
           livenessPassed: true,
           passiveAntiSpoofPassed: true,
           suspectedStaticSpoof: false,
@@ -790,9 +792,10 @@ class FaceDetectionService {
           phase: LivenessPhase.liveConfirmed,
           verificationProgress: 1.0,
           hasReferenceProfile: false,
-          identityMatched: true,
-          matchPercent: 97.0,
-          statusMessage: 'Rostro 3D en vivo verificado (sin mapeo enrolado)',
+          identityMatched: false,
+          matchPercent: 0.0,
+          statusMessage:
+              'Este perfil no tiene mapeo facial de 4 ángulos registrado. Enrólalo primero en Capataz o Admin.',
           leftEyeOpenProb: leftEye,
           rightEyeOpenProb: rightEye,
           smilingProb: smiling,
@@ -876,9 +879,39 @@ class FaceDetectionService {
       }
 
       final match = bestMatch!;
-      final statusMsg = match.isMatch
-          ? 'Identidad y relieve 3D verificados • ${match.combinedPercent.toStringAsFixed(1)}%'
-          : 'ROSTRO NO COINCIDE con el perfil (${match.combinedPercent.toStringAsFixed(1)}%)';
+
+      // CROSS-PROFILE ANTI-CONFUSION GUARD:
+      // Even if someone's face is enrolled under ANOTHER employee profile,
+      // it MUST NEVER unlock the currently selected profile!
+      bool matchedAnotherProfileBetter = false;
+      final otherValid = (otherEmployeesTemplates ?? const [])
+          .where((t) => t.length == descriptorLength);
+      double bestOtherPercent = 0.0;
+      for (final otherRef in otherValid) {
+        if (normalDesc != null) {
+          final r = compareDescriptors(normalDesc, otherRef);
+          if (r.combinedPercent > bestOtherPercent) {
+            bestOtherPercent = r.combinedPercent;
+          }
+        }
+        if (mirroredDesc != null) {
+          final r = compareDescriptors(mirroredDesc, otherRef);
+          if (r.combinedPercent > bestOtherPercent) {
+            bestOtherPercent = r.combinedPercent;
+          }
+        }
+      }
+      if (bestOtherPercent >= 68.0 &&
+          bestOtherPercent >= match.combinedPercent - 4.0) {
+        matchedAnotherProfileBetter = true;
+      }
+
+      final bool strictlyMatched = match.isMatch && !matchedAnotherProfileBetter;
+      final statusMsg = strictlyMatched
+          ? 'Identidad verificada • ${match.combinedPercent.toStringAsFixed(1)}%'
+          : matchedAnotherProfileBetter
+              ? 'Este rostro corresponde a otro perfil registrado, no al seleccionado.'
+              : 'El rostro no coincide con el perfil seleccionado (${match.combinedPercent.toStringAsFixed(1)}%).';
 
       return FaceAnalysisResult(
         faceDetected: true,
@@ -892,7 +925,7 @@ class FaceDetectionService {
         phase: LivenessPhase.liveConfirmed,
         verificationProgress: 1.0,
         hasReferenceProfile: true,
-        identityMatched: match.isMatch,
+        identityMatched: strictlyMatched,
         matchPercent: match.combinedPercent,
         statusMessage: statusMsg,
         leftEyeOpenProb: leftEye,
@@ -973,21 +1006,23 @@ class FaceDetectionService {
     double weightedDiffSum = 0.0;
     double weightTotal = 0.0;
     for (int i = 0; i < geoLength; i++) {
-      final w = i >= 12 ? 1.55 : 1.0;
+      final w = i >= 12 ? 1.65 : 1.0;
       weightedDiffSum += w * (live[i] - ref[i]).abs();
       weightTotal += w;
     }
     final meanGeoDiff = weightedDiffSum / weightTotal;
-    final geoSim = math.exp(-3.1 * meanGeoDiff).clamp(0.0, 1.0);
+    // Sharper exponential decay (-5.2) separates two distinct human faces reliably
+    final geoSim = math.exp(-5.2 * meanGeoDiff).clamp(0.0, 1.0);
 
-    final rawUpperCos = _cosineSimilarity(
+    // Raw uninflated cosine similarity on local-contrast-normalized upper face T-zone
+    final upperSim = _cosineSimilarity(
       live,
       ref,
       start: geoLength,
       length: upperPatchLength,
-    );
-    final upperSim = ((rawUpperCos + 0.15) / 1.15).clamp(0.0, 1.0);
+    ).clamp(0.0, 1.0);
 
+    // Oriented edge gradient cosine similarity (HOG)
     final hogSim = _cosineSimilarity(
       live,
       ref,
@@ -996,14 +1031,14 @@ class FaceDetectionService {
     ).clamp(0.0, 1.0);
 
     final combined =
-        (0.60 * geoSim + 0.22 * upperSim + 0.18 * hogSim).clamp(0.0, 1.0);
+        (0.45 * geoSim + 0.35 * upperSim + 0.20 * hogSim).clamp(0.0, 1.0);
     final combinedPercent = double.parse((combined * 100.0).toStringAsFixed(1));
 
-    final bool strongStructure =
-        geoSim >= 0.74 && hogSim >= 0.56 && upperSim >= 0.40;
-    final bool balancedMatch =
-        combined >= 0.71 && geoSim >= 0.69 && hogSim >= 0.58 && upperSim >= 0.44;
-    final bool isMatch = strongStructure || balancedMatch;
+    // Strict joint biometric verification gates (blocks impersonation by another person)
+    final bool isMatch = geoSim >= 0.72 &&
+        upperSim >= 0.50 &&
+        hogSim >= 0.68 &&
+        combined >= 0.74;
 
     return FaceMatchResult(
       combinedPercent: combinedPercent,

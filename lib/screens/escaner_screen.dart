@@ -11,13 +11,13 @@ import '../models/empleado_model.dart';
 import '../providers/app_provider.dart';
 import '../services/face_detection_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/geofence_banner.dart';
 
 enum _ScanVerdict {
   scanning,
   verified,
   rejectedSpoof,
   rejectedIdentity,
+  rejectedNoProfile,
 }
 
 class EscanerScreen extends StatefulWidget {
@@ -43,6 +43,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
   String? _cameraError;
 
   List<List<double>> _referenceTemplates = [];
+  List<List<double>> _otherEmployeesTemplates = [];
   bool _isPreparingProfile = true;
   int _consecutiveMatches = 0;
   int _consecutiveMismatches = 0;
@@ -58,7 +59,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
   bool _isProcessingFrame = false;
   DateTime _lastProcessed = DateTime.fromMillisecondsSinceEpoch(0);
   FaceAnalysisResult _analysis = FaceAnalysisResult.empty;
-  bool _isSimulatedFaceValid = false;
   bool _isSubmitting = false;
 
   @override
@@ -80,7 +80,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
           _isPreparingProfile) {
         return;
       }
-      if (_referenceTemplates.isEmpty) return;
 
       if (_attemptSeconds < _fallbackUnlockSeconds) {
         setState(() => _attemptSeconds++);
@@ -91,11 +90,14 @@ class _EscanerScreenState extends State<EscanerScreen> {
   void _retryVerification() {
     _faceService.resetLivenessChallenge();
     setState(() {
-      _verdict = _ScanVerdict.scanning;
-      _lockedVerdictDetail = null;
+      _verdict = _referenceTemplates.isEmpty
+          ? _ScanVerdict.rejectedNoProfile
+          : _ScanVerdict.scanning;
+      _lockedVerdictDetail = _referenceTemplates.isEmpty
+          ? 'Este perfil no tiene mapeo facial de 4 ángulos registrado. Enrólalo en Capataz o Admin.'
+          : null;
       _consecutiveMatches = 0;
       _consecutiveMismatches = 0;
-      _isSimulatedFaceValid = false;
       _analysis = FaceAnalysisResult.empty;
     });
   }
@@ -108,6 +110,15 @@ class _EscanerScreenState extends State<EscanerScreen> {
       return;
     }
 
+    // Collect templates of OTHER registered employees for cross-profile anti-confusion check
+    final others = <List<double>>[];
+    for (final other in provider.empleados) {
+      if (other.id != empleado.id) {
+        others.addAll(other.validV2Templates);
+      }
+    }
+    _otherEmployeesTemplates = others;
+
     final v2Templates = empleado.validV2Templates;
     if (v2Templates.isNotEmpty) {
       if (mounted) {
@@ -119,6 +130,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
       return;
     }
 
+    // Upgrade legacy fotoBase64 if available
     if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
       try {
         final bytes = base64Decode(empleado.fotoBase64!);
@@ -136,7 +148,14 @@ class _EscanerScreenState extends State<EscanerScreen> {
     }
 
     if (mounted) {
-      setState(() => _isPreparingProfile = false);
+      setState(() {
+        _isPreparingProfile = false;
+        if (_referenceTemplates.isEmpty) {
+          _verdict = _ScanVerdict.rejectedNoProfile;
+          _lockedVerdictDetail =
+              'Este perfil no tiene mapeo facial de 4 ángulos registrado. Enrólalo primero en Capataz o Admin.';
+        }
+      });
     }
   }
 
@@ -147,8 +166,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         if (!mounted) return;
         setState(() {
           _isInitializingCamera = false;
-          _cameraError =
-              'No se detectó cámara en el dispositivo. Usa la simulación facial para pruebas.';
+          _cameraError = 'No se detectó cámara frontal en el dispositivo.';
         });
         return;
       }
@@ -185,15 +203,12 @@ class _EscanerScreenState extends State<EscanerScreen> {
       if (!mounted) return;
       setState(() {
         _isInitializingCamera = false;
-        _cameraError =
-            'Cámara no disponible (${e.runtimeType}). Puedes usar el botón de simulación facial.';
+        _cameraError = 'Cámara no disponible (${e.runtimeType}).';
       });
     }
   }
 
   Future<void> _onCameraImage(CameraImage image) async {
-    // When a final verdict is locked (verified / spoof / identity mismatch),
-    // do NOT overwrite screen state until the user explicitly taps "Reintentar"!
     if (_isProcessingFrame ||
         _verdict != _ScanVerdict.scanning ||
         _isPreparingProfile ||
@@ -212,6 +227,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         image: image,
         camera: _activeCamera!,
         referenceTemplates: _referenceTemplates,
+        otherEmployeesTemplates: _otherEmployeesTemplates,
       );
       if (!mounted || _verdict != _ScanVerdict.scanning) return;
 
@@ -223,29 +239,32 @@ class _EscanerScreenState extends State<EscanerScreen> {
             result.suspectedStaticSpoof) {
           _verdict = _ScanVerdict.rejectedSpoof;
           _lockedVerdictDetail = result.spoofReason ??
-              'No se detectó relieve 3D real al mover el rostro en círculos (posible fotografía o pantalla).';
+              'Se detectó una imagen o fotografía sin relieve 3D real.';
           return;
         }
 
-        // 2. 3D Circle completed -> evaluate 1:1 facial match
+        // 2. 3D Circle completed -> strict 1:1 identity evaluation ONLY for this profile
         if (result.phase == LivenessPhase.liveConfirmed) {
+          if (!result.hasReferenceProfile) {
+            _verdict = _ScanVerdict.rejectedNoProfile;
+            _lockedVerdictDetail = result.statusMessage;
+            return;
+          }
+
           if (result.isFullyVerified) {
             _consecutiveMatches++;
             _consecutiveMismatches = 0;
-            final required = _referenceTemplates.isEmpty ? 1 : 2;
-            if (_consecutiveMatches >= required) {
+            if (_consecutiveMatches >= 2) {
               _verdict = _ScanVerdict.verified;
               _lockedVerdictDetail = result.statusMessage;
             }
-          } else if (result.hasReferenceProfile &&
-              result.verificationProgress >= 0.99 &&
+          } else if (result.verificationProgress >= 0.99 &&
               !result.identityMatched) {
             _consecutiveMismatches++;
             _consecutiveMatches = 0;
-            if (_consecutiveMismatches >= 3) {
+            if (_consecutiveMismatches >= 2) {
               _verdict = _ScanVerdict.rejectedIdentity;
-              _lockedVerdictDetail =
-                  'Las facciones detectadas (${result.matchPercent.toStringAsFixed(1)}%) no corresponden al perfil seleccionado.';
+              _lockedVerdictDetail = result.statusMessage;
             }
           }
         }
@@ -253,33 +272,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
     } finally {
       _isProcessingFrame = false;
     }
-  }
-
-  void _activateSimulatedValidation() {
-    setState(() {
-      _isSimulatedFaceValid = true;
-      _verdict = _ScanVerdict.verified;
-      _lockedVerdictDetail = 'Validación facial simulada aprobada (Modo Emulador)';
-      _analysis = const FaceAnalysisResult(
-        faceDetected: true,
-        faceCount: 1,
-        confidencePercent: 97.4,
-        livenessPassed: true,
-        passiveAntiSpoofPassed: true,
-        circleProgress: CircleProgressState(
-          topDone: true,
-          rightDone: true,
-          bottomDone: true,
-          leftDone: true,
-        ),
-        phase: LivenessPhase.liveConfirmed,
-        verificationProgress: 1.0,
-        hasReferenceProfile: true,
-        identityMatched: true,
-        matchPercent: 97.4,
-        statusMessage: 'Validación facial simulada aprobada (Modo Emulador)',
-      );
-    });
   }
 
   Future<String?> _captureEvidenceSnapshot() async {
@@ -339,12 +331,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
       }
       await _stopCameraSafely();
 
-      final metodo = conAuditoriaExcepcional
-          ? 'CONTINGENCIA_60S'
-          : _isSimulatedFaceValid
-              ? 'SIMULACION'
-              : 'FACIAL_3D_CIRCULAR';
-
       final saved = await provider.registrarAsistencia(
         empleado: empleado,
         tipo: tipo,
@@ -352,13 +338,14 @@ class _EscanerScreenState extends State<EscanerScreen> {
             ? _analysis.matchPercent
             : (_analysis.confidencePercent > 0
                 ? _analysis.confidencePercent
-                : 96.5),
+                : 90.0),
         requiereAuditoria: conAuditoriaExcepcional,
         motivoExcepcion: conAuditoriaExcepcional
-            ? 'Verificación facial no concluyente tras 60s de intento. Requiere revisión del Admin.'
+            ? 'Autenticación facial no completada tras 60s. Requiere revisión del Admin.'
             : null,
         fotoEvidenciaBase64: evidenceBase64,
-        metodoVerificacion: metodo,
+        metodoVerificacion:
+            conAuditoriaExcepcional ? 'CONTINGENCIA_60S' : 'FACIAL_3D_CIRCULAR',
       );
       if (!mounted) return;
       context.go('/kiosco/comprobante', extra: saved);
@@ -389,89 +376,80 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
     if (empleado == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Escáner Biométrico')),
+        appBar: AppBar(title: const Text('Verificación Facial')),
         body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.person_off_rounded,
-                  size: 56,
-                  color: AppTheme.redDanger,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Trabajador no encontrado.',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton(
-                  onPressed: () => context.go('/kiosco'),
-                  child: const Text('Volver al Directorio'),
-                ),
-              ],
-            ),
+          child: ElevatedButton(
+            onPressed: () => context.go('/kiosco'),
+            child: const Text('Volver al Directorio'),
           ),
         ),
       );
     }
 
-    final bool hasProfile = _referenceTemplates.isNotEmpty;
     final bool isVerified = _verdict == _ScanVerdict.verified;
     final bool isRejected = _verdict == _ScanVerdict.rejectedSpoof ||
-        _verdict == _ScanVerdict.rejectedIdentity;
+        _verdict == _ScanVerdict.rejectedIdentity ||
+        _verdict == _ScanVerdict.rejectedNoProfile;
+    final bool isScanning = _verdict == _ScanVerdict.scanning;
     final bool geofenceValid = provider.isWithinGeofence;
     final bool canRegister = isVerified && geofenceValid && !_isSubmitting;
 
-    // Continuous Ring Light stays ON from 0% until verification finishes (verdict locked)!
-    final bool continuousRingLightOn =
-        _verdict == _ScanVerdict.scanning && !_isInitializingCamera;
-
-    final int remainingFallback =
-        (_fallbackUnlockSeconds - _attemptSeconds).clamp(0, _fallbackUnlockSeconds);
+    final bool continuousRingLightOn = isScanning && !_isInitializingCamera;
     final bool fallbackUnlocked =
-        hasProfile && !isVerified && remainingFallback == 0;
+        !isVerified && _attemptSeconds >= _fallbackUnlockSeconds;
 
-    final Color ovalColor = !geofenceValid || isRejected
-        ? AppTheme.redDanger
-        : isVerified
-            ? AppTheme.greenSuccess
-            : AppTheme.navyPrimary;
+    // Single crystal-clear instruction text during scanning
+    String primaryInstruction;
+    if (isVerified) {
+      primaryInstruction = 'Identidad verificada';
+    } else if (_verdict == _ScanVerdict.rejectedSpoof) {
+      primaryInstruction = 'Fotografía detectada';
+    } else if (_verdict == _ScanVerdict.rejectedNoProfile) {
+      primaryInstruction = 'Perfil sin rostro registrado';
+    } else if (_verdict == _ScanVerdict.rejectedIdentity) {
+      primaryInstruction = 'Rostro no coincide';
+    } else if (_analysis.phase == LivenessPhase.liveConfirmed) {
+      primaryInstruction = 'Mira de frente un instante';
+    } else {
+      primaryInstruction = 'Mueve el rostro en círculos';
+    }
 
     return Scaffold(
+      // Clean AppBar showing ONLY the worker's name
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              empleado.nombre,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-            ),
-            Text(
-              '${empleado.puesto} • ${hasProfile ? 'Face ID 3D (${_referenceTemplates.length}x)' : 'Validación 3D'}',
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: Colors.white70),
-            ),
-          ],
+        title: Text(
+          empleado.nombre,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
         ),
       ),
       body: Column(
         children: [
-          GeofenceBanner(
-            obra: provider.activeObra,
-            distanceMeters: provider.distanceToActiveObraMeters,
-            isWithinGeofence: geofenceValid,
-            isSimulated: provider.simulateGpsInObra,
-            isRefreshing: provider.isRefreshingLocation,
-            locationError: provider.location.error,
-            onRefresh: provider.refreshLocation,
-          ),
+          // Show geofence alert ONLY if outside perimeter (keeps UI uncluttered!)
+          if (!geofenceValid)
+            Container(
+              width: double.infinity,
+              color: AppTheme.redDanger,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: const Row(
+                children: [
+                  Icon(Icons.gps_off_rounded, color: Colors.white, size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Fuera de geocerca — registro bloqueado',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
-          // Camera Preview + Continuous Ring-Light Halo + 4-Arc Face ID Ring
+          // Focused Camera View with ONLY Instruction + Oval Ring Light
           Expanded(
             child: Container(
               width: double.infinity,
@@ -481,20 +459,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                 children: [
                   if (_isInitializingCamera || _isPreparingProfile)
                     const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(color: Colors.white),
-                          SizedBox(height: 12),
-                          Text(
-                            'Cargando cámara y escáner 3D...',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                      child: CircularProgressIndicator(color: Colors.white),
                     )
                   else if (_cameraController != null &&
                       _cameraController!.value.isInitialized)
@@ -515,44 +480,25 @@ class _EscanerScreenState extends State<EscanerScreen> {
                     Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isVerified
-                                  ? Icons.verified_rounded
-                                  : Icons.videocam_off_rounded,
-                              size: 64,
-                              color: isVerified
-                                  ? AppTheme.greenSuccess
-                                  : Colors.white70,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              isVerified
-                                  ? (_lockedVerdictDetail ?? 'Verificado')
-                                  : (_cameraError ?? 'Cámara no disponible'),
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          _cameraError ?? 'Cámara no disponible',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
 
-                  // Continuous Ring Light + 4-Quadrant Face-ID Progress Arcs + 3D Mesh Dots
+                  // Continuous Ring Light + Face-ID 4-Quadrant Green Arcs + 3D Mesh Dots
                   IgnorePointer(
                     child: CustomPaint(
                       painter: _FaceIdCircularOverlayPainter(
-                        borderColor: ovalColor,
                         circleProgress: _analysis.circleProgress,
-                        meshPoints: _verdict == _ScanVerdict.scanning
-                            ? _analysis.normalizedMeshPoints
-                            : const [],
+                        meshPoints:
+                            isScanning ? _analysis.normalizedMeshPoints : const [],
                         ringLightActive: continuousRingLightOn,
                         isVerified: isVerified,
                         isRejected: isRejected,
@@ -560,172 +506,110 @@ class _EscanerScreenState extends State<EscanerScreen> {
                     ),
                   ),
 
-                  // Top Floating Face-ID Instruction & Status Chip
+                  // SINGLE BOLD INSTRUCTION AT TOP (uncluttered, unmistakable!)
                   Positioned(
-                    top: 10,
-                    left: 14,
-                    right: 14,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isRejected
-                            ? AppTheme.redDanger.withValues(alpha: 0.94)
-                            : isVerified
-                                ? AppTheme.greenSuccess.withValues(alpha: 0.94)
-                                : AppTheme.navyPrimary.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 10,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          if (empleado.fotoBase64 != null &&
-                              empleado.fotoBase64!.isNotEmpty &&
-                              !isRejected)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 10),
-                              child: CircleAvatar(
-                                radius: 19,
-                                backgroundImage: MemoryImage(
-                                  base64Decode(empleado.fotoBase64!),
-                                ),
-                              ),
-                            )
-                          else
-                            Padding(
-                              padding: const EdgeInsets.only(right: 10),
-                              child: Icon(
-                                isRejected
-                                    ? Icons.gpp_bad_rounded
-                                    : isVerified
-                                        ? Icons.verified_user_rounded
-                                        : Icons.threesixty_rounded,
-                                color: Colors.white,
-                                size: 26,
-                              ),
-                            ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isRejected
-                                      ? (_verdict == _ScanVerdict.rejectedSpoof
-                                          ? 'IMAGEN / FOTO DETECTADA'
-                                          : 'ROSTRO NO COINCIDE')
-                                      : isVerified
-                                          ? 'VERIFICACIÓN COMPLETADA'
-                                          : 'Mueve el rostro en círculos',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isRejected || isVerified
-                                      ? (_lockedVerdictDetail ??
-                                          _analysis.statusMessage)
-                                      : '${_analysis.circleProgress.completedCount}/4 ángulos completados • Luz de apoyo activa',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                                if (_verdict == _ScanVerdict.scanning &&
-                                    hasProfile &&
-                                    remainingFallback > 0) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    'Contingencia Admin disponible en 00:${remainingFallback.toString().padLeft(2, '0')}',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Bottom Floating Controls inside Camera Area:
-                  // - If final verdict is REJECTED or VERIFIED -> show prominent "Reintentar" button
-                  // - Plus Fingerprint & Emulator options
-                  Positioned(
-                    bottom: 12,
-                    left: 14,
-                    right: 14,
-                    child: Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 8,
-                      runSpacing: 8,
+                    top: 20,
+                    left: 18,
+                    right: 18,
+                    child: Column(
                       children: [
-                        if (isRejected || isVerified)
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: isRejected
-                                  ? AppTheme.orangeAction
-                                  : AppTheme.navyPrimary,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(0, 44),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isRejected
+                                ? AppTheme.redDanger
+                                : isVerified
+                                    ? AppTheme.greenSuccess
+                                    : AppTheme.navyPrimary,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.22),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            primaryInstruction,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                        if (isRejected && _lockedVerdictDetail != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.94),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppTheme.redDanger,
+                                width: 1.5,
                               ),
                             ),
-                            onPressed: _isSubmitting ? null : _retryVerification,
-                            icon: const Icon(Icons.refresh_rounded, size: 20),
-                            label: const Text(
-                              'Reintentar Verificación',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
+                            child: Text(
+                              _lockedVerdictDetail!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                        if (!isVerified)
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor:
-                                  AppTheme.navyPrimary.withValues(alpha: 0.82),
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: Colors.white70),
-                              minimumSize: const Size(0, 40),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                            ),
-                            onPressed: _activateSimulatedValidation,
-                            icon: const Icon(Icons.bolt_rounded, size: 17),
-                            label: const Text(
-                              'Simular (Emulador)',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ),
+                        ],
                       ],
                     ),
                   ),
+
+                  // ONLY show "Reintentar" button when a final verdict is locked
+                  if (isRejected || isVerified)
+                    Positioned(
+                      bottom: 18,
+                      left: 24,
+                      right: 24,
+                      child: Center(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: isRejected
+                                ? AppTheme.orangeAction
+                                : AppTheme.navyPrimary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(210, 48),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 10,
+                            ),
+                          ),
+                          onPressed: _isSubmitting ? null : _retryVerification,
+                          icon: const Icon(Icons.refresh_rounded, size: 22),
+                          label: const Text(
+                            'Reintentar',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
 
-          // Bottom Action Area (Fixed Verdict Alert + 60s Contingency + Entry/Exit Buttons)
+          // Bottom Action Area (Only Entry/Exit buttons + 60s Audit Contingency when unlocked)
           SafeArea(
             top: false,
             child: Container(
@@ -735,85 +619,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (!geofenceValid)
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: AppTheme.redSoft,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.redDanger, width: 1.5),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.security_rounded,
-                            color: AppTheme.redDanger,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'ALERTA DE SEGURIDAD: Estás fuera del perímetro de ${provider.activeObra.nombre}. El registro está bloqueado.',
-                              style: const TextStyle(
-                                color: AppTheme.redDanger,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (isRejected)
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: AppTheme.redSoft,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.redDanger, width: 1.8),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.gpp_bad_rounded,
-                            color: AppTheme.redDanger,
-                            size: 26,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _verdict == _ScanVerdict.rejectedSpoof
-                                      ? 'VERIFICACIÓN RECHAZADA — POSIBLE FOTOGRAFÍA'
-                                      : 'VERIFICACIÓN RECHAZADA — IDENTIDAD NO COINCIDE',
-                                  style: const TextStyle(
-                                    color: AppTheme.redDanger,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${_lockedVerdictDetail ?? ''} Toca "Reintentar Verificación" para probar de nuevo.',
-                                  style: const TextStyle(
-                                    color: AppTheme.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
                   if (geofenceValid && fallbackUnlocked)
                     Container(
                       width: double.infinity,
@@ -828,33 +633,13 @@ class _EscanerScreenState extends State<EscanerScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.pending_actions_rounded,
-                                color: AppTheme.orangeAction,
-                                size: 22,
-                              ),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'REGISTRO EXCEPCIONAL DESBLOQUEADO (60s)',
-                                  style: TextStyle(
-                                    color: AppTheme.orangeAction,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
                           const Text(
-                            'Se tomará foto evidencia y el registro quedará en PENDIENTE DE AUDITORÍA para el Administrador.',
+                            'REGISTRO EXCEPCIONAL (PENDIENTE AUDITORÍA ADMIN)',
+                            textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.textPrimary,
+                              color: AppTheme.orangeAction,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 12,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -864,7 +649,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 child: FilledButton.icon(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: AppTheme.navyPrimary,
-                                    minimumSize: const Size(0, 44),
+                                    minimumSize: const Size(0, 46),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
                                     ),
@@ -893,7 +678,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                                 child: FilledButton.icon(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: AppTheme.orangeAction,
-                                    minimumSize: const Size(0, 44),
+                                    minimumSize: const Size(0, 46),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
                                     ),
@@ -923,7 +708,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
                         ],
                       ),
                     ),
-
                   Row(
                     children: [
                       Expanded(
@@ -1010,7 +794,6 @@ class _EscanerScreenState extends State<EscanerScreen> {
 }
 
 class _FaceIdCircularOverlayPainter extends CustomPainter {
-  final Color borderColor;
   final CircleProgressState circleProgress;
   final List<Offset> meshPoints;
   final bool ringLightActive;
@@ -1018,7 +801,6 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
   final bool isRejected;
 
   _FaceIdCircularOverlayPainter({
-    required this.borderColor,
     required this.circleProgress,
     required this.meshPoints,
     required this.ringLightActive,
@@ -1030,9 +812,9 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final diameter = (size.width * 0.68).clamp(200.0, 290.0);
     final ovalRect = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * 0.47),
+      center: Offset(size.width / 2, size.height * 0.50),
       width: diameter,
-      height: (diameter * 1.18).clamp(230.0, size.height * 0.64),
+      height: (diameter * 1.18).clamp(230.0, size.height * 0.62),
     );
 
     final backgroundPath = Path()
@@ -1044,18 +826,17 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
       cutoutPath,
     );
 
-    // Continuous Soft White Ring-Light Halo stays bright from 0% until verification finishes!
+    // Continuous Ring Light stays bright from 0% until verification completes
     final backdropPaint = Paint()
       ..color = ringLightActive
-          ? const Color(0xF0FFFFFF)
+          ? const Color(0xF2FFFFFF)
           : Colors.black.withValues(alpha: 0.56)
       ..style = PaintingStyle.fill;
     canvas.drawPath(overlayPath, backdropPaint);
 
-    // Subtle 468-pt 3D Face Mesh HUD dots inside the oval
     if (meshPoints.isNotEmpty) {
       final dotPaint = Paint()
-        ..color = const Color(0xFF06B6D4).withValues(alpha: 0.65)
+        ..color = const Color(0xFF06B6D4).withValues(alpha: 0.60)
         ..style = PaintingStyle.fill;
       for (final pt in meshPoints) {
         final pos = Offset(pt.dx * size.width, pt.dy * size.height);
@@ -1065,7 +846,6 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
       }
     }
 
-    // Base oval guide border
     final baseBorderPaint = Paint()
       ..color = isRejected
           ? AppTheme.redDanger
@@ -1076,22 +856,20 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
       ..strokeWidth = 5.0;
     canvas.drawOval(ovalRect, baseBorderPaint);
 
-    // Face-ID Style 4-Quadrant Progress Arcs (Top, Right, Bottom, Left)
     if (!isRejected) {
-      final arcRect = ovalRect.inflate(9.0);
+      final arcRect = ovalRect.inflate(10.0);
       final donePaint = Paint()
         ..color = AppTheme.greenSuccess
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 7.0
+        ..strokeWidth = 8.0
         ..strokeCap = StrokeCap.round;
       final pendingPaint = Paint()
         ..color = const Color(0xFFCBD5E1)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.0
+        ..strokeWidth = 5.5
         ..strokeCap = StrokeCap.round;
 
       const double sweep = math.pi / 2 - 0.24;
-      // Top arc (-3pi/4 .. -pi/4)
       canvas.drawArc(
         arcRect,
         -3 * math.pi / 4 + 0.12,
@@ -1099,7 +877,6 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
         false,
         (isVerified || circleProgress.topDone) ? donePaint : pendingPaint,
       );
-      // Right arc (-pi/4 .. +pi/4)
       canvas.drawArc(
         arcRect,
         -math.pi / 4 + 0.12,
@@ -1107,7 +884,6 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
         false,
         (isVerified || circleProgress.rightDone) ? donePaint : pendingPaint,
       );
-      // Bottom arc (+pi/4 .. +3pi/4)
       canvas.drawArc(
         arcRect,
         math.pi / 4 + 0.12,
@@ -1115,7 +891,6 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
         false,
         (isVerified || circleProgress.bottomDone) ? donePaint : pendingPaint,
       );
-      // Left arc (+3pi/4 .. +5pi/4)
       canvas.drawArc(
         arcRect,
         3 * math.pi / 4 + 0.12,
@@ -1128,8 +903,7 @@ class _FaceIdCircularOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FaceIdCircularOverlayPainter oldDelegate) {
-    return oldDelegate.borderColor != borderColor ||
-        oldDelegate.ringLightActive != ringLightActive ||
+    return oldDelegate.ringLightActive != ringLightActive ||
         oldDelegate.isVerified != isVerified ||
         oldDelegate.isRejected != isRejected ||
         oldDelegate.circleProgress.completedCount !=

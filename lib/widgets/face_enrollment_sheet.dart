@@ -28,10 +28,12 @@ class FaceEnrollmentSheet extends StatefulWidget {
 }
 
 class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
+  static const int _requiredAngles = 4;
   static const List<String> _poseInstructions = [
-    'Paso 1/3: Mira de frente a la cámara',
-    'Paso 2/3: Gira ligeramente a la izquierda (o cambia luz/lentes)',
-    'Paso 3/3: Gira ligeramente a la derecha',
+    'Ángulo 1/4: Mira de frente a la cámara',
+    'Ángulo 2/4: Gira ligeramente a la izquierda',
+    'Ángulo 3/4: Gira ligeramente a la derecha',
+    'Ángulo 4/4: Inclina el rostro ligeramente hacia arriba',
   ];
 
   final FaceDetectionService _faceService = FaceDetectionService();
@@ -145,7 +147,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
       _capturedTemplates.add(extracted.descriptor!);
       _primaryThumbBase64 ??= extracted.thumbnailBase64;
 
-      if (_capturedTemplates.length >= 3) {
+      if (_capturedTemplates.length >= _requiredAngles) {
         _finishWithTemplates();
       } else {
         setState(() {
@@ -157,7 +159,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
       if (!mounted) return;
       setState(() {
         _capturing = false;
-        _error = 'No se pudo capturar el mapeo facial ($e).';
+        _error = 'No se pudo capturar el ángulo facial ($e).';
       });
     }
   }
@@ -169,7 +171,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
         faceDescriptor: _capturedTemplates.first,
         faceTemplates: List<List<double>>.from(_capturedTemplates),
         summary:
-            'Mapeo facial estructural guardado (${_capturedTemplates.length} muestras multi-ángulo).',
+            'Mapa facial completo guardado (${_capturedTemplates.length} ángulos).',
       ),
     );
   }
@@ -183,7 +185,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final stepIdx = _capturedTemplates.length.clamp(0, 2);
+    final stepIdx = _capturedTemplates.length.clamp(0, _requiredAngles - 1);
 
     return SafeArea(
       child: Padding(
@@ -199,7 +201,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Mapeo Estructural de Facciones',
+                        'Registro Facial Completo (4 Ángulos)',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w900,
@@ -229,17 +231,19 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
 
-            // 3-step mapping progress bar
+            // 4-angle mapping progress bar
             Row(
-              children: List.generate(3, (i) {
+              children: List.generate(_requiredAngles, (i) {
                 final done = i < _capturedTemplates.length;
                 final current = i == _capturedTemplates.length;
                 return Expanded(
                   child: Container(
                     height: 6,
-                    margin: EdgeInsets.only(right: i < 2 ? 6 : 0),
+                    margin: EdgeInsets.only(
+                      right: i < _requiredAngles - 1 ? 6 : 0,
+                    ),
                     decoration: BoxDecoration(
                       color: done
                           ? AppTheme.greenSuccess
@@ -252,13 +256,13 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                 );
               }),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Text(
               _poseInstructions[stepIdx],
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w900,
                 color: AppTheme.navyPrimary,
               ),
             ),
@@ -341,7 +345,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
               )
             else
               const Text(
-                'Captura 3 muestras para mayor precisión ante cambios de luz, lentes o barba.',
+                'Registra los 4 ángulos para crear un mapa único y evitar suplantaciones.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
@@ -349,7 +353,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             if (_controller != null && _controller!.value.isInitialized)
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
@@ -368,35 +372,10 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                     : const Icon(Icons.face_retouching_natural_rounded),
                 label: Text(
                   _capturing
-                      ? 'MAPEANDO FACCIONES...'
-                      : 'CAPTURAR MUESTRA ${_capturedTemplates.length + 1} DE 3',
+                      ? 'MAPEANDO ÁNGULO...'
+                      : 'CAPTURAR ÁNGULO ${_capturedTemplates.length + 1} DE $_requiredAngles',
                 ),
               ),
-            if (_capturedTemplates.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _capturing ? null : _finishWithTemplates,
-                icon: const Icon(Icons.check_rounded),
-                label: Text(
-                  'Guardar con ${_capturedTemplates.length} muestra(s)',
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _capturing
-                  ? null
-                  : () {
-                      Navigator.of(context).pop(
-                        const FaceCaptureResult(
-                          summary:
-                              'Perfil facial simulado registrado (Modo Emulador).',
-                        ),
-                      );
-                    },
-              icon: const Icon(Icons.bolt_rounded),
-              label: const Text('Simular Captura Facial (Emulador)'),
-            ),
           ],
         ),
       ),
