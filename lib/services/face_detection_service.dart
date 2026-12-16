@@ -155,14 +155,14 @@ class FaceAnalysisResult {
 ///    primary frontal photo (`t0`) + 4 directional templates (`t1..t4`).
 class RandomDirectional3dTracker {
   static const int _maxStepSeconds = 12;
-  static const int transitionDelayMs = 2000;
-  static const int minReactionMs = 450;
+  static const int transitionDelayMs = 1330; // ~1.33s (1/3 shorter than 2s)
+  static const int minReactionMs = 300;
+  static const int _maxAbsenceResetMs = 10000;
 
   final math.Random _rng;
   List<LookDirection> _sequence = [];
   int _stepIndex = 0;
 
-  int? _activeTrackingId;
   DateTime? _stepStartedAt;
   DateTime? _stepCompletedAt;
   DateTime? _lastSeenAt;
@@ -233,7 +233,6 @@ class RandomDirectional3dTracker {
   void reset({bool reshuffle = true}) {
     if (reshuffle) _generateNewSequence();
     _stepIndex = 0;
-    _activeTrackingId = null;
     _stepStartedAt = null;
     _stepCompletedAt = null;
     _lastSeenAt = null;
@@ -299,17 +298,14 @@ class RandomDirectional3dTracker {
       );
     }
 
-    // Reset if face disappears > 2.2s or trackingId swaps mid-challenge
+    // Only reset if NO face is seen for > 10s (NEVER reset when ML Kit reassigns
+    // trackingId during a sharp head turn — that caused progress to reset!)
     final timedOutAbsence = _lastSeenAt != null &&
-        now.difference(_lastSeenAt!).inMilliseconds > 2200;
-    final idChanged = _activeTrackingId != null &&
-        trackingId != null &&
-        trackingId != _activeTrackingId;
-    if (timedOutAbsence || idChanged) {
+        now.difference(_lastSeenAt!).inMilliseconds > _maxAbsenceResetMs;
+    if (timedOutAbsence) {
       reset(reshuffle: false);
     }
 
-    _activeTrackingId = trackingId ?? _activeTrackingId;
     _stepStartedAt ??= now;
     _lastSeenAt = now;
 
@@ -721,20 +717,27 @@ class FaceDetectionService {
           faceDetected: false,
           targetDirection: _dirTracker.currentTarget,
           currentStepNumber: _dirTracker.currentStepNumber,
+          isTransitioningStep: _dirTracker.isTransitioning,
           circleProgress: _dirTracker.progressState,
+          phase: _dirTracker.isCompleted
+              ? LivenessPhase.holdStillFrontal
+              : LivenessPhase.directionalChallenge,
           hasReferenceProfile: hasRef,
           statusMessage: 'Alinea tu rostro dentro del óvalo',
         );
       }
 
       if (faces.length > 1) {
-        resetLivenessChallenge();
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: faces.length,
           confidencePercent: 0.0,
           livenessPassed: false,
           passiveAntiSpoofPassed: false,
+          targetDirection: _dirTracker.currentTarget,
+          currentStepNumber: _dirTracker.currentStepNumber,
+          isTransitioningStep: _dirTracker.isTransitioning,
+          circleProgress: _dirTracker.progressState,
           hasReferenceProfile: hasRef,
           identityMatched: false,
           statusMessage: 'Solo 1 persona a la vez frente a la cámara',

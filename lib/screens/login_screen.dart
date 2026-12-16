@@ -6,10 +6,13 @@ import 'package:provider/provider.dart';
 import '../models/user_role.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bootstrap_components.dart';
 import '../widgets/network_status_badge.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final String? initialRole;
+
+  const LoginScreen({super.key, this.initialRole});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -29,7 +32,12 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    final initialIndex = widget.initialRole == 'admin' ? 1 : 0;
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: initialIndex,
+    );
     _tabController.addListener(() {
       if (_errorMessage != null) {
         setState(() => _errorMessage = null);
@@ -96,9 +104,12 @@ class _LoginScreenState extends State<LoginScreen>
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
+        ),
         title: const Text(
           'Guardar Contraseña (Modo Prueba)',
-          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -107,8 +118,8 @@ class _LoginScreenState extends State<LoginScreen>
             Text(
               email,
               style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                color: AppTheme.navyPrimary,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.bsPrimary,
               ),
             ),
             const SizedBox(height: 10),
@@ -127,8 +138,8 @@ class _LoginScreenState extends State<LoginScreen>
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              minimumSize: const Size(100, 44),
-              backgroundColor: AppTheme.navyPrimary,
+              minimumSize: const Size(96, 40),
+              backgroundColor: AppTheme.bsPrimary,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Guardar'),
@@ -147,43 +158,44 @@ class _LoginScreenState extends State<LoginScreen>
     required String roleLabel,
     required String email,
     required String? password,
-    required IconData icon,
+    required BsVariant badgeVariant,
   }) {
     final hasPass = password != null && password.isNotEmpty;
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: AppTheme.navyPrimary),
-          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '$roleLabel: $email',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.navyPrimary,
-                  ),
+                Row(
+                  children: [
+                    BsBadge(text: roleLabel, variant: badgeVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        email,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   hasPass
                       ? 'Contraseña actual: $password'
                       : 'Contraseña: (inicia sesión una vez o toca el lápiz)',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     color: hasPass
-                        ? AppTheme.greenSuccess
+                        ? AppTheme.bsSuccess
                         : AppTheme.textSecondary,
                   ),
                 ),
@@ -200,10 +212,12 @@ class _LoginScreenState extends State<LoginScreen>
             ),
             onPressed: () => _editDemoPassword(email, password),
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 36),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              foregroundColor: AppTheme.bsPrimary,
+              side: const BorderSide(color: AppTheme.bsPrimary),
             ),
             onPressed: () {
               _emailController.text = email;
@@ -211,10 +225,7 @@ class _LoginScreenState extends State<LoginScreen>
                 _passwordController.text = password;
               }
             },
-            child: const Text(
-              'Usar',
-              style: TextStyle(fontWeight: FontWeight.w900),
-            ),
+            child: const Text('Usar', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
@@ -224,57 +235,50 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final titleText = widget.initialRole == 'admin'
+        ? 'Acceso Administrador'
+        : widget.initialRole == 'capataz'
+            ? 'Acceso Capataz'
+            : 'Iniciar Sesión';
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Acceso Capataz / Admin'),
+        title: Text(titleText),
         leading: IconButton(
-          tooltip: 'Volver al Quiosco',
+          tooltip: 'Volver al Inicio',
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/kiosco'),
+          onPressed: () => context.go('/'),
         ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
-            child: NetworkStatusBadge(
-              isOnline: provider.isOnline,
-              pendingCount: provider.pendingSyncCount,
+            child: Center(
+              child: NetworkStatusBadge(
+                isOnline: provider.isOnline,
+                pendingCount: provider.pendingSyncCount,
+              ),
             ),
           ),
         ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
-            Tab(icon: Icon(Icons.pin_rounded), text: 'PIN DE OBRA'),
-            Tab(icon: Icon(Icons.mail_lock_rounded), text: 'CORREO FIREBASE'),
+            Tab(icon: Icon(Icons.pin_outlined, size: 19), text: 'PIN Capataz'),
+            Tab(
+              icon: Icon(Icons.mail_outline_rounded, size: 19),
+              text: 'Correo Corporativo',
+            ),
           ],
         ),
       ),
       body: Column(
         children: [
           if (_errorMessage != null)
-            Container(
-              width: double.infinity,
-              color: AppTheme.redSoft,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    color: AppTheme.redDanger,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _errorMessage!,
-                      style: const TextStyle(
-                        color: AppTheme.redDanger,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            BsAlert(
+              variant: BsVariant.danger,
+              icon: Icons.error_outline_rounded,
+              message: _errorMessage!,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             ),
           Expanded(
             child: TabBarView(
@@ -282,228 +286,249 @@ class _LoginScreenState extends State<LoginScreen>
               children: [
                 // TAB 1: PIN Rápido de Obra (SHA-256 Offline Ready)
                 SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 10),
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: AppTheme.navyPrimary.withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
+                  padding: const EdgeInsets.all(16),
+                  child: BsCard(
+                    topAccentColor: AppTheme.bsPrimary,
+                    header: const Row(
+                      children: [
+                        Icon(
+                          Icons.engineering_outlined,
+                          size: 20,
+                          color: AppTheme.bsPrimary,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Acceso Rápido de Capataz',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
                           ),
-                          child: const Icon(
-                            Icons.engineering_rounded,
-                            size: 48,
-                            color: AppTheme.navyPrimary,
+                        ),
+                      ],
+                    ),
+                    body: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Validación local SHA-256 compatible incluso sin conexión a internet.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.textSecondary,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Acceso Rápido de Capataz',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.navyPrimary,
+                        const SizedBox(height: 16),
+                        const Text(
+                          'PIN de Obra (6 dígitos)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Validación local SHA-256 compatible con modo sin conexión.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontWeight: FontWeight.w600,
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _pinController,
+                          keyboardType: TextInputType.number,
+                          obscureText: true,
+                          maxLength: 6,
+                          textAlign: TextAlign.center,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          style: const TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 12,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: '••••••',
+                            prefixIcon: Icon(Icons.lock_outline_rounded),
+                            counterText: '',
+                          ),
+                          onSubmitted: (_) => _submitPin(),
                         ),
-                      ),
-                      const SizedBox(height: 24),
-                      TextField(
-                        controller: _pinController,
-                        keyboardType: TextInputType.number,
-                        obscureText: true,
-                        maxLength: 6,
-                        textAlign: TextAlign.center,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 12,
+                        const SizedBox(height: 12),
+                        const BsAlert(
+                          variant: BsVariant.info,
+                          icon: Icons.info_outline_rounded,
+                          message: 'PIN de prueba configurado: 123456',
                         ),
-                        decoration: const InputDecoration(
-                          labelText: 'PIN de Obra (6 dígitos)',
-                          hintText: '••••••',
-                          prefixIcon: Icon(Icons.lock_rounded),
-                          counterText: '',
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.bsPrimary,
+                            minimumSize: const Size(double.infinity, 50),
+                          ),
+                          onPressed: _isLoading ? null : _submitPin,
+                          icon: _isLoading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.login_rounded, size: 19),
+                          label: const Text('Ingresar como Capataz'),
                         ),
-                        onSubmitted: (_) => _submitPin(),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'PIN de prueba configurado: 123456',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppTheme.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.orangeAction,
-                          minimumSize: const Size(double.infinity, 58),
-                        ),
-                        onPressed: _isLoading ? null : _submitPin,
-                        icon: _isLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.login_rounded),
-                        label: const Text('INGRESAR COMO CAPATAZ'),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
 
                 // TAB 2: Firebase Auth Email & Password
                 SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Inicio de Sesión Corporativo',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.navyPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Inicia sesión con tu cuenta de Firebase Auth asignada.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      TextField(
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(
-                          labelText: 'Correo Electrónico',
-                          hintText: 'admin@constructcheck.mx',
-                          prefixIcon: Icon(Icons.email_outlined),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => _submitEmail(),
-                        decoration: InputDecoration(
-                          labelText: 'Contraseña',
-                          prefixIcon: const Icon(Icons.password_rounded),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_off_rounded
-                                  : Icons.visibility_rounded,
-                            ),
-                            onPressed: () {
-                              setState(
-                                () => _obscurePassword = !_obscurePassword,
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppTheme.navyPrimary.withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppTheme.navyPrimary.withValues(alpha: 0.2),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      BsCard(
+                        topAccentColor: AppTheme.bsDark,
+                        header: const Row(
                           children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.science_outlined,
-                                  size: 17,
-                                  color: AppTheme.navyPrimary,
-                                ),
-                                SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    'MODO PRUEBA — PERFILES Y CONTRASEÑAS',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppTheme.navyPrimary,
-                                      letterSpacing: 0.4,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            Icon(
+                              Icons.admin_panel_settings_outlined,
+                              size: 20,
+                              color: AppTheme.bsDark,
                             ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Inicio de Sesión Corporativo',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        body: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'Correo electrónico',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                hintText: 'admin@constructcheck.mx',
+                                prefixIcon: Icon(Icons.email_outlined, size: 19),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Contraseña',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _submitEmail(),
+                              decoration: InputDecoration(
+                                hintText: 'Ingresa tu contraseña',
+                                prefixIcon: const Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 19,
+                                ),
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    size: 19,
+                                  ),
+                                  onPressed: () {
+                                    setState(
+                                      () =>
+                                          _obscurePassword = !_obscurePassword,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.bsDark,
+                                minimumSize: const Size(double.infinity, 50),
+                              ),
+                              onPressed: _isLoading ? null : _submitEmail,
+                              icon: _isLoading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.verified_user_outlined,
+                                      size: 19,
+                                    ),
+                              label: const Text('Autenticar con Firebase'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Demo Credentials Card (Bootstrap List Group)
+                      BsCard(
+                        bodyPadding: EdgeInsets.zero,
+                        header: const Row(
+                          children: [
+                            Icon(
+                              Icons.science_outlined,
+                              size: 16,
+                              color: AppTheme.textSecondary,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Modo Prueba — Perfiles y Contraseñas',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        body: Column(
+                          children: [
                             _buildDemoAccountTile(
                               roleLabel: 'Admin',
                               email: 'admin@constructcheck.mx',
                               password: provider
                                   .demoPasswords['admin@constructcheck.mx'],
-                              icon: Icons.admin_panel_settings_rounded,
+                              badgeVariant: BsVariant.dark,
                             ),
+                            const Divider(),
                             _buildDemoAccountTile(
                               roleLabel: 'Capataz',
                               email: 'capataz@constructcheck.mx',
                               password: provider
                                   .demoPasswords['capataz@constructcheck.mx'],
-                              icon: Icons.engineering_rounded,
+                              badgeVariant: BsVariant.primary,
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 18),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.navyPrimary,
-                          minimumSize: const Size(double.infinity, 58),
-                        ),
-                        onPressed: _isLoading ? null : _submitEmail,
-                        icon: _isLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.verified_user_rounded),
-                        label: const Text('AUTENTICAR CON FIREBASE'),
                       ),
                     ],
                   ),
@@ -513,12 +538,16 @@ class _LoginScreenState extends State<LoginScreen>
           ),
           SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+              ),
               child: OutlinedButton.icon(
-                onPressed: () => context.go('/kiosco'),
-                icon: const Icon(Icons.arrow_back_rounded),
-                label: const Text('Regresar a Modo Quiosco'),
+                onPressed: () => context.go('/'),
+                icon: const Icon(Icons.home_outlined, size: 19),
+                label: const Text('Volver al Portal Principal'),
               ),
             ),
           ),

@@ -89,9 +89,9 @@ void main() {
       for (int i = 0; i < 4; i++) {
         final target = realTracker.currentTarget!;
         final pose = realPoseByDir[target]!;
-        // First frame starts step timer
+        // First frame starts step timer (also simulate trackingId changing on every step!)
         realTracker.update(
-          trackingId: 10,
+          trackingId: 10 + i,
           yawDeg: 0.0,
           pitchDeg: 0.0,
           horizNoseRatio: 0.50,
@@ -100,10 +100,11 @@ void main() {
           meshDepthRatio: 0.24,
           nowOverride: cursor,
         );
-        // Hit target direction after reaction delay (>= 450ms)
-        cursor = cursor.add(const Duration(milliseconds: 600));
+        // Hit target direction after reaction delay (>= 300ms) with a DIFFERENT trackingId
+        // to verify progress NEVER resets when ML Kit reassigns trackingId during head turns!
+        cursor = cursor.add(const Duration(milliseconds: 450));
         final hitRes = realTracker.update(
-          trackingId: 10,
+          trackingId: 100 + i,
           yawDeg: pose.yaw,
           pitchDeg: pose.pitch,
           horizNoseRatio: pose.hNose,
@@ -114,10 +115,10 @@ void main() {
         );
         expect(hitRes.isTransitioning, isTrue);
 
-        // At +1.0s (< 2s cooldown), must STILL be transitioning (not jumping ahead!)
-        cursor = cursor.add(const Duration(milliseconds: 1000));
+        // At +900ms (< 1330ms cooldown), must STILL be transitioning
+        cursor = cursor.add(const Duration(milliseconds: 900));
         final midRes = realTracker.update(
-          trackingId: 10,
+          trackingId: 200 + i,
           yawDeg: 0.0,
           pitchDeg: 0.0,
           horizNoseRatio: 0.50,
@@ -128,10 +129,10 @@ void main() {
         );
         expect(midRes.isTransitioning, isTrue);
 
-        // At +2.1s (>= 2s cooldown), switches cleanly to next arrow / holdStillFrontal
-        cursor = cursor.add(const Duration(milliseconds: 1100));
+        // At +1400ms (>= 1330ms cooldown), switches cleanly to next arrow / holdStillFrontal
+        cursor = cursor.add(const Duration(milliseconds: 500));
         final nextRes = realTracker.update(
-          trackingId: 10,
+          trackingId: 300 + i,
           yawDeg: 0.0,
           pitchDeg: 0.0,
           horizNoseRatio: 0.50,

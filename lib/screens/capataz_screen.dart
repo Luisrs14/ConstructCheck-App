@@ -313,7 +313,7 @@ class _CapatazScreenState extends State<CapatazScreen>
 
   Future<void> _volverAKiosco() async {
     await context.read<AppProvider>().logoutToKiosco();
-    if (mounted) context.go('/kiosco');
+    if (mounted) context.go('/');
   }
 
   @override
@@ -939,15 +939,14 @@ class _CapatazScreenState extends State<CapatazScreen>
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-          color: Colors.white,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.navyPrimary,
-              minimumSize: const Size(double.infinity, 56),
-            ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+          ),
+          child: OutlinedButton.icon(
             onPressed: _volverAKiosco,
-            icon: const Icon(Icons.logout_rounded),
-            label: const Text('Volver a Modo Quiosco'),
+            icon: const Icon(Icons.logout_rounded, size: 19),
+            label: const Text('Cerrar Sesión y Volver al Inicio'),
           ),
         ),
       ),

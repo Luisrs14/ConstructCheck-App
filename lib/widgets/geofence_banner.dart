@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/obra_model.dart';
 import '../theme/app_theme.dart';
+import 'bootstrap_components.dart';
 
 class GeofenceBanner extends StatelessWidget {
   final ObraModel obra;
@@ -25,97 +26,59 @@ class GeofenceBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool hasFix = distanceMeters != null;
-    final Color accentColor;
-    final Color bgColor;
+    final BsVariant variant;
+    final Color iconColor;
     final IconData icon;
     final String title;
     final String subtitle;
 
     if (isWithinGeofence && hasFix) {
-      accentColor = AppTheme.greenSuccess;
-      bgColor = AppTheme.greenSoft;
-      icon = Icons.verified_user_rounded;
+      variant = BsVariant.success;
+      iconColor = AppTheme.bsSuccessText;
+      icon = Icons.check_circle_outline_rounded;
       title = isSimulated
-          ? 'DENTRO DE GEOCERCA (GPS SIMULADO)'
-          : 'DENTRO DE GEOCERCA PERMITIDA';
+          ? 'Dentro de geocerca (GPS simulado)'
+          : 'Dentro de geocerca permitida';
       subtitle =
-          'Distancia: ${distanceMeters!.toStringAsFixed(1)} m / Radio: ${obra.radioMetros.toStringAsFixed(0)} m';
+          'Distancia: ${distanceMeters!.toStringAsFixed(1)} m · Radio máximo: ${obra.radioMetros.toStringAsFixed(0)} m';
     } else if (hasFix) {
-      accentColor = AppTheme.redDanger;
-      bgColor = AppTheme.redSoft;
-      icon = Icons.gpp_bad_rounded;
-      title = 'FUERA DE GEOCERCA — REGISTRO BLOQUEADO';
+      variant = BsVariant.danger;
+      iconColor = AppTheme.bsDangerText;
+      icon = Icons.error_outline_rounded;
+      title = 'Fuera de geocerca — registro bloqueado';
       subtitle =
           'Distancia: ${distanceMeters!.toStringAsFixed(1)} m (Máximo: ${obra.radioMetros.toStringAsFixed(0)} m)';
     } else {
-      accentColor = AppTheme.orangeAction;
-      bgColor = AppTheme.orangeSoft;
+      variant = BsVariant.warning;
+      iconColor = AppTheme.bsWarningText;
       icon = Icons.gps_off_rounded;
-      title = 'GPS SIN SEÑAL FIJA';
+      title = 'Sin señal GPS fija';
       subtitle = locationError ??
-          'Activa el GPS o usa "Simular GPS en Obra" en la barra superior.';
+          'Activa el GPS o habilita "Simular GPS en Obra" para pruebas.';
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: bgColor,
-        border: Border(
-          bottom: BorderSide(color: accentColor, width: 2.5),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: BsAlert(
+        variant: variant,
+        icon: icon,
+        title: title,
+        message: subtitle,
+        trailing: IconButton(
+          tooltip: 'Actualizar GPS',
+          visualDensity: VisualDensity.compact,
+          onPressed: isRefreshing ? null : onRefresh,
+          icon: isRefreshing
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: iconColor,
+                  ),
+                )
+              : Icon(Icons.my_location_rounded, color: iconColor, size: 20),
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: accentColor,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: Colors.white, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: accentColor,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 13,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Actualizar GPS',
-            onPressed: isRefreshing ? null : onRefresh,
-            icon: isRefreshing
-                ? SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: accentColor,
-                    ),
-                  )
-                : Icon(Icons.my_location_rounded, color: accentColor),
-          ),
-        ],
       ),
     );
   }

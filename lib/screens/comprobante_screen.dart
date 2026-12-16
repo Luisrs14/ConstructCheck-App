@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/asistencia_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bootstrap_components.dart';
 
 class ComprobanteScreen extends StatefulWidget {
   final AsistenciaModel? asistencia;
@@ -57,200 +58,167 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
       return Scaffold(
         appBar: AppBar(title: const Text('Comprobante Digital')),
         body: Center(
-          child: ElevatedButton(
-            onPressed: () => context.go('/kiosco'),
-            child: const Text('Regresar al Quiosco'),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ElevatedButton(
+              onPressed: () => context.go('/kiosco'),
+              child: const Text('Regresar al Quiosco'),
+            ),
           ),
         ),
       );
     }
 
     final obra = provider.getObraById(record.obraId);
-    final accent =
-        record.esEntrada ? AppTheme.greenSuccess : AppTheme.orangeAction;
+    final accent = record.esEntrada ? AppTheme.bsSuccess : AppTheme.bsWarning;
     final dateFmt = DateFormat('dd/MM/yyyy HH:mm:ss');
     final isSynced =
         record.estadoSync == 'SINCRONIZADO' && !record.hasPendingWrites;
 
     return Scaffold(
-      backgroundColor: AppTheme.navyPrimary,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Comprobante Digital'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(
+              child: BsBadge(
+                text: record.tipo,
+                variant:
+                    record.esEntrada ? BsVariant.success : BsVariant.warning,
+                pill: true,
+              ),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 82,
-                height: 82,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withValues(alpha: 0.45),
-                      blurRadius: 18,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  color: Colors.white,
-                  size: 52,
-                ),
+              BsAlert(
+                variant:
+                    record.esEntrada ? BsVariant.success : BsVariant.warning,
+                icon: Icons.check_circle_outline_rounded,
+                title: '${record.tipo} registrada correctamente',
+                message: 'Registro auditable guardado en ConstructCheck.',
               ),
               const SizedBox(height: 14),
-              Text(
-                '${record.tipo} REGISTRADA',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Comprobante Digital Auditable ConstructCheck',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 18),
               Expanded(
-                child: Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                child: SingleChildScrollView(
+                  child: BsCard(
+                    topAccentColor: accent,
+                    bodyPadding: EdgeInsets.zero,
+                    header: Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                record.empleadoNombre,
-                                style: const TextStyle(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppTheme.navyPrimary,
-                                ),
-                              ),
+                        Expanded(
+                          child: Text(
+                            record.empleadoNombre,
+                            style: const TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                record.tipo,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                        const Divider(height: 24),
+                        BsBadge(
+                          text: isSynced ? 'Sincronizado' : 'Pendiente Sync',
+                          variant:
+                              isSynced ? BsVariant.success : BsVariant.warning,
+                          pill: true,
+                        ),
+                      ],
+                    ),
+                    body: Column(
+                      children: [
                         _AuditRow(
                           icon: Icons.badge_outlined,
                           label: 'ID Empleado',
                           value: record.empleadoId,
                         ),
+                        const Divider(),
                         _AuditRow(
-                          icon: Icons.location_city_rounded,
+                          icon: Icons.location_city_outlined,
                           label: 'Obra',
                           value:
                               '${obra?.nombre ?? record.obraId} (${record.obraId})',
                         ),
+                        const Divider(),
                         _AuditRow(
-                          icon: Icons.access_time_filled_rounded,
+                          icon: Icons.access_time_rounded,
                           label: 'Fecha y Hora',
                           value: dateFmt.format(record.timestamp),
                         ),
+                        const Divider(),
                         _AuditRow(
                           icon: Icons.gps_fixed_rounded,
-                          label: 'Coordenadas GPS',
+                          label: 'Coordenadas',
                           value:
                               '${record.latitud.toStringAsFixed(5)}, ${record.longitud.toStringAsFixed(5)}',
                         ),
+                        const Divider(),
                         _AuditRow(
                           icon: Icons.radar_rounded,
-                          label: 'Distancia al centro',
+                          label: 'Distancia',
                           value:
                               '${record.distanciaMetros.toStringAsFixed(1)} metros',
                         ),
+                        const Divider(),
                         _AuditRow(
                           icon: Icons.face_retouching_natural_rounded,
                           label: 'Verificación',
                           value:
                               '${record.confianzaFacial.toStringAsFixed(1)}% (${record.metodoVerificacion})',
                         ),
-                        _AuditRow(
-                          icon: isSynced
-                              ? Icons.cloud_done_rounded
-                              : Icons.cloud_upload_rounded,
-                          label: 'Estado Sync',
-                          value: isSynced
-                              ? 'SINCRONIZADO EN FIRESTORE'
-                              : 'PENDIENTE_SYNC (COLA OFFLINE)',
-                          valueColor: isSynced
-                              ? AppTheme.greenSuccess
-                              : AppTheme.orangeAction,
-                        ),
-                        if (record.requiereAuditoria)
+                        if (record.requiereAuditoria) ...[
+                          const Divider(),
                           _AuditRow(
                             icon: Icons.pending_actions_rounded,
-                            label: 'Revisión Admin',
+                            label: 'Auditoría',
                             value:
-                                'PENDIENTE DE AUDITORÍA (${record.motivoExcepcion ?? 'Contingencia 60s'})',
-                            valueColor: AppTheme.orangeAction,
+                                'PENDIENTE (${record.motivoExcepcion ?? 'Contingencia 60s'})',
+                            valueColor: AppTheme.bsDanger,
                           ),
+                        ],
                       ],
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
-              LinearProgressIndicator(
-                value: _secondsRemaining / _initialSeconds,
-                minHeight: 8,
-                borderRadius: BorderRadius.circular(6),
-                backgroundColor: Colors.white24,
-                valueColor: AlwaysStoppedAnimation<Color>(accent),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Regresando automáticamente al quiosco en $_secondsRemaining s...',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: _secondsRemaining / _initialSeconds,
+                  minHeight: 7,
+                  backgroundColor: AppTheme.borderSubtle,
+                  valueColor: AlwaysStoppedAnimation<Color>(accent),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
+              Text(
+                'Regresando al quiosco en $_secondsRemaining s...',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppTheme.navyPrimary,
-                  minimumSize: const Size(double.infinity, 56),
+                  backgroundColor: AppTheme.bsPrimary,
+                  minimumSize: const Size(double.infinity, 48),
                 ),
                 onPressed: () {
                   _timer?.cancel();
                   context.go('/kiosco');
                 },
-                icon: const Icon(Icons.home_rounded),
+                icon: const Icon(Icons.arrow_back_rounded, size: 19),
                 label: const Text('Volver al Quiosco Ahora'),
               ),
             ],
@@ -277,19 +245,19 @@ class _AuditRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 19, color: AppTheme.navyPrimary),
-          const SizedBox(width: 10),
+          Icon(icon, size: 17, color: AppTheme.textSecondary),
+          const SizedBox(width: 8),
           SizedBox(
-            width: 124,
+            width: 108,
             child: Text(
               label,
               style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
                 color: AppTheme.textSecondary,
               ),
             ),
@@ -298,8 +266,8 @@ class _AuditRow extends StatelessWidget {
             child: Text(
               value,
               style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
                 color: valueColor ?? AppTheme.textPrimary,
               ),
             ),

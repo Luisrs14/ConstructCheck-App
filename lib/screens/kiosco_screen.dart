@@ -8,6 +8,7 @@ import '../models/asistencia_model.dart';
 import '../models/empleado_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bootstrap_components.dart';
 import '../widgets/geofence_banner.dart';
 import '../widgets/network_status_badge.dart';
 
@@ -45,7 +46,11 @@ class _KioscoScreenState extends State<KioscoScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 68,
+        leading: IconButton(
+          tooltip: 'Volver al Inicio',
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => context.go('/'),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -54,17 +59,16 @@ class _KioscoScreenState extends State<KioscoScreen> {
               obra.nombre,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
                 color: Colors.white,
               ),
             ),
-            const SizedBox(height: 3),
             Text(
-              'Horario: ${obra.horaEntrada} - ${obra.horaSalida}  •  Quiosco Biométrico',
+              'Quiosco Trabajador · ${obra.horaEntrada}–${obra.horaSalida}',
               style: const TextStyle(
                 fontSize: 11.5,
-                color: Colors.white70,
+                color: Color(0xFFADB5BD),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -72,20 +76,22 @@ class _KioscoScreenState extends State<KioscoScreen> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: NetworkStatusBadge(
-              isOnline: provider.isOnline,
-              pendingCount: provider.pendingSyncCount,
+            padding: const EdgeInsets.only(right: 4),
+            child: Center(
+              child: NetworkStatusBadge(
+                isOnline: provider.isOnline,
+                pendingCount: provider.pendingSyncCount,
+              ),
             ),
           ),
           PopupMenuButton<String>(
-            tooltip: 'Opciones de prueba GPS',
+            tooltip: 'Opciones GPS',
             icon: Icon(
               provider.simulateGpsInObra
                   ? Icons.gps_fixed_rounded
-                  : Icons.tune_rounded,
+                  : Icons.more_vert_rounded,
               color: provider.simulateGpsInObra
-                  ? AppTheme.greenSoft
+                  ? AppTheme.bsSuccessSoft
                   : Colors.white,
             ),
             onSelected: (value) {
@@ -93,6 +99,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
                 provider.toggleSimulateGps(!provider.simulateGpsInObra);
               } else if (value == 'refresh_gps') {
                 provider.refreshLocation();
+              } else if (value == 'home') {
+                context.go('/');
               }
             },
             itemBuilder: (context) => [
@@ -111,13 +119,24 @@ class _KioscoScreenState extends State<KioscoScreen> {
                   ],
                 ),
               ),
+              const PopupMenuDivider(),
+              const PopupMenuItem<String>(
+                value: 'home',
+                child: Row(
+                  children: [
+                    Icon(Icons.home_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Ir al Portal Principal'),
+                  ],
+                ),
+              ),
             ],
           ),
         ],
       ),
       body: Column(
         children: [
-          // Traffic-light GPS Geofence Monitor Banner
+          // Bootstrap Alert Geofence Monitor
           GeofenceBanner(
             obra: obra,
             distanceMeters: provider.distanceToActiveObraMeters,
@@ -128,10 +147,15 @@ class _KioscoScreenState extends State<KioscoScreen> {
             onRefresh: provider.refreshLocation,
           ),
 
-          // Discrete inline switch for "Simular GPS en Obra"
+          // Compact Bootstrap switch bar for indoor GPS simulation
           Container(
-            color: AppTheme.navyPrimary.withValues(alpha: 0.05),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppTheme.bsRadius),
+              border: Border.all(color: AppTheme.borderSubtle),
+            ),
             child: Row(
               children: [
                 const Icon(
@@ -139,29 +163,29 @@ class _KioscoScreenState extends State<KioscoScreen> {
                   size: 16,
                   color: AppTheme.textSecondary,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    'Simular GPS en Obra (pruebas interiores/emulador)',
+                    'Simular GPS en Obra (pruebas interiores)',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       color: AppTheme.textSecondary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
                 Switch.adaptive(
                   value: provider.simulateGpsInObra,
-                  activeTrackColor: AppTheme.greenSuccess,
+                  activeTrackColor: AppTheme.bsSuccess,
                   onChanged: provider.toggleSimulateGps,
                 ),
               ],
             ),
           ),
 
-          // Instant Search Field
+          // Bootstrap Input-Group Search
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: TextField(
               controller: _searchController,
               onChanged: (value) => setState(() => _query = value),
@@ -170,12 +194,13 @@ class _KioscoScreenState extends State<KioscoScreen> {
                 hintText: 'Buscar trabajador por nombre, puesto o cuadrilla...',
                 prefixIcon: const Icon(
                   Icons.search_rounded,
-                  color: AppTheme.navyPrimary,
+                  size: 20,
+                  color: AppTheme.textSecondary,
                 ),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
                         tooltip: 'Limpiar búsqueda',
-                        icon: const Icon(Icons.clear_rounded),
+                        icon: const Icon(Icons.close_rounded, size: 18),
                         onPressed: () {
                           _searchController.clear();
                           setState(() => _query = '');
@@ -186,102 +211,123 @@ class _KioscoScreenState extends State<KioscoScreen> {
             ),
           ),
 
-          // Section Header
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Row(
-              children: [
-                Text(
-                  'PERSONAL EN OBRA (${filteredWorkers.length})',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.navyPrimary,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  'Toca tu tarjeta para checar',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary.withValues(alpha: 0.9),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Workers List
+          // Bootstrap Card + List-Group for Workers
           Expanded(
-            child: filteredWorkers.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                  boxShadow: AppTheme.bsShadowSm,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    // Card Header
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: AppTheme.cardHeaderBg,
+                        border: Border(
+                          bottom: BorderSide(color: AppTheme.borderSubtle),
+                        ),
+                      ),
+                      child: Row(
                         children: [
-                          Icon(
-                            Icons.engineering_outlined,
-                            size: 56,
-                            color: AppTheme.navyPrimary.withValues(alpha: 0.35),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _query.isEmpty
-                                ? 'No hay trabajadores cargados para ${obra.nombre}.'
-                                : 'No se encontraron coincidencias para "$_query".',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 15,
+                          const Text(
+                            'Personal en Obra',
+                            style: TextStyle(
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          BsBadge(
+                            text: '${filteredWorkers.length}',
+                            variant: BsVariant.primary,
+                            pill: true,
+                          ),
+                          const Spacer(),
+                          const Text(
+                            'Selecciona tu nombre',
+                            style: TextStyle(
+                              fontSize: 12,
                               color: AppTheme.textSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
-                    itemCount: filteredWorkers.length,
-                    itemBuilder: (context, index) {
-                      final worker = filteredWorkers[index];
-                      final lastCheck =
-                          provider.getLastAsistenciaToday(worker.id);
-                      return _WorkerKioscoCard(
-                        empleado: worker,
-                        lastAsistencia: lastCheck,
-                        onTap: () => context.push('/kiosco/escaner/${worker.id}'),
-                      );
-                    },
-                  ),
+
+                    // List Group Body
+                    Expanded(
+                      child: filteredWorkers.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.person_search_outlined,
+                                      size: 44,
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      _query.isEmpty
+                                          ? 'No hay trabajadores cargados para ${obra.nombre}.'
+                                          : 'Sin coincidencias para "$_query".',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: filteredWorkers.length,
+                              separatorBuilder: (_, _) => const Divider(),
+                              itemBuilder: (context, index) {
+                                final worker = filteredWorkers[index];
+                                final lastCheck = provider
+                                    .getLastAsistenciaToday(worker.id);
+                                return _WorkerListGroupItem(
+                                  empleado: worker,
+                                  lastAsistencia: lastCheck,
+                                  onTap: () => context
+                                      .push('/kiosco/escaner/${worker.id}'),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-          decoration: BoxDecoration(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          decoration: const BoxDecoration(
             color: Colors.white,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 10,
-                offset: const Offset(0, -2),
-              ),
-            ],
+            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
           ),
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.navyPrimary,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 58),
-            ),
-            onPressed: () => context.push('/login'),
-            icon: const Icon(Icons.admin_panel_settings_rounded, size: 22),
-            label: const Text('Acceso Capataz / Admin (PIN o Correo)'),
+          child: OutlinedButton.icon(
+            onPressed: () => context.go('/'),
+            icon: const Icon(Icons.switch_account_outlined, size: 19),
+            label: const Text('Cambiar Tipo de Usuario (Inicio)'),
           ),
         ),
       ),
@@ -289,12 +335,12 @@ class _KioscoScreenState extends State<KioscoScreen> {
   }
 }
 
-class _WorkerKioscoCard extends StatelessWidget {
+class _WorkerListGroupItem extends StatelessWidget {
   final EmpleadoModel empleado;
   final AsistenciaModel? lastAsistencia;
   final VoidCallback onTap;
 
-  const _WorkerKioscoCard({
+  const _WorkerListGroupItem({
     required this.empleado,
     required this.lastAsistencia,
     required this.onTap,
@@ -311,8 +357,8 @@ class _WorkerKioscoCard extends StatelessWidget {
       try {
         final bytes = base64Decode(empleado.fotoBase64!);
         avatar = CircleAvatar(
-          radius: 28,
-          backgroundColor: AppTheme.navyPrimary,
+          radius: 23,
+          backgroundColor: AppTheme.bsDark,
           backgroundImage: MemoryImage(bytes),
         );
       } catch (_) {
@@ -322,113 +368,91 @@ class _WorkerKioscoCard extends StatelessWidget {
       avatar = _buildInitialsAvatar();
     }
 
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(
-            children: [
-              avatar,
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      empleado.nombre,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
-                      ),
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            avatar,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    empleado.nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${empleado.puesto}  •  ${empleado.cuadrilla}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondary,
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${empleado.puesto} · ${empleado.cuadrilla}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
                     ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: BsBadge(
+                          text: !hasCheck
+                              ? 'Sin checada hoy'
+                              : '${lastAsistencia!.tipo} · ${timeFormat.format(lastAsistencia!.timestamp)}',
+                          variant: !hasCheck
+                              ? BsVariant.secondary
+                              : isEntrada
+                                  ? BsVariant.success
+                                  : BsVariant.warning,
+                          icon: !hasCheck
+                              ? Icons.schedule_rounded
+                              : isEntrada
+                                  ? Icons.login_rounded
+                                  : Icons.logout_rounded,
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        color: !hasCheck
-                            ? AppTheme.surfaceBg
-                            : isEntrada
-                                ? AppTheme.greenSoft
-                                : AppTheme.orangeSoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            !hasCheck
-                                ? Icons.schedule_rounded
-                                : isEntrada
-                                    ? Icons.login_rounded
-                                    : Icons.logout_rounded,
-                            size: 14,
-                            color: !hasCheck
-                                ? AppTheme.textSecondary
-                                : isEntrada
-                                    ? AppTheme.greenSuccess
-                                    : AppTheme.orangeAction,
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              !hasCheck
-                                  ? 'Sin checada hoy'
-                                  : 'Última: ${lastAsistencia!.tipo} ${timeFormat.format(lastAsistencia!.timestamp)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
-                                color: !hasCheck
-                                    ? AppTheme.textSecondary
-                                    : isEntrada
-                                        ? AppTheme.greenSuccess
-                                        : AppTheme.orangeAction,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppTheme.navyPrimary,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.face_retouching_natural_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.bsPrimary,
+                borderRadius: BorderRadius.circular(AppTheme.bsRadius),
               ),
-            ],
-          ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.face_retouching_natural_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Checar',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -436,15 +460,14 @@ class _WorkerKioscoCard extends StatelessWidget {
 
   Widget _buildInitialsAvatar() {
     return CircleAvatar(
-      radius: 28,
-      backgroundColor: AppTheme.navyPrimary,
+      radius: 23,
+      backgroundColor: AppTheme.bsDark,
       child: Text(
         empleado.iniciales,
         style: const TextStyle(
           color: Colors.white,
-          fontWeight: FontWeight.w900,
-          fontSize: 18,
-          letterSpacing: 0.5,
+          fontWeight: FontWeight.w700,
+          fontSize: 15,
         ),
       ),
     );

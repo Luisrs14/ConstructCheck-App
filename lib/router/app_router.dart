@@ -8,13 +8,14 @@ import '../screens/admin_screen.dart';
 import '../screens/capataz_screen.dart';
 import '../screens/comprobante_screen.dart';
 import '../screens/escaner_screen.dart';
+import '../screens/home_screen.dart';
 import '../screens/kiosco_screen.dart';
 import '../screens/login_screen.dart';
 
 class AppRouter {
   static GoRouter createRouter(AppProvider appProvider) {
     return GoRouter(
-      initialLocation: '/kiosco',
+      initialLocation: '/',
       refreshListenable: appProvider,
       redirect: (BuildContext context, GoRouterState state) {
         final location = state.matchedLocation;
@@ -22,19 +23,24 @@ class AppRouter {
 
         if (location.startsWith('/admin')) {
           if (role != UserRole.admin) {
-            return '/login';
+            return '/login?rol=admin';
           }
         }
 
         if (location.startsWith('/capataz')) {
           if (role != UserRole.capataz && role != UserRole.admin) {
-            return '/login';
+            return '/login?rol=capataz';
           }
         }
 
         return null;
       },
       routes: [
+        GoRoute(
+          path: '/',
+          name: 'home',
+          builder: (context, state) => const HomeScreen(),
+        ),
         GoRoute(
           path: '/kiosco',
           name: 'kiosco',
@@ -61,7 +67,10 @@ class AppRouter {
         GoRoute(
           path: '/login',
           name: 'login',
-          builder: (context, state) => const LoginScreen(),
+          builder: (context, state) {
+            final rol = state.uri.queryParameters['rol'];
+            return LoginScreen(initialRole: rol);
+          },
         ),
         GoRoute(
           path: '/capataz',

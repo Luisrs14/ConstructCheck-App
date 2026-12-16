@@ -94,7 +94,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
     _arrowFadeTimer?.cancel();
     _activeArrowDirection = dir;
     _arrowOpacity = 0.94;
-    _arrowFadeTimer = Timer(const Duration(milliseconds: 1250), () {
+    _arrowFadeTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted &&
           _verdict == _ScanVerdict.scanning &&
           _activeArrowDirection == dir) {
@@ -585,7 +585,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                             _alignmentForDirection(_activeArrowDirection!),
                         child: AnimatedOpacity(
                           opacity: _arrowOpacity,
-                          duration: const Duration(milliseconds: 650),
+                          duration: const Duration(milliseconds: 500),
                           curve: Curves.easeOut,
                           child: Container(
                             width: 82,

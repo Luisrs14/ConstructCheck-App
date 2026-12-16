@@ -13,32 +13,34 @@ class NetworkStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = isOnline ? AppTheme.greenSuccess : AppTheme.orangeAction;
-    final label = isOnline ? 'ONLINE' : 'OFFLINE - MODO LOCAL';
+    final bgColor = isOnline ? AppTheme.bsSuccess : const Color(0xFFFFC107);
+    final fgColor = isOnline ? Colors.white : AppTheme.bsDark;
+    final label = isOnline ? 'Online' : 'Offline';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.4), width: 1),
+        borderRadius: BorderRadius.circular(50),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            isOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-            size: 15,
-            color: Colors.white,
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: fgColor,
+              shape: BoxShape.circle,
+            ),
           ),
           const SizedBox(width: 6),
           Text(
             label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.4,
+            style: TextStyle(
+              color: fgColor,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
           if (pendingCount > 0) ...[
@@ -46,15 +48,15 @@ class NetworkStatusBadge extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
+                color: AppTheme.bsDark.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(50),
               ),
               child: Text(
                 '$pendingCount',
                 style: TextStyle(
-                  color: bgColor,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
+                  color: fgColor,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
