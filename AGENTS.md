@@ -1,0 +1,47 @@
+# ConstructCheck — Contexto y Reglas para Agentes (Local & Cloud Remote Agents)
+
+Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y sesiones locales para conservar todo el contexto, arquitectura y preferencias del proyecto **ConstructCheck: Sistema Móvil de Control de Asistencia**.
+
+## 1. Resumen del Proyecto
+- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.1.0+13` (`pubspec.yaml`).
+- **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous).
+  - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados`, `asistencias`, `dev_tickets`.
+  - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), PIN local de obra `123456` (hash SHA-256).
+- **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (reportes inteligentes con Recharts, exportación a Excel `.xlsx` en 5 hojas con SheetJS, portal Admin↔Dev `dev_tickets`, enlazado y compartible por WhatsApp desde `AdminScreen`).
+- **Repositorio GitHub:** `https://github.com/Luisrs14/ConstructCheck-App.git` (rama principal `main`).
+
+## 2. Arquitectura y Funcionalidades Actuales (`v2.1.0`)
+- **Diseño Visual (Bootstrap 5):** Paleta y componentes estilo Bootstrap 5 en `lib/theme/app_theme.dart` y `lib/widgets/bootstrap_components.dart` (`#212529` navbar dark, `#0D6EFD` primary, `#198754` success, `#DC3545` danger, `#F8F9FA` fondo claro, bordes `1px` `#DEE2E6`, radio `6px`, `.card-header`, `.list-group`, `.alert`, `.badge`).
+- **Navegación (`lib/router/app_router.dart`):**
+  - `/` (`HomeScreen`): Pantalla principal con los **3 perfiles** (**Trabajador**, **Capataz**, **Administrador**).
+  - `/kiosco` (`KioscoScreen`): Directorio de personal de la obra activa, monitor GPS de geocerca y selector de simulación GPS para interiores.
+  - `/kiosco/escaner/:empleadoId` (`EscanerScreen`): Validación facial 3D + geocerca.
+  - `/kiosco/comprobante` (`ComprobanteScreen`): Comprobante digital auditable con retorno automático de 4 s al quiosco.
+  - `/login?rol=capataz|admin` (`LoginScreen`): Acceso por PIN (Capataz offline) o correo Firebase (Admin/Capataz) con panel de contraseñas de prueba.
+  - `/capataz` (`CapatazScreen`): Alta de personal con 5 fotos, editor de geocerca/horarios y asistencias de solo lectura.
+  - `/admin` (`AdminScreen`): CRUD completo multi-obra, auditoría obligatoria en ediciones, botón de sincronización manual, enlace/compartir WhatsApp al Dashboard Web.
+- **Motor Biométrico Facial (`lib/services/face_detection_service.dart` + `lib/widgets/face_enrollment_sheet.dart`):**
+  - **Enrolamiento de 5 fotos:** Frente (principal `t0`) + Arriba + Abajo + Izquierda + Derecha (`t1..t4`), guardadas en Firestore como mapa plano `faceTemplatesMap` (Firestore no permite arrays anidados).
+  - **Reto activo 3D anti-suplantación:** 4 direcciones aleatorias no repetibles (`RandomDirectional3dTracker`) con flecha que se desvanece suavemente, pausa de **1.33 s** (`transitionDelayMs = 1330`) entre flechas, sin reinicios por cambio de `trackingId` (solo resetea tras >10 s sin rostro), más validación de paralaje proyectivo 3D y malla 468 puntos (`google_mlkit_face_mesh_detection`).
+  - **Match 1:1 promediado:** Tras las 4 direcciones entra en `holdStillFrontal`, promedia 5 frames frontales limpios y compara priorizando `t0` + `t1..t4` con guardia cruzada contra otros perfiles registrados.
+  - **Pantalla minimalista:** Solo nombre del trabajador + instrucción principal + aro de luz continuo + veredicto fijo con botón **Reintentar** + contingencia auditada tras **60 segundos** (con foto evidencia).
+
+## 3. Reglas Técnicas y Preferencias del Usuario (OBLIGATORIAS)
+1. **Idioma:** Responder siempre de forma concisa en **español**.
+2. **Flutter 3.50 / Dart 3.14:**
+   - Usar `import 'package:material_ui/material_ui.dart';` en archivos de UI (no `package:flutter/material.dart`, que está deprecado en esta versión).
+   - `analysis_options.yaml` debe mantener excluido `web_dashboard/**`.
+   - Ejecutar `flutter analyze` (0 errores) y `flutter test` (100% verde) antes de cerrar cambios.
+3. **Decisiones de producto ya descartadas (NO volver a agregar):**
+   - **NO** agregar autenticación por huella dactilar del celular (`local_auth`).
+   - **NO** agregar botón de simular rostro / emulador en `EscanerScreen` ni en `FaceEnrollmentSheet`.
+   - **SÍ** conservar siempre la contingencia auditada de 60 segundos.
+4. **Seguridad y secretos:**
+   - Nunca subir `android/key.properties`, `*.jks`, `.firebase/`, `web_dashboard/node_modules/` ni `web_dashboard/dist/`.
+   - El APK release firmado con el keystore local (`android/app/constructcheck-release.jks`) solo puede firmarse en la PC local del usuario (en la nube se puede desarrollar, probar, hacer `flutter analyze`/`flutter test` y subir commits a GitHub).
+5. **Flujo de entrega en cambios de app móvil:**
+   - Subir versión en `pubspec.yaml` (`version: X.Y.Z+N`) y hacer `git commit` + `git push origin main` sin preguntar.
+   - Si estás en la PC local de Windows: compilar `flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols`, copiar a `build\app\outputs\flutter-apk\ConstructCheck-vX.Y.Z.apk` y entregar siempre al final el comando PowerShell:
+     ```powershell
+     & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r "build\app\outputs\flutter-apk\ConstructCheck-vX.Y.Z.apk"
+     ```
