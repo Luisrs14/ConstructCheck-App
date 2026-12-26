@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 
+/// Hallmark-compliant live network status chip (no decorative status dot)
 class NetworkStatusBadge extends StatelessWidget {
   final bool isOnline;
   final int pendingCount;
@@ -13,48 +14,44 @@ class NetworkStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = isOnline ? AppTheme.bsSuccess : const Color(0xFFFFC107);
-    final fgColor = isOnline ? Colors.white : AppTheme.bsDark;
+    final bgColor = isOnline ? AppTheme.bsSuccessSoft : AppTheme.bsWarningSoft;
+    final fgColor = isOnline ? AppTheme.bsSuccessText : AppTheme.bsWarningText;
+    final borderColor =
+        isOnline ? AppTheme.bsSuccessBorder : AppTheme.bsWarningBorder;
     final label = isOnline ? 'Online' : 'Offline';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(50),
+        border: Border.all(color: borderColor, width: 1.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: fgColor,
-              shape: BoxShape.circle,
-            ),
+          Icon(
+            isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+            size: 13.5,
+            color: fgColor,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Text(
             label,
             style: TextStyle(
               color: fgColor,
               fontSize: 11.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
             ),
           ),
           if (pendingCount > 0) ...[
             const SizedBox(width: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: AppTheme.bsDark.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(50),
-              ),
+              color: fgColor,
               child: Text(
                 '$pendingCount',
                 style: TextStyle(
-                  color: fgColor,
+                  color: bgColor,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                 ),

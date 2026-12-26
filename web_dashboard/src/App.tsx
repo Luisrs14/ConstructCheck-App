@@ -205,7 +205,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="login-shell">
-        <div style={{ color: '#fff', fontWeight: 700 }}>Conectando con Firebase...</div>
+        <div className="login-status">Conectando con Firebase…</div>
       </div>
     );
   }
@@ -228,33 +228,32 @@ export default function App() {
       <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <div className="brand-icon" style={{ background: '#ea580c', width: 40, height: 40 }}>
-              <HardHat size={22} />
+            <div className="brand-icon brand-icon-sm">
+              <HardHat size={22} aria-hidden="true" />
             </div>
             <div>
               <div className="sidebar-brand-title">ConstructCheck</div>
-              <div className="sidebar-brand-sub">Portal Admin &amp; Dev</div>
+              <div className="sidebar-brand-sub">Portal Admin y Dev</div>
             </div>
           </div>
 
           <button
             type="button"
-            className="menu-toggle"
-            style={{ background: 'rgba(255,255,255,0.12)', border: 'none', color: '#fff' }}
+            className="menu-toggle menu-toggle-dark"
             onClick={() => setMobileMenuOpen(false)}
             aria-label="Cerrar menú"
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" aria-label="Navegación principal">
           <button
             type="button"
             className={`nav-item ${activeTab === 'analytics' ? 'active' : ''}`}
             onClick={() => selectTab('analytics')}
           >
-            <BarChart3 size={19} />
+            <BarChart3 size={19} aria-hidden="true" />
             <span>Reportes y Gráficas</span>
           </button>
 
@@ -263,8 +262,8 @@ export default function App() {
             className={`nav-item ${activeTab === 'dev' ? 'active' : ''}`}
             onClick={() => selectTab('dev')}
           >
-            <Wrench size={19} />
-            <span>Canal Dev &amp; Mejoras</span>
+            <Wrench size={19} aria-hidden="true" />
+            <span>Canal Dev y Mejoras</span>
             {openTicketCount > 0 && <span className="nav-badge">{openTicketCount}</span>}
           </button>
         </nav>
@@ -279,15 +278,10 @@ export default function App() {
 
           <button
             type="button"
-            className="btn btn-outline btn-full"
-            style={{
-              background: 'rgba(255,255,255,0.08)',
-              color: '#fff',
-              borderColor: 'rgba(255,255,255,0.2)',
-            }}
+            className="btn btn-sidebar-logout btn-full"
             onClick={() => void signOut(auth)}
           >
-            <LogOut size={16} /> Cerrar Sesión
+            <LogOut size={16} aria-hidden="true" /> Cerrar Sesión
           </button>
         </div>
       </aside>
@@ -301,13 +295,13 @@ export default function App() {
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Abrir menú"
             >
-              <Menu size={20} />
+              <Menu size={20} aria-hidden="true" />
             </button>
             <div className="topbar-title">
               <h2>
                 {activeTab === 'analytics'
-                  ? 'Dashboard Inteligente de Reportes'
-                  : 'Comunicación y Mantenimiento (Admin ↔ Dev)'}
+                  ? 'Dashboard de Reportes'
+                  : 'Mantenimiento Admin y Dev'}
               </h2>
               <p>
                 {activeTab === 'analytics'
@@ -317,10 +311,9 @@ export default function App() {
             </div>
           </div>
 
-          <div className="live-pill">
-            <span className="live-dot" />
+          <div className="live-pill" role="status">
             <span>Firestore Live</span>
-            <span className="hide-xs">· constructcheck-uvm</span>
+            <span className="live-pill-project">constructcheck-uvm</span>
           </div>
         </header>
 

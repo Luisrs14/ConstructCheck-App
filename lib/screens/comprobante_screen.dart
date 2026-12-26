@@ -200,18 +200,19 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Regresando al quiosco en $_secondsRemaining s...',
+                'Regresando al quiosco en $_secondsRemaining s…',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: AppTheme.textSecondary,
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 10),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.bsPrimary,
+                  foregroundColor: AppTheme.bsAccentInk,
                   minimumSize: const Size(double.infinity, 48),
                 ),
                 onPressed: () {

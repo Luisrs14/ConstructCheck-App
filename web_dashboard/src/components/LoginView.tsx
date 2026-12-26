@@ -50,16 +50,16 @@ export function LoginView() {
       <div className="login-card">
         <div className="login-brand">
           <div className="brand-icon">
-            <HardHat size={26} />
+            <HardHat size={24} aria-hidden="true" />
           </div>
           <div>
             <h1>ConstructCheck Web</h1>
-            <p>Analítica Inteligente &amp; Portal de Mantenimiento</p>
+            <p>Analítica y Portal de Mantenimiento</p>
           </div>
         </div>
 
         <div className="rbac-notice">
-          <ShieldCheck size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+          <ShieldCheck size={18} className="rbac-notice-icon" aria-hidden="true" />
           <span>
             Acceso restringido únicamente a <strong>Administrador</strong> y{' '}
             <strong>Desarrollador (Dev)</strong> mediante Firebase Auth (<code>constructcheck-uvm</code>).
@@ -115,7 +115,7 @@ export function LoginView() {
           </div>
 
           <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
-            {loading ? 'Validando credenciales...' : 'Iniciar Sesión en Portal Web'}
+            {loading ? 'Validando credenciales…' : 'Iniciar Sesión en Portal Web'}
           </button>
         </form>
       </div>

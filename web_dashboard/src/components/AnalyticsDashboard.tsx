@@ -51,7 +51,7 @@ interface AnalyticsDashboardProps {
   enrichedAsistencias: EnrichedAsistencia[];
 }
 
-const PIE_COLORS = ['#0f2942', '#ea580c', '#16a34a', '#2563eb', '#d97706', '#7c3aed'];
+const PIE_COLORS = ['#18191c', '#e65c14', '#2a6f4c', '#2c5d99', '#996b1f', '#575551'];
 
 export function AnalyticsDashboard({
   user,
@@ -170,25 +170,26 @@ export function AnalyticsDashboard({
             ))}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <div className="action-group">
             <button type="button" className="btn btn-outline" onClick={resetFilters}>
-              <RotateCcw size={16} /> Limpiar
+              <RotateCcw size={16} aria-hidden="true" /> Limpiar
             </button>
             <button
               type="button"
-              className="btn btn-success"
+              className="btn btn-primary"
               onClick={handleExportExcel}
               disabled={filteredRecords.length === 0}
             >
-              <FileSpreadsheet size={17} /> Exportar Excel (.xlsx)
+              <FileSpreadsheet size={17} aria-hidden="true" /> Exportar Excel (.xlsx)
             </button>
           </div>
         </div>
 
         <div className="filter-grid">
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Desde</label>
+          <div className="form-group form-group-compact">
+            <label htmlFor="filter-start">Desde</label>
             <input
+              id="filter-start"
               type="date"
               className="input"
               value={filters.startDate}
@@ -202,9 +203,10 @@ export function AnalyticsDashboard({
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Hasta</label>
+          <div className="form-group form-group-compact">
+            <label htmlFor="filter-end">Hasta</label>
             <input
+              id="filter-end"
               type="date"
               className="input"
               value={filters.endDate}
@@ -218,9 +220,10 @@ export function AnalyticsDashboard({
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Obra</label>
+          <div className="form-group form-group-compact">
+            <label htmlFor="filter-obra">Obra</label>
             <select
+              id="filter-obra"
               className="input"
               value={filters.obraId}
               onChange={(e) => setFilters((prev) => ({ ...prev, obraId: e.target.value }))}
@@ -234,9 +237,10 @@ export function AnalyticsDashboard({
             </select>
           </div>
 
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Cuadrilla</label>
+          <div className="form-group form-group-compact">
+            <label htmlFor="filter-cuadrilla">Cuadrilla</label>
             <select
+              id="filter-cuadrilla"
               className="input"
               value={filters.cuadrilla}
               onChange={(e) => setFilters((prev) => ({ ...prev, cuadrilla: e.target.value }))}
@@ -250,9 +254,10 @@ export function AnalyticsDashboard({
             </select>
           </div>
 
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Agente / Trabajador</label>
+          <div className="form-group form-group-compact">
+            <label htmlFor="filter-agente">Agente / Trabajador</label>
             <select
+              id="filter-agente"
               className="input"
               value={filters.empleadoId}
               onChange={(e) => setFilters((prev) => ({ ...prev, empleadoId: e.target.value }))}
@@ -266,9 +271,10 @@ export function AnalyticsDashboard({
             </select>
           </div>
 
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Tipo de Checada</label>
+          <div className="form-group form-group-compact">
+            <label htmlFor="filter-tipo">Tipo de Checada</label>
             <select
+              id="filter-tipo"
               className="input"
               value={filters.tipo}
               onChange={(e) =>
@@ -291,18 +297,18 @@ export function AnalyticsDashboard({
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Registros Filtrados</span>
-            <Filter size={17} color="#0f2942" />
+            <Filter size={17} aria-hidden="true" />
           </div>
           <div className="kpi-value">{metrics.totalRegistros}</div>
           <div className="kpi-sub">
-            {metrics.totalEntradas} entradas · {metrics.totalSalidas} salidas
+            {metrics.totalEntradas} entradas, {metrics.totalSalidas} salidas
           </div>
         </div>
 
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Agentes Activos</span>
-            <Users size={17} color="#2563eb" />
+            <Users size={17} aria-hidden="true" />
           </div>
           <div className="kpi-value">{metrics.agentesActivos}</div>
           <div className="kpi-sub">de {empleados.length} registrados en obra</div>
@@ -311,9 +317,9 @@ export function AnalyticsDashboard({
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Puntualidad</span>
-            <Clock size={17} color="#16a34a" />
+            <Clock size={17} aria-hidden="true" />
           </div>
-          <div className="kpi-value" style={{ color: '#16a34a' }}>
+          <div className="kpi-value kpi-value-success">
             {metrics.puntualidadPct}%
           </div>
           <div className="kpi-sub">{metrics.totalRetardos} retardo(s) &gt;10 min</div>
@@ -322,7 +328,7 @@ export function AnalyticsDashboard({
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Confianza Biométrica</span>
-            <ScanFace size={17} color="#ea580c" />
+            <ScanFace size={17} aria-hidden="true" />
           </div>
           <div className="kpi-value">{metrics.confianzaPromedio}%</div>
           <div className="kpi-sub">GPS prom: {metrics.distanciaPromedio} m</div>
@@ -332,14 +338,13 @@ export function AnalyticsDashboard({
           <div className="kpi-header">
             <span>Auditoría Manual</span>
             {metrics.editadosAuditoria > 0 ? (
-              <AlertTriangle size={17} color="#dc2626" />
+              <AlertTriangle size={17} aria-hidden="true" />
             ) : (
-              <CheckCircle2 size={17} color="#16a34a" />
+              <CheckCircle2 size={17} aria-hidden="true" />
             )}
           </div>
           <div
-            className="kpi-value"
-            style={{ color: metrics.editadosAuditoria > 0 ? '#dc2626' : '#0f2942' }}
+            className={`kpi-value ${metrics.editadosAuditoria > 0 ? 'kpi-value-danger' : ''}`}
           >
             {metrics.editadosAuditoria}
           </div>
@@ -532,7 +537,7 @@ export function AnalyticsDashboard({
         <div className="chart-card-head">
           <div>
             <h3>Detalle Auditable de Asistencias ({filteredRecords.length})</h3>
-            <p>Datos leídos en tiempo real desde Cloud Firestore · exportables a Excel</p>
+            <p>Datos leídos en tiempo real desde Cloud Firestore, exportables a Excel</p>
           </div>
         </div>
 
@@ -542,37 +547,37 @@ export function AnalyticsDashboard({
               <tr>
                 <th>Fecha y Hora</th>
                 <th>Agente</th>
-                <th>Cuadrilla / Puesto</th>
+                <th>Cuadrilla y Puesto</th>
                 <th>Obra</th>
                 <th>Tipo</th>
                 <th>Puntualidad</th>
-                <th>Biometría / GPS</th>
+                <th>Biometría y GPS</th>
                 <th>Auditoría</th>
               </tr>
             </thead>
             <tbody>
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>
+                  <td colSpan={8} className="cell-empty">
                     Sin registros para los filtros seleccionados.
                   </td>
                 </tr>
               ) : (
                 filteredRecords.slice(0, 150).map((r) => (
                   <tr key={r.id}>
-                    <td style={{ whiteSpace: 'nowrap', fontWeight: 700 }}>
+                    <td className="cell-nowrap cell-strong num">
                       {r.timestamp.toLocaleDateString('es-MX')}{' '}
-                      <span style={{ color: '#475569' }}>
+                      <span className="cell-muted">
                         {r.timestamp.toLocaleTimeString('es-MX', {
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
                       </span>
                     </td>
-                    <td style={{ fontWeight: 800, color: '#0f2942' }}>{r.empleadoNombre}</td>
+                    <td className="cell-strong">{r.empleadoNombre}</td>
                     <td>
-                      <div style={{ fontWeight: 700 }}>{r.cuadrilla}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{r.puesto}</div>
+                      <div className="cell-strong">{r.cuadrilla}</div>
+                      <div className="cell-muted">{r.puesto}</div>
                     </td>
                     <td>{r.obraNombre}</td>
                     <td>
@@ -584,16 +589,16 @@ export function AnalyticsDashboard({
                     </td>
                     <td>
                       {r.tipo === 'SALIDA' ? (
-                        <span className="badge badge-slate">—</span>
+                        <span className="badge badge-slate">N/A</span>
                       ) : r.esRetardo ? (
                         <span className="badge badge-red">+{r.minutosRetardo} min</span>
                       ) : (
                         <span className="badge badge-green">A tiempo</span>
                       )}
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <strong>{r.confianzaFacial.toFixed(1)}%</strong> ·{' '}
-                      <span style={{ color: '#64748b' }}>{r.distanciaMetros.toFixed(1)}m</span>
+                    <td className="cell-nowrap num">
+                      <strong>{r.confianzaFacial.toFixed(1)}%</strong>{' '}
+                      <span className="cell-muted">({r.distanciaMetros.toFixed(1)} m)</span>
                     </td>
                     <td>
                       {r.requiereAuditoria &&
@@ -630,17 +635,7 @@ export function AnalyticsDashboard({
 
 function EmptyChartState() {
   return (
-    <div
-      style={{
-        height: '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        color: '#64748b',
-        fontSize: '0.88rem',
-        fontWeight: 600,
-      }}
-    >
+    <div className="chart-empty">
       No hay datos suficientes para graficar en este rango.
     </div>
   );

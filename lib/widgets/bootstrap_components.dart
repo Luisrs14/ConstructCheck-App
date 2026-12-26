@@ -3,7 +3,7 @@ import '../theme/app_theme.dart';
 
 enum BsVariant { primary, success, warning, danger, info, dark, secondary }
 
-/// Bootstrap 5 `.badge` component
+/// Hallmark Formwork cast-edge status badge (high-contrast >= 4.5:1)
 class BsBadge extends StatelessWidget {
   final String text;
   final BsVariant variant;
@@ -20,39 +20,67 @@ class BsBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg) = switch (variant) {
-      BsVariant.primary => (AppTheme.bsPrimary, Colors.white),
-      BsVariant.success => (AppTheme.bsSuccess, Colors.white),
-      BsVariant.warning => (const Color(0xFFFFC107), AppTheme.bsDark),
-      BsVariant.danger => (AppTheme.bsDanger, Colors.white),
-      BsVariant.info => (AppTheme.bsInfo, AppTheme.bsDark),
-      BsVariant.dark => (AppTheme.bsDark, Colors.white),
-      BsVariant.secondary => (const Color(0xFF6C757D), Colors.white),
+    final (bg, fg, border) = switch (variant) {
+      BsVariant.primary => (
+          AppTheme.bsPrimary,
+          AppTheme.bsAccentInk,
+          AppTheme.bsDark,
+        ),
+      BsVariant.success => (
+          AppTheme.bsSuccessSoft,
+          AppTheme.bsSuccessText,
+          AppTheme.bsSuccessBorder,
+        ),
+      BsVariant.warning => (
+          AppTheme.bsWarningSoft,
+          AppTheme.bsWarningText,
+          AppTheme.bsWarningBorder,
+        ),
+      BsVariant.danger => (
+          AppTheme.bsDangerSoft,
+          AppTheme.bsDangerText,
+          AppTheme.bsDangerBorder,
+        ),
+      BsVariant.info => (
+          AppTheme.bsInfoSoft,
+          AppTheme.bsInfoText,
+          AppTheme.bsInfoBorder,
+        ),
+      BsVariant.dark => (
+          AppTheme.bsDark,
+          AppTheme.inkOnDark,
+          AppTheme.bsDark,
+        ),
+      BsVariant.secondary => (
+          AppTheme.cardHeaderBg,
+          AppTheme.textPrimary,
+          AppTheme.borderSubtle,
+        ),
     };
 
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: pill ? 10 : 8,
-        vertical: 3.5,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(pill ? 50 : 4),
+        border: Border.all(color: border, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 12.5, color: fg),
+            Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            text,
-            style: TextStyle(
-              color: fg,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -61,7 +89,7 @@ class BsBadge extends StatelessWidget {
   }
 }
 
-/// Bootstrap 5 `.alert` component
+/// Hallmark Formwork cast-edge alert container
 class BsAlert extends StatelessWidget {
   final BsVariant variant;
   final String? title;
@@ -109,19 +137,18 @@ class BsAlert extends StatelessWidget {
           AppTheme.bsInfoText,
         ),
       BsVariant.dark || BsVariant.secondary => (
-          const Color(0xFFE9ECEF),
-          AppTheme.borderSubtle,
+          AppTheme.cardBg,
+          AppTheme.bsDark,
           AppTheme.textPrimary,
         ),
     };
 
     return Container(
       margin: margin,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(AppTheme.bsRadius),
-        border: Border.all(color: border, width: 1),
+        border: Border.all(color: border, width: 2),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -140,7 +167,7 @@ class BsAlert extends StatelessWidget {
                     title!,
                     style: TextStyle(
                       color: fg,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       fontSize: 13.5,
                     ),
                   ),
@@ -167,7 +194,7 @@ class BsAlert extends StatelessWidget {
   }
 }
 
-/// Bootstrap 5 `.card` component with structured `.card-header`, `.card-body`, `.card-footer`
+/// Hallmark Formwork cast concrete plate with hard offset shadow
 class BsCard extends StatelessWidget {
   final Widget? header;
   final Widget body;
@@ -189,24 +216,22 @@ class BsCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.cardBg,
-        borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
-        border: Border.all(color: AppTheme.borderSubtle, width: 1),
+        border: Border.all(color: AppTheme.bsDark, width: 2),
         boxShadow: AppTheme.bsShadowSm,
       ),
-      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (topAccentColor != null)
-            Container(height: 3.5, color: topAccentColor),
+            Container(height: 4, color: topAccentColor),
           if (header != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: const BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
-                  bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                  bottom: BorderSide(color: AppTheme.bsDark, width: 1.5),
                 ),
               ),
               child: header,

@@ -104,8 +104,9 @@ class _LoginScreenState extends State<LoginScreen>
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+          side: BorderSide(color: AppTheme.bsDark, width: 2),
         ),
         title: const Text(
           'Guardar Contraseña (Modo Prueba)',
@@ -358,6 +359,7 @@ class _LoginScreenState extends State<LoginScreen>
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.bsPrimary,
+                            foregroundColor: AppTheme.bsAccentInk,
                             minimumSize: const Size(double.infinity, 50),
                           ),
                           onPressed: _isLoading ? null : _submitPin,
@@ -367,7 +369,7 @@ class _LoginScreenState extends State<LoginScreen>
                                   height: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: AppTheme.bsAccentInk,
                                   ),
                                 )
                               : const Icon(Icons.login_rounded, size: 19),
@@ -465,7 +467,8 @@ class _LoginScreenState extends State<LoginScreen>
                             const SizedBox(height: 16),
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.bsDark,
+                                backgroundColor: AppTheme.bsPrimary,
+                                foregroundColor: AppTheme.bsAccentInk,
                                 minimumSize: const Size(double.infinity, 50),
                               ),
                               onPressed: _isLoading ? null : _submitEmail,
@@ -475,7 +478,7 @@ class _LoginScreenState extends State<LoginScreen>
                                       height: 18,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        color: Colors.white,
+                                        color: AppTheme.bsAccentInk,
                                       ),
                                     )
                                   : const Icon(
@@ -489,7 +492,7 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                       const SizedBox(height: 14),
 
-                      // Demo Credentials Card (Bootstrap List Group)
+                      // Demo Credentials Card (Formwork concrete plate)
                       BsCard(
                         bodyPadding: EdgeInsets.zero,
                         header: const Row(
@@ -497,14 +500,14 @@ class _LoginScreenState extends State<LoginScreen>
                             Icon(
                               Icons.science_outlined,
                               size: 16,
-                              color: AppTheme.textSecondary,
+                              color: AppTheme.textPrimary,
                             ),
                             SizedBox(width: 6),
                             Text(
-                              'Modo Prueba — Perfiles y Contraseñas',
+                              'Modo Prueba: Perfiles y Contraseñas',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 color: AppTheme.textPrimary,
                               ),
                             ),
@@ -541,8 +544,8 @@ class _LoginScreenState extends State<LoginScreen>
             child: Container(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
               decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+                color: AppTheme.cardBg,
+                border: Border(top: BorderSide(color: AppTheme.bsDark, width: 2)),
               ),
               child: OutlinedButton.icon(
                 onPressed: () => context.go('/'),

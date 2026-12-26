@@ -170,11 +170,11 @@ export function DevPortal({
   return (
     <div>
       {/* System Health Strip for Dev & Admin */}
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+      <div className="kpi-grid kpi-grid-4">
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Tickets Activos</span>
-            <Wrench size={17} color="#ea580c" />
+            <Wrench size={17} aria-hidden="true" />
           </div>
           <div className="kpi-value">{openTicketsCount}</div>
           <div className="kpi-sub">de {tickets.length} históricos en Firestore</div>
@@ -183,18 +183,18 @@ export function DevPortal({
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Cobertura Biometría 1:1</span>
-            <Activity size={17} color="#16a34a" />
+            <Activity size={17} aria-hidden="true" />
           </div>
           <div className="kpi-value">
             {enrolledCount}/{empleados.length}
           </div>
-          <div className="kpi-sub">Perfiles con firma facial (170 rasgos)</div>
+          <div className="kpi-sub">Perfiles con 5 fotos faciales registradas</div>
         </div>
 
         <div className="kpi-card">
           <div className="kpi-header">
-            <span>Obras / Registros Live</span>
-            <CheckCircle2 size={17} color="#0f2942" />
+            <span>Obras y Registros Live</span>
+            <CheckCircle2 size={17} aria-hidden="true" />
           </div>
           <div className="kpi-value">
             {obras.length} / {totalAsistencias}
@@ -205,26 +205,15 @@ export function DevPortal({
         <div className="kpi-card">
           <div className="kpi-header">
             <span>Versión App Móvil</span>
-            <Code2 size={17} color="#2563eb" />
+            <Code2 size={17} aria-hidden="true" />
           </div>
-          <div className="kpi-value">v1.1.0</div>
-          <div className="kpi-sub">APK v3 · minSdk 29 · R8 Ofuscado</div>
+          <div className="kpi-value">v2.2.0</div>
+          <div className="kpi-sub">APK v3, minSdk 29, R8 Ofuscado</div>
         </div>
       </div>
 
       {feedback && (
-        <div
-          className="card"
-          style={{
-            marginBottom: 14,
-            padding: '10px 14px',
-            background: feedback.startsWith('Error') ? '#fee2e2' : '#dcfce7',
-            borderColor: feedback.startsWith('Error') ? '#fca5a5' : '#86efac',
-            color: feedback.startsWith('Error') ? '#dc2626' : '#15803d',
-            fontWeight: 700,
-            fontSize: '0.84rem',
-          }}
-        >
+        <div className={feedback.startsWith('Error') ? 'alert-error' : 'alert-success'}>
           {feedback}
         </div>
       )}
@@ -235,22 +224,20 @@ export function DevPortal({
           <div className="chart-card-head">
             <div>
               <h3>
-                <MessageSquarePlus
-                  size={18}
-                  style={{ verticalAlign: 'middle', marginRight: 6 }}
-                />
+                <MessageSquarePlus size={18} aria-hidden="true" />
                 {user.role === 'admin'
                   ? 'Nueva Solicitud o Mejora para Dev'
-                  : 'Registrar Nota Técnica / Mantenimiento'}
+                  : 'Registrar Nota Técnica o Mantenimiento'}
               </h3>
-              <p>Comunicación directa Admin ↔ Dev sincronizada en Firestore</p>
+              <p>Comunicación directa Admin y Dev sincronizada en Firestore</p>
             </div>
           </div>
 
           <form onSubmit={handleCreateTicket}>
             <div className="form-group">
-              <label>Título corto</label>
+              <label htmlFor="ticket-titulo">Título corto</label>
               <input
+                id="ticket-titulo"
                 type="text"
                 className="input"
                 placeholder="Ej. Agregar filtro por cuadrilla en reporte semanal"
@@ -261,8 +248,9 @@ export function DevPortal({
             </div>
 
             <div className="form-group">
-              <label>Módulo afectado</label>
+              <label htmlFor="ticket-modulo">Módulo afectado</label>
               <select
+                id="ticket-modulo"
                 className="input"
                 value={modulo}
                 onChange={(e) => setModulo(e.target.value)}
@@ -275,10 +263,11 @@ export function DevPortal({
               </select>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="form-row-2">
               <div className="form-group">
-                <label>Categoría</label>
+                <label htmlFor="ticket-categoria">Categoría</label>
                 <select
+                  id="ticket-categoria"
                   className="input"
                   value={tipo}
                   onChange={(e) => setTipo(e.target.value as TicketCategory)}
@@ -292,8 +281,9 @@ export function DevPortal({
               </div>
 
               <div className="form-group">
-                <label>Prioridad</label>
+                <label htmlFor="ticket-prioridad">Prioridad</label>
                 <select
+                  id="ticket-prioridad"
                   className="input"
                   value={prioridad}
                   onChange={(e) => setPrioridad(e.target.value as TicketPriority)}
@@ -308,48 +298,41 @@ export function DevPortal({
             </div>
 
             <div className="form-group">
-              <label>Descripción detallada / contexto</label>
+              <label htmlFor="ticket-desc">Descripción detallada</label>
               <textarea
+                id="ticket-desc"
                 className="input"
                 rows={4}
-                placeholder="Describe la mejora, incidencia o mantenimiento requerido..."
+                placeholder="Describe la mejora, incidencia o mantenimiento requerido…"
                 value={descripcion}
                 onChange={(e) => setDescripcion(e.target.value)}
                 required
               />
             </div>
 
-            <button type="submit" className="btn btn-orange btn-full" disabled={submitting}>
-              <Send size={16} /> {submitting ? 'Enviando...' : 'Publicar en Canal Dev'}
+            <button type="submit" className="btn btn-primary btn-full" disabled={submitting}>
+              <Send size={16} aria-hidden="true" /> {submitting ? 'Enviando…' : 'Publicar en Canal Dev'}
             </button>
           </form>
         </div>
 
         {/* Right: Real-time Tickets & Conversation Thread */}
         <div>
-          <div className="card" style={{ marginBottom: 14, padding: 14 }}>
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
+          <div className="card dev-toolbar">
+            <div className="dev-toolbar-inner">
               <div>
-                <h3 style={{ fontSize: '1rem', color: '#0f2942', fontWeight: 800 }}>
+                <h3 className="dev-toolbar-title">
                   Tablero de Mantenimiento y Mejoras ({filteredTickets.length})
                 </h3>
-                <p style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 600 }}>
+                <p className="dev-toolbar-sub">
                   Hilo colaborativo en vivo entre Administrador y Desarrollador
                 </p>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <div className="action-group">
                 <select
-                  className="input"
-                  style={{ width: 'auto', padding: '7px 10px', fontSize: '0.8rem' }}
+                  className="input input-auto"
+                  aria-label="Filtrar por estado"
                   value={statusFilter}
                   onChange={(e) =>
                     setStatusFilter(e.target.value as 'ALL' | TicketStatus)
@@ -364,8 +347,8 @@ export function DevPortal({
                 </select>
 
                 <select
-                  className="input"
-                  style={{ width: 'auto', padding: '7px 10px', fontSize: '0.8rem' }}
+                  className="input input-auto"
+                  aria-label="Filtrar por prioridad"
                   value={priorityFilter}
                   onChange={(e) =>
                     setPriorityFilter(e.target.value as 'ALL' | TicketPriority)
@@ -384,11 +367,11 @@ export function DevPortal({
 
           <div className="ticket-list">
             {filteredTickets.length === 0 ? (
-              <div className="card" style={{ textAlign: 'center', padding: 34, color: '#64748b' }}>
-                <ShieldAlert size={36} style={{ marginBottom: 8, opacity: 0.5 }} />
-                <p style={{ fontWeight: 700 }}>No hay solicitudes o comentarios en esta vista.</p>
-                <p style={{ fontSize: '0.82rem' }}>
-                  Crea el primer ticket desde el formulario para iniciar seguimiento Admin ↔ Dev.
+              <div className="card ticket-empty">
+                <ShieldAlert size={36} className="ticket-empty-icon" aria-hidden="true" />
+                <p className="cell-strong">No hay solicitudes o comentarios en esta vista.</p>
+                <p className="cell-muted">
+                  Crea el primer ticket desde el formulario para iniciar seguimiento Admin y Dev.
                 </p>
               </div>
             ) : (
@@ -397,8 +380,8 @@ export function DevPortal({
                   <div className="ticket-head">
                     <div>
                       <div className="ticket-title">{t.titulo}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
-                        Creado por <strong>{t.creadoPor}</strong> ({t.creadoPorRol.toUpperCase()}) ·{' '}
+                      <div className="ticket-author">
+                        Creado por <strong>{t.creadoPor}</strong> ({t.creadoPorRol.toUpperCase()}),{' '}
                         {t.fechaCreacion.toLocaleString('es-MX', {
                           dateStyle: 'short',
                           timeStyle: 'short',
@@ -407,8 +390,7 @@ export function DevPortal({
                     </div>
 
                     <select
-                      className="input"
-                      style={{ width: 'auto', padding: '6px 10px', fontSize: '0.78rem', fontWeight: 700 }}
+                      className="input input-auto"
                       value={t.estado}
                       onChange={(e) =>
                         handleStatusChange(t.id, e.target.value as TicketStatus)
@@ -442,21 +424,17 @@ export function DevPortal({
                           c.autorRol === 'dev' ? 'comment-dev' : 'comment-admin'
                         }`}
                       >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            marginBottom: 3,
-                            fontSize: '0.73rem',
-                            fontWeight: 800,
-                            color: c.autorRol === 'dev' ? '#1d4ed8' : '#c2410c',
-                          }}
-                        >
-                          <span>
-                            {c.autorRol === 'dev' ? 'DEV' : 'ADMIN'} · {c.autorEmail}
+                        <div className="comment-head">
+                          <span
+                            className={
+                              c.autorRol === 'dev'
+                                ? 'comment-author-dev'
+                                : 'comment-author-admin'
+                            }
+                          >
+                            {c.autorRol === 'dev' ? 'Dev' : 'Admin'}: {c.autorEmail}
                           </span>
-                          <span style={{ color: '#64748b', fontWeight: 600 }}>
+                          <span className="comment-date">
                             {new Date(c.fecha).toLocaleString('es-MX', {
                               dateStyle: 'short',
                               timeStyle: 'short',
@@ -473,8 +451,8 @@ export function DevPortal({
                         className="input"
                         placeholder={
                           user.role === 'dev'
-                            ? 'Responder avance técnico o solución al Admin...'
-                            : 'Agregar comentario o retroalimentación al Dev...'
+                            ? 'Responder avance técnico o solución al Admin…'
+                            : 'Agregar comentario o retroalimentación al Dev…'
                         }
                         value={commentDrafts[t.id] ?? ''}
                         onChange={(e) =>
@@ -495,7 +473,7 @@ export function DevPortal({
                         className="btn btn-primary"
                         onClick={() => void handleAddComment(t.id)}
                       >
-                        <Send size={15} /> Enviar
+                        <Send size={15} aria-hidden="true" /> Enviar
                       </button>
                     </div>
                   </div>

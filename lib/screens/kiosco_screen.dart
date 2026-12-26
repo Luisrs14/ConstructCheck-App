@@ -60,15 +60,15 @@ class _KioscoScreenState extends State<KioscoScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.inkOnDark,
               ),
             ),
             Text(
-              'Quiosco Trabajador · ${obra.horaEntrada}–${obra.horaSalida}',
+              'Quiosco Trabajador (${obra.horaEntrada} a ${obra.horaSalida})',
               style: const TextStyle(
                 fontSize: 11.5,
-                color: Color(0xFFADB5BD),
+                color: Color(0xFFC2BFB6),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -91,8 +91,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
                   ? Icons.gps_fixed_rounded
                   : Icons.more_vert_rounded,
               color: provider.simulateGpsInObra
-                  ? AppTheme.bsSuccessSoft
-                  : Colors.white,
+                  ? AppTheme.bsPrimary
+                  : AppTheme.inkOnDark,
             ),
             onSelected: (value) {
               if (value == 'toggle_sim') {
@@ -136,7 +136,6 @@ class _KioscoScreenState extends State<KioscoScreen> {
       ),
       body: Column(
         children: [
-          // Bootstrap Alert Geofence Monitor
           GeofenceBanner(
             obra: obra,
             distanceMeters: provider.distanceToActiveObraMeters,
@@ -147,14 +146,13 @@ class _KioscoScreenState extends State<KioscoScreen> {
             onRefresh: provider.refreshLocation,
           ),
 
-          // Compact Bootstrap switch bar for indoor GPS simulation
+          // Indoor GPS simulation bar (cast surface)
           Container(
             margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(AppTheme.bsRadius),
-              border: Border.all(color: AppTheme.borderSubtle),
+              color: AppTheme.cardBg,
+              border: Border.all(color: AppTheme.bsDark, width: 1.5),
             ),
             child: Row(
               children: [
@@ -169,8 +167,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
                     'Simular GPS en Obra (pruebas interiores)',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: AppTheme.textSecondary,
-                      fontWeight: FontWeight.w500,
+                      color: AppTheme.textPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -183,19 +181,19 @@ class _KioscoScreenState extends State<KioscoScreen> {
             ),
           ),
 
-          // Bootstrap Input-Group Search
+          // Search Field
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: TextField(
               controller: _searchController,
               onChanged: (value) => setState(() => _query = value),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: 'Buscar trabajador por nombre, puesto o cuadrilla...',
+                hintText: 'Buscar trabajador por nombre, puesto o cuadrilla…',
                 prefixIcon: const Icon(
                   Icons.search_rounded,
                   size: 20,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textPrimary,
                 ),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
@@ -211,21 +209,18 @@ class _KioscoScreenState extends State<KioscoScreen> {
             ),
           ),
 
-          // Bootstrap Card + List-Group for Workers
+          // Cast Concrete Plate for Worker List
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
-                  border: Border.all(color: AppTheme.borderSubtle),
+                  color: AppTheme.cardBg,
+                  border: Border.all(color: AppTheme.bsDark, width: 2),
                   boxShadow: AppTheme.bsShadowSm,
                 ),
-                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
-                    // Card Header
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -234,24 +229,23 @@ class _KioscoScreenState extends State<KioscoScreen> {
                       decoration: const BoxDecoration(
                         color: AppTheme.cardHeaderBg,
                         border: Border(
-                          bottom: BorderSide(color: AppTheme.borderSubtle),
+                          bottom: BorderSide(color: AppTheme.bsDark, width: 2),
                         ),
                       ),
                       child: Row(
                         children: [
                           const Text(
-                            'Personal en Obra',
+                            'PERSONAL EN OBRA',
                             style: TextStyle(
                               fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w900,
                               color: AppTheme.textPrimary,
                             ),
                           ),
                           const SizedBox(width: 8),
                           BsBadge(
                             text: '${filteredWorkers.length}',
-                            variant: BsVariant.primary,
-                            pill: true,
+                            variant: BsVariant.dark,
                           ),
                           const Spacer(),
                           const Text(
@@ -265,7 +259,6 @@ class _KioscoScreenState extends State<KioscoScreen> {
                       ),
                     ),
 
-                    // List Group Body
                     Expanded(
                       child: filteredWorkers.isEmpty
                           ? Center(
@@ -321,8 +314,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
           decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+            color: AppTheme.cardBg,
+            border: Border(top: BorderSide(color: AppTheme.bsDark, width: 2)),
           ),
           child: OutlinedButton.icon(
             onPressed: () => context.go('/'),
@@ -356,10 +349,16 @@ class _WorkerListGroupItem extends StatelessWidget {
     if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
       try {
         final bytes = base64Decode(empleado.fotoBase64!);
-        avatar = CircleAvatar(
-          radius: 23,
-          backgroundColor: AppTheme.bsDark,
-          backgroundImage: MemoryImage(bytes),
+        avatar = Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            border: Border.all(color: AppTheme.bsDark, width: 1.5),
+            image: DecorationImage(
+              image: MemoryImage(bytes),
+              fit: BoxFit.cover,
+            ),
+          ),
         );
       } catch (_) {
         avatar = _buildInitialsAvatar();
@@ -386,13 +385,13 @@ class _WorkerListGroupItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       color: AppTheme.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${empleado.puesto} · ${empleado.cuadrilla}',
+                    '${empleado.puesto}, ${empleado.cuadrilla}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -407,7 +406,7 @@ class _WorkerListGroupItem extends StatelessWidget {
                         child: BsBadge(
                           text: !hasCheck
                               ? 'Sin checada hoy'
-                              : '${lastAsistencia!.tipo} · ${timeFormat.format(lastAsistencia!.timestamp)}',
+                              : '${lastAsistencia!.tipo} ${timeFormat.format(lastAsistencia!.timestamp)}',
                           variant: !hasCheck
                               ? BsVariant.secondary
                               : isEntrada
@@ -430,23 +429,23 @@ class _WorkerListGroupItem extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: AppTheme.bsPrimary,
-                borderRadius: BorderRadius.circular(AppTheme.bsRadius),
+                border: Border.all(color: AppTheme.bsDark, width: 1.5),
               ),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.face_retouching_natural_rounded,
-                    color: Colors.white,
+                    color: AppTheme.bsAccentInk,
                     size: 18,
                   ),
                   SizedBox(width: 4),
                   Text(
                     'Checar',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppTheme.bsAccentInk,
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
@@ -459,14 +458,19 @@ class _WorkerListGroupItem extends StatelessWidget {
   }
 
   Widget _buildInitialsAvatar() {
-    return CircleAvatar(
-      radius: 23,
-      backgroundColor: AppTheme.bsDark,
+    return Container(
+      width: 46,
+      height: 46,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppTheme.bsDark,
+        border: Border.all(color: AppTheme.bsDark, width: 1.5),
+      ),
       child: Text(
         empleado.iniciales,
         style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
+          color: AppTheme.inkOnDark,
+          fontWeight: FontWeight.w800,
           fontSize: 15,
         ),
       ),

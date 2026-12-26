@@ -29,11 +29,11 @@ class HomeScreen extends StatelessWidget {
             Icon(Icons.domain_verification_rounded, size: 22),
             SizedBox(width: 8),
             Text(
-              'ConstructCheck',
+              'CONSTRUCTCHECK',
               style: TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.1,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.4,
               ),
             ),
           ],
@@ -52,14 +52,14 @@ class HomeScreen extends StatelessWidget {
       ),
       body: Column(
         children: [
-          // Bootstrap sub-navbar / obra status strip
+          // Formwork concrete site-board header bar
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: const BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.cardBg,
               border: Border(
-                bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                bottom: BorderSide(color: AppTheme.bsDark, width: 2.5),
               ),
             ),
             child: Row(
@@ -67,9 +67,9 @@ class HomeScreen extends StatelessWidget {
                 const Icon(
                   Icons.location_on_outlined,
                   size: 18,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textPrimary,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -79,13 +79,13 @@ class HomeScreen extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
                           color: AppTheme.textPrimary,
                         ),
                       ),
                       Text(
-                        'Turno ${obra.horaEntrada} – ${obra.horaSalida} · ${provider.empleadosObraActiva.length} trabajadores',
+                        'Turno ${obra.horaEntrada} a ${obra.horaSalida}, ${provider.empleadosObraActiva.length} trabajadores',
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.textSecondary,
@@ -106,7 +106,6 @@ class HomeScreen extends StatelessWidget {
                       : hasGps
                           ? BsVariant.danger
                           : BsVariant.warning,
-                  pill: true,
                 ),
               ],
             ),
@@ -114,21 +113,22 @@ class HomeScreen extends StatelessWidget {
 
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Portal de Acceso',
+                    'PORTAL DE ACCESO',
                     style: TextStyle(
                       fontSize: 22,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w900,
                       color: AppTheme.textPrimary,
+                      letterSpacing: 0.2,
                     ),
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Selecciona el tipo de usuario para abrir tu módulo correspondiente.',
+                    'Selecciona tu perfil para abrir el módulo correspondiente.',
                     style: TextStyle(
                       fontSize: 13.5,
                       color: AppTheme.textSecondary,
@@ -136,7 +136,6 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
 
-                  // Active session banner if signed in as Capataz or Admin
                   if (role != UserRole.kiosco) ...[
                     BsAlert(
                       variant: BsVariant.info,
@@ -151,39 +150,39 @@ class HomeScreen extends StatelessWidget {
                         ),
                         child: const Text(
                           'Salir',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                   ],
 
-                  // 1. TRABAJADOR
+                  // 1. TRABAJADOR (Single primary safety-orange signal on screen)
                   _RoleCard(
-                    title: 'Trabajador',
+                    title: 'TRABAJADOR',
                     badgeText: 'Quiosco Biométrico',
                     badgeVariant: BsVariant.success,
-                    accentColor: AppTheme.bsSuccess,
+                    accentColor: AppTheme.bsPrimary,
                     icon: Icons.badge_outlined,
                     description:
-                        'Registra tu entrada o salida diaria con validación facial 3D y verificación de geocerca.',
+                        'Registra tu entrada o salida diaria con validación facial 3D y geocerca GPS.',
                     buttonLabel: 'Ingresar como Trabajador',
-                    buttonColor: AppTheme.bsSuccess,
+                    isPrimaryAction: true,
                     onPressed: () => context.push('/kiosco'),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
                   // 2. CAPATAZ
                   _RoleCard(
-                    title: 'Capataz',
+                    title: 'CAPATAZ',
                     badgeText: 'Operación de Obra',
-                    badgeVariant: BsVariant.primary,
-                    accentColor: AppTheme.bsPrimary,
+                    badgeVariant: BsVariant.info,
+                    accentColor: AppTheme.bsDark,
                     icon: Icons.engineering_outlined,
                     description:
-                        'Da de alta personal con 5 fotos faciales, ajusta geocerca/horarios y revisa asistencias.',
+                        'Da de alta personal con 5 fotos faciales, ajusta la geocerca y consulta asistencias.',
                     buttonLabel: 'Ingresar como Capataz',
-                    buttonColor: AppTheme.bsPrimary,
+                    isPrimaryAction: false,
                     onPressed: () {
                       if (role == UserRole.capataz || role == UserRole.admin) {
                         context.go('/capataz');
@@ -192,19 +191,19 @@ class HomeScreen extends StatelessWidget {
                       }
                     },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
                   // 3. ADMINISTRADOR
                   _RoleCard(
-                    title: 'Administrador',
+                    title: 'ADMINISTRADOR',
                     badgeText: 'Control Multi-Obra',
                     badgeVariant: BsVariant.dark,
                     accentColor: AppTheme.bsDark,
                     icon: Icons.admin_panel_settings_outlined,
                     description:
-                        'Gestiona obras y personal, audita excepciones, sincroniza registros y abre el Dashboard Web.',
+                        'Gestiona obras y personal, audita excepciones, sincroniza registros y abre el portal web.',
                     buttonLabel: 'Ingresar como Administrador',
-                    buttonColor: AppTheme.bsDark,
+                    isPrimaryAction: false,
                     onPressed: () {
                       if (role == UserRole.admin) {
                         context.go('/admin');
@@ -212,18 +211,6 @@ class HomeScreen extends StatelessWidget {
                         context.push('/login?rol=admin');
                       }
                     },
-                  ),
-
-                  const SizedBox(height: 22),
-                  const Divider(),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'ConstructCheck v2.1 · Control de Asistencia Biométrica en Obra',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.textSecondary,
-                    ),
                   ),
                 ],
               ),
@@ -243,7 +230,7 @@ class _RoleCard extends StatelessWidget {
   final IconData icon;
   final String description;
   final String buttonLabel;
-  final Color buttonColor;
+  final bool isPrimaryAction;
   final VoidCallback onPressed;
 
   const _RoleCard({
@@ -254,7 +241,7 @@ class _RoleCard extends StatelessWidget {
     required this.icon,
     required this.description,
     required this.buttonLabel,
-    required this.buttonColor,
+    required this.isPrimaryAction,
     required this.onPressed,
   });
 
@@ -264,22 +251,22 @@ class _RoleCard extends StatelessWidget {
       topAccentColor: accentColor,
       header: Row(
         children: [
-          Icon(icon, size: 20, color: accentColor),
+          Icon(icon, size: 20, color: AppTheme.textPrimary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               title,
               style: const TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w900,
                 color: AppTheme.textPrimary,
+                letterSpacing: 0.2,
               ),
             ),
           ),
           BsBadge(
             text: badgeText,
             variant: badgeVariant,
-            pill: true,
           ),
         ],
       ),
@@ -291,20 +278,30 @@ class _RoleCard extends StatelessWidget {
             style: const TextStyle(
               fontSize: 13.5,
               color: AppTheme.textSecondary,
-              height: 1.35,
+              height: 1.4,
             ),
           ),
           const SizedBox(height: 14),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: buttonColor,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 48),
+          if (isPrimaryAction)
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.bsPrimary,
+                foregroundColor: AppTheme.bsAccentInk,
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              onPressed: onPressed,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+              label: Text(buttonLabel),
+            )
+          else
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              onPressed: onPressed,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+              label: Text(buttonLabel),
             ),
-            onPressed: onPressed,
-            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: Text(buttonLabel),
-          ),
         ],
       ),
     );

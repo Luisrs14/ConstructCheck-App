@@ -475,8 +475,8 @@ class _EscanerScreenState extends State<EscanerScreen> {
       primaryInstruction = 'Quédate quieto mirando de frente';
     } else if (isStepTransition) {
       primaryInstruction = _analysis.currentStepNumber < 4
-          ? '✓ Bien (${_analysis.currentStepNumber}/4) · Siguiente...'
-          : '✓ Listo (4/4) · Mira de frente';
+          ? '✓ Bien (${_analysis.currentStepNumber}/4), siguiente…'
+          : '✓ Listo (4/4), mira de frente';
     } else if (_analysis.targetDirection != null) {
       primaryInstruction =
           '${_analysis.targetDirection!.instruction} (${_analysis.currentStepNumber}/4)';
@@ -507,7 +507,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Fuera de geocerca — registro bloqueado',
+                      'Fuera de geocerca: registro bloqueado',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
@@ -745,7 +745,10 @@ class _EscanerScreenState extends State<EscanerScreen> {
             top: false,
             child: Container(
               width: double.infinity,
-              color: Colors.white,
+              decoration: const BoxDecoration(
+                color: AppTheme.cardBg,
+                border: Border(top: BorderSide(color: AppTheme.bsDark, width: 2)),
+              ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -883,8 +886,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
                             backgroundColor: AppTheme.orangeAction,
                             disabledBackgroundColor:
                                 AppTheme.orangeAction.withValues(alpha: 0.35),
-                            foregroundColor: Colors.white,
-                            disabledForegroundColor: Colors.white70,
+                            foregroundColor: AppTheme.bsAccentInk,
+                            disabledForegroundColor:
+                                AppTheme.bsAccentInk.withValues(alpha: 0.6),
                             minimumSize: const Size(double.infinity, 58),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),

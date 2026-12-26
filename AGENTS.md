@@ -3,15 +3,15 @@
 Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y sesiones locales para conservar todo el contexto, arquitectura y preferencias del proyecto **ConstructCheck: Sistema Móvil de Control de Asistencia**.
 
 ## 1. Resumen del Proyecto
-- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.1.0+13` (`pubspec.yaml`).
+- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.2.0+14` (`pubspec.yaml`).
 - **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous).
   - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados`, `asistencias`, `dev_tickets`.
   - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), PIN local de obra `123456` (hash SHA-256).
 - **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (reportes inteligentes con Recharts, exportación a Excel `.xlsx` en 5 hojas con SheetJS, portal Admin↔Dev `dev_tickets`, enlazado y compartible por WhatsApp desde `AdminScreen`).
 - **Repositorio GitHub:** `https://github.com/Luisrs14/ConstructCheck-App.git` (rama principal `main`).
 
-## 2. Arquitectura y Funcionalidades Actuales (`v2.1.0`)
-- **Diseño Visual (Bootstrap 5):** Paleta y componentes estilo Bootstrap 5 en `lib/theme/app_theme.dart` y `lib/widgets/bootstrap_components.dart` (`#212529` navbar dark, `#0D6EFD` primary, `#198754` success, `#DC3545` danger, `#F8F9FA` fondo claro, bordes `1px` `#DEE2E6`, radio `6px`, `.card-header`, `.list-group`, `.alert`, `.badge`).
+## 2. Arquitectura y Funcionalidades Actuales (`v2.2.0`)
+- **Diseño Visual Unificado (Hallmark Formwork — `cast` pour):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) comparten el sistema **Formwork** de Hallmark (`0 FAIL, 0 REFLEX` en `sloplint.mjs`): papel concreto cálido (`#DAD7D0` / `oklch(74% 0.008 80)`), placas claras (`#EBE8E1` / `oklch(82% 0.007 80)`), tinta arquitectónica (`#18191C`), esquinas rectas (`radius: 0`), sombra proyectada dura (`4px`/`6px`), señal naranja de seguridad (`#EB6414` / `oklch(66% 0.21 38)` con tinta oscura de alto contraste), tipografía `Oswald` + `Archivo` + `Archivo Narrow` (web) y sin clichés de IA.
 - **Navegación (`lib/router/app_router.dart`):**
   - `/` (`HomeScreen`): Pantalla principal con los **3 perfiles** (**Trabajador**, **Capataz**, **Administrador**).
   - `/kiosco` (`KioscoScreen`): Directorio de personal de la obra activa, monitor GPS de geocerca y selector de simulación GPS para interiores.

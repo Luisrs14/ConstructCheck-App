@@ -40,14 +40,14 @@ class GeofenceBanner extends StatelessWidget {
           ? 'Dentro de geocerca (GPS simulado)'
           : 'Dentro de geocerca permitida';
       subtitle =
-          'Distancia: ${distanceMeters!.toStringAsFixed(1)} m · Radio máximo: ${obra.radioMetros.toStringAsFixed(0)} m';
+          'Distancia: ${distanceMeters!.toStringAsFixed(1)} m, radio máximo: ${obra.radioMetros.toStringAsFixed(0)} m';
     } else if (hasFix) {
       variant = BsVariant.danger;
       iconColor = AppTheme.bsDangerText;
       icon = Icons.error_outline_rounded;
-      title = 'Fuera de geocerca — registro bloqueado';
+      title = 'Fuera de geocerca: registro bloqueado';
       subtitle =
-          'Distancia: ${distanceMeters!.toStringAsFixed(1)} m (Máximo: ${obra.radioMetros.toStringAsFixed(0)} m)';
+          'Distancia: ${distanceMeters!.toStringAsFixed(1)} m (máximo: ${obra.radioMetros.toStringAsFixed(0)} m)';
     } else {
       variant = BsVariant.warning;
       iconColor = AppTheme.bsWarningText;
@@ -58,7 +58,7 @@ class GeofenceBanner extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
       child: BsAlert(
         variant: variant,
         icon: icon,
