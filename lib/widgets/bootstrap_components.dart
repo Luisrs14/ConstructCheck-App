@@ -1,9 +1,60 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 
 enum BsVariant { primary, success, warning, danger, info, dark, secondary }
 
-/// Hallmark Formwork cast-edge status badge (high-contrast >= 4.5:1)
+/// Tactile press micro-interaction wrapper (inspired by Micro_Interacciones)
+class TactileScale extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final double pressedScale;
+  final BorderRadius? borderRadius;
+
+  const TactileScale({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.pressedScale = 0.975,
+    this.borderRadius,
+  });
+
+  @override
+  State<TactileScale> createState() => _TactileScaleState();
+}
+
+class _TactileScaleState extends State<TactileScale> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: widget.onTap != null ? (_) => _setPressed(true) : null,
+      onTapUp: widget.onTap != null
+          ? (_) {
+              _setPressed(false);
+              HapticFeedback.selectionClick();
+              widget.onTap?.call();
+            }
+          : null,
+      onTapCancel: () => _setPressed(false),
+      child: AnimatedScale(
+        scale: _pressed ? widget.pressedScale : 1.0,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Modern Hallmark Ink pill status badge (high-contrast >= 4.5:1)
 class BsBadge extends StatelessWidget {
   final String text;
   final BsVariant variant;
@@ -14,7 +65,7 @@ class BsBadge extends StatelessWidget {
     super.key,
     required this.text,
     this.variant = BsVariant.secondary,
-    this.pill = false,
+    this.pill = true,
     this.icon,
   });
 
@@ -22,9 +73,9 @@ class BsBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final (bg, fg, border) = switch (variant) {
       BsVariant.primary => (
-          AppTheme.bsPrimary,
-          AppTheme.bsAccentInk,
-          AppTheme.bsDark,
+          AppTheme.bsAccentSoft,
+          AppTheme.bsAccentSoftInk,
+          AppTheme.bsSuccessBorder,
         ),
       BsVariant.success => (
           AppTheme.bsSuccessSoft,
@@ -52,23 +103,27 @@ class BsBadge extends StatelessWidget {
           AppTheme.bsDark,
         ),
       BsVariant.secondary => (
-          AppTheme.cardHeaderBg,
-          AppTheme.textPrimary,
+          AppTheme.wellBg,
+          AppTheme.textSecondary,
           AppTheme.borderSubtle,
         ),
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: EdgeInsets.symmetric(
+        horizontal: pill ? 10 : 8,
+        vertical: 4,
+      ),
       decoration: BoxDecoration(
         color: bg,
+        borderRadius: BorderRadius.circular(pill ? 999 : 6),
         border: Border.all(color: border, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 13, color: fg),
+            Icon(icon, size: 12.5, color: fg),
             const SizedBox(width: 4),
           ],
           Flexible(
@@ -79,7 +134,7 @@ class BsBadge extends StatelessWidget {
               style: TextStyle(
                 color: fg,
                 fontSize: 11.5,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -89,7 +144,7 @@ class BsBadge extends StatelessWidget {
   }
 }
 
-/// Hallmark Formwork cast-edge alert container
+/// Clean modern hairline alert banner
 class BsAlert extends StatelessWidget {
   final BsVariant variant;
   final String? title;
@@ -112,9 +167,9 @@ class BsAlert extends StatelessWidget {
   Widget build(BuildContext context) {
     final (bg, border, fg) = switch (variant) {
       BsVariant.primary => (
-          AppTheme.bsPrimarySoft,
-          AppTheme.bsPrimaryBorder,
-          AppTheme.bsPrimaryText,
+          AppTheme.bsAccentSoft,
+          AppTheme.bsSuccessBorder,
+          AppTheme.bsAccentSoftInk,
         ),
       BsVariant.success => (
           AppTheme.bsSuccessSoft,
@@ -138,23 +193,24 @@ class BsAlert extends StatelessWidget {
         ),
       BsVariant.dark || BsVariant.secondary => (
           AppTheme.cardBg,
-          AppTheme.bsDark,
+          AppTheme.borderSubtle,
           AppTheme.textPrimary,
         ),
     };
 
     return Container(
       margin: margin,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: bg,
-        border: Border.all(color: border, width: 2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border, width: 1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (icon != null) ...[
-            Icon(icon, color: fg, size: 20),
+            Icon(icon, color: fg, size: 19),
             const SizedBox(width: 10),
           ],
           Expanded(
@@ -167,7 +223,7 @@ class BsAlert extends StatelessWidget {
                     title!,
                     style: TextStyle(
                       color: fg,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 13.5,
                     ),
                   ),
@@ -194,7 +250,7 @@ class BsAlert extends StatelessWidget {
   }
 }
 
-/// Hallmark Formwork cast concrete plate with hard offset shadow
+/// Clean modern Bento/Ink card with hairline 1px border & airy elevation
 class BsCard extends StatelessWidget {
   final Widget? header;
   final Widget body;
@@ -216,22 +272,22 @@ class BsCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.cardBg,
-        border: Border.all(color: AppTheme.bsDark, width: 2),
+        borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
+        border: Border.all(color: AppTheme.borderSubtle, width: 1),
         boxShadow: AppTheme.bsShadowSm,
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (topAccentColor != null)
-            Container(height: 4, color: topAccentColor),
           if (header != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: const BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
-                  bottom: BorderSide(color: AppTheme.bsDark, width: 1.5),
+                  bottom: BorderSide(color: AppTheme.ruleHair, width: 1),
                 ),
               ),
               child: header,
@@ -246,7 +302,7 @@ class BsCard extends StatelessWidget {
               decoration: const BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
-                  top: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                  top: BorderSide(color: AppTheme.ruleHair, width: 1),
                 ),
               ),
               child: footer,

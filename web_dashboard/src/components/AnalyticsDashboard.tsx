@@ -51,7 +51,7 @@ interface AnalyticsDashboardProps {
   enrichedAsistencias: EnrichedAsistencia[];
 }
 
-const PIE_COLORS = ['#18191c', '#e65c14', '#2a6f4c', '#2c5d99', '#996b1f', '#575551'];
+const PIE_COLORS = ['#141414', '#0e7c73', '#4b5563', '#0f766e', '#9a6b1f', '#737373'];
 
 export function AnalyticsDashboard({
   user,
@@ -162,7 +162,7 @@ export function AnalyticsDashboard({
               <button
                 key={key}
                 type="button"
-                className={`preset-btn ${filters.preset === key ? 'active' : ''}`}
+                className={`preset-tab ${filters.preset === key ? 'active' : ''}`}
                 onClick={() => applyPreset(key)}
               >
                 {label}
@@ -292,12 +292,12 @@ export function AnalyticsDashboard({
         </div>
       </div>
 
-      {/* KPIs */}
-      <div className="kpi-grid">
-        <div className="kpi-card">
+      {/* Asymmetric Bento Grid: KPIs + Executive Insights */}
+      <div className="bento-overview">
+        <div className="kpi-card bento-total">
           <div className="kpi-header">
-            <span>Registros Filtrados</span>
-            <Filter size={17} aria-hidden="true" />
+            <span>Registros filtrados</span>
+            <Filter size={16} aria-hidden="true" />
           </div>
           <div className="kpi-value">{metrics.totalRegistros}</div>
           <div className="kpi-sub">
@@ -305,19 +305,10 @@ export function AnalyticsDashboard({
           </div>
         </div>
 
-        <div className="kpi-card">
-          <div className="kpi-header">
-            <span>Agentes Activos</span>
-            <Users size={17} aria-hidden="true" />
-          </div>
-          <div className="kpi-value">{metrics.agentesActivos}</div>
-          <div className="kpi-sub">de {empleados.length} registrados en obra</div>
-        </div>
-
-        <div className="kpi-card">
+        <div className="kpi-card bento-puntualidad">
           <div className="kpi-header">
             <span>Puntualidad</span>
-            <Clock size={17} aria-hidden="true" />
+            <Clock size={16} aria-hidden="true" />
           </div>
           <div className="kpi-value kpi-value-success">
             {metrics.puntualidadPct}%
@@ -325,22 +316,31 @@ export function AnalyticsDashboard({
           <div className="kpi-sub">{metrics.totalRetardos} retardo(s) &gt;10 min</div>
         </div>
 
-        <div className="kpi-card">
+        <div className="kpi-card bento-agentes">
           <div className="kpi-header">
-            <span>Confianza Biométrica</span>
-            <ScanFace size={17} aria-hidden="true" />
+            <span>Agentes activos</span>
+            <Users size={16} aria-hidden="true" />
+          </div>
+          <div className="kpi-value">{metrics.agentesActivos}</div>
+          <div className="kpi-sub">de {empleados.length} registrados en obra</div>
+        </div>
+
+        <div className="kpi-card bento-biometria">
+          <div className="kpi-header">
+            <span>Confianza biométrica</span>
+            <ScanFace size={16} aria-hidden="true" />
           </div>
           <div className="kpi-value">{metrics.confianzaPromedio}%</div>
           <div className="kpi-sub">GPS prom: {metrics.distanciaPromedio} m</div>
         </div>
 
-        <div className="kpi-card">
+        <div className="kpi-card bento-auditoria">
           <div className="kpi-header">
-            <span>Auditoría Manual</span>
+            <span>Auditoría manual</span>
             {metrics.editadosAuditoria > 0 ? (
-              <AlertTriangle size={17} aria-hidden="true" />
+              <AlertTriangle size={16} aria-hidden="true" />
             ) : (
-              <CheckCircle2 size={17} aria-hidden="true" />
+              <CheckCircle2 size={16} aria-hidden="true" />
             )}
           </div>
           <div
@@ -350,18 +350,17 @@ export function AnalyticsDashboard({
           </div>
           <div className="kpi-sub">Registros con edición auditada</div>
         </div>
-      </div>
 
-      {/* Automatic Executive Insights */}
-      <div className="insights-box">
-        <div className="insights-title">
-          <Sparkles size={17} /> Resumen Inteligente del Periodo Seleccionado
+        <div className="insights-box bento-insights">
+          <div className="insights-title">
+            <Sparkles size={16} aria-hidden="true" /> Resumen inteligente del periodo
+          </div>
+          <ul className="insights-list">
+            {insights.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
         </div>
-        <ul className="insights-list">
-          {insights.map((text, i) => (
-            <li key={i}>{text}</li>
-          ))}
-        </ul>
       </div>
 
       {/* Smart Interactive Charts */}

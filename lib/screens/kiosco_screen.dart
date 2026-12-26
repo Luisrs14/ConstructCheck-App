@@ -46,6 +46,12 @@ class _KioscoScreenState extends State<KioscoScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: AppTheme.cardBg,
+        foregroundColor: AppTheme.textPrimary,
+        surfaceTintColor: Colors.transparent,
+        shape: const Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+        ),
         leading: IconButton(
           tooltip: 'Volver al Inicio',
           icon: const Icon(Icons.arrow_back_rounded),
@@ -59,16 +65,17 @@ class _KioscoScreenState extends State<KioscoScreen> {
               obra.nombre,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.inkOnDark,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+                letterSpacing: -0.2,
               ),
             ),
             Text(
-              'Quiosco Trabajador (${obra.horaEntrada} a ${obra.horaSalida})',
+              'Quiosco (${obra.horaEntrada} a ${obra.horaSalida})',
               style: const TextStyle(
                 fontSize: 11.5,
-                color: Color(0xFFC2BFB6),
+                color: AppTheme.textSecondary,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -89,10 +96,10 @@ class _KioscoScreenState extends State<KioscoScreen> {
             icon: Icon(
               provider.simulateGpsInObra
                   ? Icons.gps_fixed_rounded
-                  : Icons.more_vert_rounded,
+                  : Icons.more_horiz_rounded,
               color: provider.simulateGpsInObra
-                  ? AppTheme.bsPrimary
-                  : AppTheme.inkOnDark,
+                  ? AppTheme.bsAccent
+                  : AppTheme.textPrimary,
             ),
             onSelected: (value) {
               if (value == 'toggle_sim') {
@@ -146,13 +153,14 @@ class _KioscoScreenState extends State<KioscoScreen> {
             onRefresh: provider.refreshLocation,
           ),
 
-          // Indoor GPS simulation bar (cast surface)
+          // Modern subtle GPS simulation switch row
           Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
             decoration: BoxDecoration(
               color: AppTheme.cardBg,
-              border: Border.all(color: AppTheme.bsDark, width: 1.5),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.borderSubtle, width: 1),
             ),
             child: Row(
               children: [
@@ -167,21 +175,21 @@ class _KioscoScreenState extends State<KioscoScreen> {
                     'Simular GPS en Obra (pruebas interiores)',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: AppTheme.textPrimary,
-                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
                 Switch.adaptive(
                   value: provider.simulateGpsInObra,
-                  activeTrackColor: AppTheme.bsSuccess,
+                  activeTrackColor: AppTheme.bsAccent,
                   onChanged: provider.toggleSimulateGps,
                 ),
               ],
             ),
           ),
 
-          // Search Field
+          // Clean ReUI search input
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: TextField(
@@ -189,11 +197,11 @@ class _KioscoScreenState extends State<KioscoScreen> {
               onChanged: (value) => setState(() => _query = value),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: 'Buscar trabajador por nombre, puesto o cuadrilla…',
+                hintText: 'Buscar por nombre, puesto o cuadrilla…',
                 prefixIcon: const Icon(
                   Icons.search_rounded,
-                  size: 20,
-                  color: AppTheme.textPrimary,
+                  size: 19,
+                  color: AppTheme.textSecondary,
                 ),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
@@ -209,47 +217,50 @@ class _KioscoScreenState extends State<KioscoScreen> {
             ),
           ),
 
-          // Cast Concrete Plate for Worker List
+          // Modern ReUI clean table/list container
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Container(
                 decoration: BoxDecoration(
                   color: AppTheme.cardBg,
-                  border: Border.all(color: AppTheme.bsDark, width: 2),
+                  borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
+                  border: Border.all(color: AppTheme.borderSubtle, width: 1),
                   boxShadow: AppTheme.bsShadowSm,
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
+                        horizontal: 16,
+                        vertical: 11,
                       ),
                       decoration: const BoxDecoration(
                         color: AppTheme.cardHeaderBg,
                         border: Border(
-                          bottom: BorderSide(color: AppTheme.bsDark, width: 2),
+                          bottom: BorderSide(color: AppTheme.ruleHair, width: 1),
                         ),
                       ),
                       child: Row(
                         children: [
                           const Text(
-                            'PERSONAL EN OBRA',
+                            'Personal en obra',
                             style: TextStyle(
                               fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: AppTheme.textPrimary,
                             ),
                           ),
                           const SizedBox(width: 8),
                           BsBadge(
                             text: '${filteredWorkers.length}',
-                            variant: BsVariant.dark,
+                            variant: BsVariant.secondary,
+                            pill: true,
                           ),
                           const Spacer(),
                           const Text(
-                            'Selecciona tu nombre',
+                            'Toca para checar',
                             style: TextStyle(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
@@ -269,7 +280,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                                   children: [
                                     const Icon(
                                       Icons.person_search_outlined,
-                                      size: 44,
+                                      size: 42,
                                       color: AppTheme.textSecondary,
                                     ),
                                     const SizedBox(height: 10),
@@ -315,12 +326,12 @@ class _KioscoScreenState extends State<KioscoScreen> {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
           decoration: const BoxDecoration(
             color: AppTheme.cardBg,
-            border: Border(top: BorderSide(color: AppTheme.bsDark, width: 2)),
+            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
           ),
           child: OutlinedButton.icon(
             onPressed: () => context.go('/'),
-            icon: const Icon(Icons.switch_account_outlined, size: 19),
-            label: const Text('Cambiar Tipo de Usuario (Inicio)'),
+            icon: const Icon(Icons.switch_account_outlined, size: 18),
+            label: const Text('Cambiar perfil'),
           ),
         ),
       ),
@@ -349,15 +360,13 @@ class _WorkerListGroupItem extends StatelessWidget {
     if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
       try {
         final bytes = base64Decode(empleado.fotoBase64!);
-        avatar = Container(
-          width: 46,
-          height: 46,
-          decoration: BoxDecoration(
-            border: Border.all(color: AppTheme.bsDark, width: 1.5),
-            image: DecorationImage(
-              image: MemoryImage(bytes),
-              fit: BoxFit.cover,
-            ),
+        avatar = ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.memory(
+            bytes,
+            width: 44,
+            height: 44,
+            fit: BoxFit.cover,
           ),
         );
       } catch (_) {
@@ -367,7 +376,8 @@ class _WorkerListGroupItem extends StatelessWidget {
       avatar = _buildInitialsAvatar();
     }
 
-    return InkWell(
+    return TactileScale(
+      pressedScale: 0.985,
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -384,9 +394,10 @@ class _WorkerListGroupItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
                       color: AppTheme.textPrimary,
+                      letterSpacing: -0.1,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -426,26 +437,26 @@ class _WorkerListGroupItem extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: AppTheme.bsPrimary,
-                border: Border.all(color: AppTheme.bsDark, width: 1.5),
+                color: AppTheme.bsDark,
+                borderRadius: BorderRadius.circular(10),
               ),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.face_retouching_natural_rounded,
-                    color: AppTheme.bsAccentInk,
-                    size: 18,
+                    color: AppTheme.inkOnDark,
+                    size: 16,
                   ),
-                  SizedBox(width: 4),
+                  SizedBox(width: 5),
                   Text(
                     'Checar',
                     style: TextStyle(
-                      color: AppTheme.bsAccentInk,
+                      color: AppTheme.inkOnDark,
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -459,19 +470,20 @@ class _WorkerListGroupItem extends StatelessWidget {
 
   Widget _buildInitialsAvatar() {
     return Container(
-      width: 46,
-      height: 46,
+      width: 44,
+      height: 44,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppTheme.bsDark,
-        border: Border.all(color: AppTheme.bsDark, width: 1.5),
+        color: AppTheme.wellBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle, width: 1),
       ),
       child: Text(
         empleado.iniciales,
         style: const TextStyle(
-          color: AppTheme.inkOnDark,
-          fontWeight: FontWeight.w800,
-          fontSize: 15,
+          color: AppTheme.textPrimary,
+          fontWeight: FontWeight.w700,
+          fontSize: 14.5,
         ),
       ),
     );

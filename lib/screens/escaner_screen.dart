@@ -747,7 +747,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
               width: double.infinity,
               decoration: const BoxDecoration(
                 color: AppTheme.cardBg,
-                border: Border(top: BorderSide(color: AppTheme.bsDark, width: 2)),
+                border: Border(
+                  top: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                ),
               ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: Column(
@@ -886,9 +888,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
                             backgroundColor: AppTheme.orangeAction,
                             disabledBackgroundColor:
                                 AppTheme.orangeAction.withValues(alpha: 0.35),
-                            foregroundColor: AppTheme.bsAccentInk,
+                            foregroundColor: AppTheme.inkOnDark,
                             disabledForegroundColor:
-                                AppTheme.bsAccentInk.withValues(alpha: 0.6),
+                                AppTheme.inkOnDark.withValues(alpha: 0.65),
                             minimumSize: const Size(double.infinity, 58),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),

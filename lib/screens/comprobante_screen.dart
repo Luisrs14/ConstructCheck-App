@@ -77,8 +77,22 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: AppTheme.cardBg,
+        foregroundColor: AppTheme.textPrimary,
+        surfaceTintColor: Colors.transparent,
+        shape: const Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+        ),
         automaticallyImplyLeading: false,
-        title: const Text('Comprobante Digital'),
+        title: const Text(
+          'Comprobante digital',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary,
+            letterSpacing: -0.2,
+          ),
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 14),
@@ -211,8 +225,8 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
               const SizedBox(height: 10),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.bsPrimary,
-                  foregroundColor: AppTheme.bsAccentInk,
+                  backgroundColor: AppTheme.bsDark,
+                  foregroundColor: AppTheme.inkOnDark,
                   minimumSize: const Size(double.infinity, 48),
                 ),
                 onPressed: () {

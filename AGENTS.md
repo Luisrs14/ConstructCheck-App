@@ -3,15 +3,15 @@
 Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y sesiones locales para conservar todo el contexto, arquitectura y preferencias del proyecto **ConstructCheck: Sistema Móvil de Control de Asistencia**.
 
 ## 1. Resumen del Proyecto
-- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.2.0+14` (`pubspec.yaml`).
+- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.3.0+15` (`pubspec.yaml`).
 - **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous).
   - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados`, `asistencias`, `dev_tickets`.
   - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), PIN local de obra `123456` (hash SHA-256).
 - **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (reportes inteligentes con Recharts, exportación a Excel `.xlsx` en 5 hojas con SheetJS, portal Admin↔Dev `dev_tickets`, enlazado y compartible por WhatsApp desde `AdminScreen`).
 - **Repositorio GitHub:** `https://github.com/Luisrs14/ConstructCheck-App.git` (rama principal `main`).
 
-## 2. Arquitectura y Funcionalidades Actuales (`v2.2.0`)
-- **Diseño Visual Unificado (Hallmark Formwork — `cast` pour):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) comparten el sistema **Formwork** de Hallmark (`0 FAIL, 0 REFLEX` en `sloplint.mjs`): papel concreto cálido (`#DAD7D0` / `oklch(74% 0.008 80)`), placas claras (`#EBE8E1` / `oklch(82% 0.007 80)`), tinta arquitectónica (`#18191C`), esquinas rectas (`radius: 0`), sombra proyectada dura (`4px`/`6px`), señal naranja de seguridad (`#EB6414` / `oklch(66% 0.21 38)` con tinta oscura de alto contraste), tipografía `Oswald` + `Archivo` + `Archivo Narrow` (web) y sin clichés de IA.
+## 2. Arquitectura y Funcionalidades Actuales (`v2.3.0`)
+- **Diseño Visual Moderno Unificado (Hallmark `Ink` + ReUI + Bento Grid + Micro-interacciones):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`, `lib/screens/home_screen.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) comparten el sistema moderno **Hallmark `Ink` (`ink: paper`)** empatado con patrones ReUI/Linear: lienzos claros aireados (`#F6F6F4` / `#FCFCFB`), líneas hairline `1px` (`#E4E4E1`), esquinas suaves (`10px`–`20px`), tinta negra neutra (`#141414`), acento teal cromático (`#0E7C73` / soft `#DCF2EF`), **Bento Grid asimétrico** responsivo, menú lateral claro con alineación óptica `0px` título–icono, selector segmentado animado y micro-interacciones táctiles (`TactileScale`).
 - **Navegación (`lib/router/app_router.dart`):**
   - `/` (`HomeScreen`): Pantalla principal con los **3 perfiles** (**Trabajador**, **Capataz**, **Administrador**).
   - `/kiosco` (`KioscoScreen`): Directorio de personal de la obra activa, monitor GPS de geocerca y selector de simulación GPS para interiores.

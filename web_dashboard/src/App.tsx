@@ -239,7 +239,7 @@ export default function App() {
 
           <button
             type="button"
-            className="menu-toggle menu-toggle-dark"
+            className="menu-toggle"
             onClick={() => setMobileMenuOpen(false)}
             aria-label="Cerrar menú"
           >
@@ -248,12 +248,13 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav" aria-label="Navegación principal">
+          <div className="nav-group-label">Operación</div>
           <button
             type="button"
             className={`nav-item ${activeTab === 'analytics' ? 'active' : ''}`}
             onClick={() => selectTab('analytics')}
           >
-            <BarChart3 size={19} aria-hidden="true" />
+            <BarChart3 size={18} aria-hidden="true" />
             <span>Reportes y Gráficas</span>
           </button>
 
@@ -262,7 +263,7 @@ export default function App() {
             className={`nav-item ${activeTab === 'dev' ? 'active' : ''}`}
             onClick={() => selectTab('dev')}
           >
-            <Wrench size={19} aria-hidden="true" />
+            <Wrench size={18} aria-hidden="true" />
             <span>Canal Dev y Mejoras</span>
             {openTicketCount > 0 && <span className="nav-badge">{openTicketCount}</span>}
           </button>

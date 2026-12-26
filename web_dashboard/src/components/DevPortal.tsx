@@ -207,7 +207,7 @@ export function DevPortal({
             <span>Versión App Móvil</span>
             <Code2 size={17} aria-hidden="true" />
           </div>
-          <div className="kpi-value">v2.2.0</div>
+          <div className="kpi-value">v2.3.0</div>
           <div className="kpi-sub">APK v3, minSdk 29, R8 Ofuscado</div>
         </div>
       </div>
