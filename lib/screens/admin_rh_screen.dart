@@ -77,7 +77,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                       existing == null
                           ? 'Nuevo expediente RH'
                           : 'Expediente RH: ${existing.nombre}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: AppTheme.textPrimary,
@@ -106,7 +106,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                               color: AppTheme.wellBg,
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.person_outline_rounded,
                               color: AppTheme.textSecondary,
                             ),
@@ -354,14 +354,14 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => context.pop(),
         ),
-        title: const Text(
+        title: Text(
           'Recursos Humanos (RH)',
           style: TextStyle(
             fontSize: 17,
@@ -426,7 +426,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                               ),
                               child: Text(
                                 emp.iniciales,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   color: AppTheme.textPrimary,
                                 ),
@@ -439,7 +439,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                               children: [
                                 Text(
                                   emp.nombre,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.textPrimary,
@@ -447,7 +447,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                 ),
                                 Text(
                                   '${emp.puesto}, ${obra?.nombre ?? emp.obraId}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: AppTheme.textSecondary,
                                   ),
@@ -494,7 +494,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                         if ((emp.direccion ?? '').isNotEmpty)
                           Text(
                             'Dirección: ${emp.direccion}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
                             ),
@@ -502,7 +502,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                         if ((emp.contactoEmergenciaNombre ?? '').isNotEmpty)
                           Text(
                             'Emergencia: ${emp.contactoEmergenciaNombre} (${emp.contactoEmergenciaTelefono ?? ''})',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
                             ),
@@ -510,7 +510,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                         if ((emp.permisosResumen ?? '').isNotEmpty)
                           Text(
                             'Permisos: ${emp.permisosResumen}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
                             ),

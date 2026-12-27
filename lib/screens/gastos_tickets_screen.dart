@@ -69,7 +69,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                Text(
                   'Subir ticket de compra / gasto',
                   style: TextStyle(
                     fontSize: 17,
@@ -235,7 +235,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         leading: IconButton(
@@ -244,7 +244,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
         ),
         title: Text(
           widget.isAdminView ? 'Gastos y Tickets' : 'Subir Ticket de Gasto',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
             color: AppTheme.textPrimary,
@@ -271,7 +271,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
             ),
           Expanded(
             child: tickets.isEmpty
-                ? const Center(
+                ? Center(
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
@@ -320,7 +320,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                                     children: [
                                       Text(
                                         g.concepto,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w700,
                                           color: AppTheme.textPrimary,
@@ -328,14 +328,14 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                                       ),
                                       Text(
                                         '${g.empleadoNombre}, ${obra?.nombre ?? g.obraId}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
                                           color: AppTheme.textSecondary,
                                         ),
                                       ),
                                       Text(
                                         dateFmt.format(g.fecha),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11.5,
                                           color: AppTheme.textSecondary,
                                         ),
@@ -345,7 +345,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                                 ),
                                 Text(
                                   '\$${g.monto.toStringAsFixed(2)}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w800,
                                     color: AppTheme.textPrimary,

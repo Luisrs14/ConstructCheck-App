@@ -5,14 +5,9 @@ import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
-import '../widgets/network_status_badge.dart';
 
-/// Clean Index Hub for Administrator linking all 5 interconnected modules:
-/// 1. Asistencias y Obras (Core)
-/// 2. Recursos Humanos (RH)
-/// 3. Activos y Maquinaria (Assets)
-/// 4. Gastos y Tickets de Compra
-/// 5. Avances de Obra y Planeación
+/// Clean Index Hub for Administrator linking all 5 interconnected modules.
+/// Follows unslop rules: plain copy, exception-only badges, full-row touch targets.
 class AdminHubScreen extends StatelessWidget {
   const AdminHubScreen({super.key});
 
@@ -30,16 +25,16 @@ class AdminHubScreen extends StatelessWidget {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         leading: IconButton(
-          tooltip: 'Ir al inicio',
+          tooltip: 'Inicio',
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => context.go('/'),
         ),
-        title: const Text(
-          'Panel Administrador',
+        title: Text(
+          'Administrador',
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
@@ -49,11 +44,11 @@ class AdminHubScreen extends StatelessWidget {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 14),
+            padding: const EdgeInsets.only(right: 12),
             child: Center(
-              child: NetworkStatusBadge(
-                isOnline: provider.isOnline,
-                pendingCount: provider.pendingSyncCount,
+              child: ThemeTogglePill(
+                isDusk: provider.isDuskTheme,
+                onToggle: () => provider.toggleTheme(),
               ),
             ),
           ),
@@ -63,106 +58,72 @@ class AdminHubScreen extends StatelessWidget {
         top: false,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Módulos de gestión',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
-                  letterSpacing: -0.4,
+          child: BsCard(
+            bodyPadding: EdgeInsets.zero,
+            body: Column(
+              children: [
+                _AdminModuleRow(
+                  icon: Icons.fact_check_outlined,
+                  title: 'Asistencias y Obras',
+                  quietCount: '${provider.asistenciasHoyGlobal} hoy',
+                  exceptionText: provider.pendingAuditoriaCount > 0
+                      ? '${provider.pendingAuditoriaCount} auditar'
+                      : null,
+                  exceptionVariant: BsVariant.danger,
+                  onTap: () => context.push('/admin/asistencias'),
                 ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Todos los módulos comparten obras y personal en tiempo real.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppTheme.textSecondary,
+                const Divider(),
+                _AdminModuleRow(
+                  icon: Icons.groups_outlined,
+                  title: 'Recursos Humanos',
+                  quietCount: '${provider.empleados.length}',
+                  onTap: () => context.push('/admin/rh'),
                 ),
-              ),
-              const SizedBox(height: 16),
-
-              BsCard(
-                bodyPadding: EdgeInsets.zero,
-                body: Column(
-                  children: [
-                    _AdminModuleRow(
-                      icon: Icons.fact_check_outlined,
-                      title: 'Asistencias y Obras',
-                      subtitle: 'Control multi-obra, auditoría, sincronización y portal web',
-                      badgeText: provider.pendingAuditoriaCount > 0
-                          ? '${provider.pendingAuditoriaCount} pend.'
-                          : '${provider.asistenciasHoyGlobal} hoy',
-                      badgeVariant: provider.pendingAuditoriaCount > 0
-                          ? BsVariant.danger
-                          : BsVariant.success,
-                      onTap: () => context.push('/admin/asistencias'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.groups_outlined,
-                      title: 'Recursos Humanos (RH)',
-                      subtitle: 'Expediente: foto, dirección, jornada, IMSS, vacaciones y permisos',
-                      badgeText: '${provider.empleados.length}',
-                      badgeVariant: BsVariant.secondary,
-                      onTap: () => context.push('/admin/rh'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.local_shipping_outlined,
-                      title: 'Activos y Maquinaria',
-                      subtitle: 'Camionetas, equipo, kilometraje, fallas y refacciones',
-                      badgeText: provider.activosConFallaCount > 0
-                          ? '${provider.activosConFallaCount} alerta'
-                          : '${provider.activos.length}',
-                      badgeVariant: provider.activosConFallaCount > 0
-                          ? BsVariant.warning
-                          : BsVariant.secondary,
-                      onTap: () => context.push('/admin/activos'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.receipt_long_outlined,
-                      title: 'Gastos y Tickets',
-                      subtitle: 'Comprobantes de compra de trabajadores para facturar o reembolsar',
-                      badgeText: provider.gastosPendientesCount > 0
-                          ? '${provider.gastosPendientesCount} nuevos'
-                          : '${provider.gastosTickets.length}',
-                      badgeVariant: provider.gastosPendientesCount > 0
-                          ? BsVariant.warning
-                          : BsVariant.secondary,
-                      onTap: () => context.push('/admin/gastos'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.architecture_rounded,
-                      title: 'Avances de Obra y Planeación',
-                      subtitle: 'Planeación por fase y capturas de avance por día, semana o mes',
-                      badgeText: '${provider.avancesObra.length}',
-                      badgeVariant: BsVariant.secondary,
-                      onTap: () => context.push('/admin/avances'),
-                    ),
-                  ],
+                const Divider(),
+                _AdminModuleRow(
+                  icon: Icons.local_shipping_outlined,
+                  title: 'Activos y Maquinaria',
+                  quietCount: '${provider.activos.length}',
+                  exceptionText: provider.activosConFallaCount > 0
+                      ? '${provider.activosConFallaCount} alerta'
+                      : null,
+                  exceptionVariant: BsVariant.warning,
+                  onTap: () => context.push('/admin/activos'),
                 ),
-              ),
-            ],
+                const Divider(),
+                _AdminModuleRow(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Gastos y Tickets',
+                  quietCount: '${provider.gastosTickets.length}',
+                  exceptionText: provider.gastosPendientesCount > 0
+                      ? '${provider.gastosPendientesCount} pend.'
+                      : null,
+                  exceptionVariant: BsVariant.warning,
+                  onTap: () => context.push('/admin/gastos'),
+                ),
+                const Divider(),
+                _AdminModuleRow(
+                  icon: Icons.architecture_rounded,
+                  title: 'Avances de Obra',
+                  quietCount: '${provider.avancesObra.length}',
+                  onTap: () => context.push('/admin/avances'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppTheme.cardBg,
             border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
           ),
           child: OutlinedButton.icon(
             onPressed: () => _logout(context),
             icon: const Icon(Icons.logout_rounded, size: 18),
-            label: const Text('Cerrar sesión y volver al inicio'),
+            label: const Text('Cerrar sesión'),
           ),
         ),
       ),
@@ -173,17 +134,17 @@ class AdminHubScreen extends StatelessWidget {
 class _AdminModuleRow extends StatelessWidget {
   final IconData icon;
   final String title;
-  final String subtitle;
-  final String badgeText;
-  final BsVariant badgeVariant;
+  final String quietCount;
+  final String? exceptionText;
+  final BsVariant exceptionVariant;
   final VoidCallback onTap;
 
   const _AdminModuleRow({
     required this.icon,
     required this.title,
-    required this.subtitle,
-    required this.badgeText,
-    required this.badgeVariant,
+    required this.quietCount,
+    this.exceptionText,
+    this.exceptionVariant = BsVariant.warning,
     required this.onTap,
   });
 
@@ -193,7 +154,7 @@ class _AdminModuleRow extends StatelessWidget {
       pressedScale: 0.985,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
         child: Row(
           children: [
             Container(
@@ -207,36 +168,30 @@ class _AdminModuleRow extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                      letterSpacing: -0.1,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.textSecondary,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                  letterSpacing: -0.1,
+                ),
               ),
             ),
             const SizedBox(width: 8),
-            BsBadge(text: badgeText, variant: badgeVariant),
+            if (exceptionText != null)
+              BsBadge(text: exceptionText!, variant: exceptionVariant)
+            else
+              Text(
+                quietCount,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 19,
               color: AppTheme.textSecondary,

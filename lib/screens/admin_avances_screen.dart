@@ -65,7 +65,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                Text(
                   'Registrar avance y captura de obra',
                   style: TextStyle(
                     fontSize: 17,
@@ -125,7 +125,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                 const SizedBox(height: 10),
                 Text(
                   'Avance físico real: ${pctReal.round()}% (Planeado: ${pctPlaneado.round()}%)',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.textPrimary,
@@ -233,14 +233,14 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => context.pop(),
         ),
-        title: const Text(
+        title: Text(
           'Avances y Planeación',
           style: TextStyle(
             fontSize: 17,
@@ -285,7 +285,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
+                          Text(
                             'Sin reportes de avance en este periodo.',
                             style: TextStyle(color: AppTheme.textSecondary),
                           ),
@@ -328,7 +328,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                             ],
                             Text(
                               a.titulo,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w700,
                                 color: AppTheme.textPrimary,
@@ -337,7 +337,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                             const SizedBox(height: 2),
                             Text(
                               '${obra?.nombre ?? a.obraId}, ${dateFmt.format(a.fecha)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary,
                               ),
@@ -379,7 +379,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                               const SizedBox(height: 8),
                               Text(
                                 a.descripcion,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   color: AppTheme.textSecondary,
                                 ),

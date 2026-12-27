@@ -77,11 +77,18 @@ class _ConstructCheckAppState extends State<ConstructCheckApp> {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<AppProvider>.value(
       value: widget.appProvider,
-      child: MaterialApp.router(
-        title: 'ConstructCheck',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.highContrastTheme,
-        routerConfig: _router,
+      child: Consumer<AppProvider>(
+        builder: (context, provider, _) {
+          AppTheme.setDusk(provider.isDuskTheme);
+          return MaterialApp.router(
+            title: 'ConstructCheck',
+            debugShowCheckedModeBanner: false,
+            theme: provider.isDuskTheme
+                ? AppTheme.duskTheme
+                : AppTheme.cosmicLightTheme,
+            routerConfig: _router,
+          );
+        },
       ),
     );
   }

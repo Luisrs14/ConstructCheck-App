@@ -208,7 +208,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Registro Facial (5 Fotos)',
                         style: TextStyle(
                           fontSize: 17,
@@ -219,7 +219,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                       if (widget.workerName != null)
                         Text(
                           widget.workerName!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppTheme.textSecondary,
@@ -231,7 +231,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                 if (_cameras.length > 1)
                   IconButton(
                     tooltip: 'Cambiar cámara frontal/trasera',
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.cameraswitch_rounded,
                       color: AppTheme.navyPrimary,
                     ),
@@ -287,7 +287,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                   child: Text(
                     _poseInstructions[stepIdx],
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w900,
                       color: AppTheme.navyPrimary,
@@ -366,7 +366,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                 ),
                 child: Text(
                   _error!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppTheme.redDanger,
                     fontWeight: FontWeight.w700,
                     fontSize: 12.5,
@@ -374,7 +374,7 @@ class _FaceEnrollmentSheetState extends State<FaceEnrollmentSheet> {
                 ),
               )
             else
-              const Text(
+              Text(
                 'Captura frente (principal) + arriba, abajo, izquierda y derecha para máxima precisión.',
                 textAlign: TextAlign.center,
                 style: TextStyle(

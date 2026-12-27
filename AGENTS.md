@@ -3,15 +3,15 @@
 Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y sesiones locales para conservar todo el contexto, arquitectura y preferencias del proyecto **ConstructCheck: Sistema Móvil de Control de Asistencia**.
 
 ## 1. Resumen del Proyecto
-- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.4.0+16` (`pubspec.yaml`).
+- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.5.0+17` (`pubspec.yaml`).
 - **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous). No mostrar la sigla "UVM" en textos visibles de la interfaz.
   - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados` (con ficha RH extendida), `asistencias`, `activos`, `gastos_tickets`, `avances_obra`, `dev_tickets`, `dev_sprints`.
   - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), `dev@constructcheck.mx` (Dev), PIN local de obra `123456` (hash SHA-256).
 - **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (Index Hub de módulos: Reportes con Recharts y exportación a Excel `.xlsx` en 5 hojas, Recursos Humanos, Activos y Maquinaria, Gastos y Tickets, Avances de Obra, portal Admin↔Dev `dev_tickets`, y módulo **exclusivo de Dev `Sprints y SDLC`** en `dev_sprints` con tabla ReUI limpia y Slide-Over Drawers).
 - **Repositorio GitHub:** `https://github.com/Luisrs14/ConstructCheck-App.git` (rama principal `main`).
 
-## 2. Arquitectura y Funcionalidades Actuales (`v2.4.0`)
-- **Diseño Visual Moderno Unificado (Hallmark `Ink` + ReUI + Bento Grid + Micro-interacciones):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`, `lib/screens/home_screen.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) comparten el sistema moderno **Hallmark `Ink` (`ink: paper`)** empatado con patrones ReUI/Linear: lienzos claros aireados (`#F6F6F4` / `#FCFCFB`), líneas hairline `1px` (`#E4E4E1`), esquinas suaves (`10px`–`20px`), tinta negra neutra (`#141414`), acento teal cromático (`#0E7C73` / soft `#DCF2EF`), tablas limpias con máximo 3 iconos con tooltips + menú `•••`, Slide-Over Drawers, menú lateral claro con alineación óptica `0px` título–icono y micro-interacciones táctiles (`TactileScale`).
+## 2. Arquitectura y Funcionalidades Actuales (`v2.5.0`)
+- **Diseño Visual Moderno Unificado (Dual-Mode `Cosmic Light` + Hallmark `Dusk` + Unslop UI):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`, `lib/screens/home_screen.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) cuentan con selector de tema persistente entre **Cosmic Light** (Hallmark `Ink`) y **Dusk** (Hallmark `Dusk`: pizarra crepuscular `#13141B`/`#1A1B24`, tinta marfil `#F4F1EC`, periwinkle `#A5A8F6`, albaricoque `#EBB98A`, sin sombras) y siguen las reglas de limpieza visual (badges solo para excepciones, filas completas clicables, texto plano sin redundancias, sin bordes izquierdos de color, sin modales anidados, skeleton unificado).
 - **Navegación (`lib/router/app_router.dart`):**
   - `/` (`HomeScreen`): Index minimalista con botón principal inmediato **Check-In Rápido** (`/kiosco`), los 3 perfiles (**Trabajador**, **Capataz**, **Administrador**) y acceso directo **Subir ticket de gasto** (`/gastos/nuevo`).
   - `/kiosco` (`KioscoScreen`): Directorio de personal de la obra activa, monitor GPS de geocerca y selector de simulación GPS para interiores.

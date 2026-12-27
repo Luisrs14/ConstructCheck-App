@@ -6,7 +6,6 @@ import '../models/user_role.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
-import '../widgets/network_status_badge.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -20,6 +19,8 @@ class HomeScreen extends StatelessWidget {
     final double? dist = provider.distanceToActiveObraMeters;
     final bool hasGps = dist != null;
     final bool gpsOk = provider.isWithinGeofence && hasGps;
+    final bool showOfflineException =
+        !provider.isOnline || provider.pendingSyncCount > 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -27,7 +28,7 @@ class HomeScreen extends StatelessWidget {
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 16,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         title: Row(
@@ -40,14 +41,14 @@ class HomeScreen extends StatelessWidget {
                 color: AppTheme.bsDark,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.verified_user_outlined,
                 color: AppTheme.inkOnDark,
                 size: 16,
               ),
             ),
             const SizedBox(width: 10),
-            const Text(
+            Text(
               'ConstructCheck',
               style: TextStyle(
                 fontSize: 16.5,
@@ -60,11 +61,11 @@ class HomeScreen extends StatelessWidget {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 14),
+            padding: const EdgeInsets.only(right: 12),
             child: Center(
-              child: NetworkStatusBadge(
-                isOnline: provider.isOnline,
-                pendingCount: provider.pendingSyncCount,
+              child: ThemeTogglePill(
+                isDusk: provider.isDuskTheme,
+                onToggle: () => provider.toggleTheme(),
               ),
             ),
           ),
@@ -77,7 +78,7 @@ class HomeScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Compact site + GPS header line
+              // Obra header — badges ONLY for exceptions (Rule #6)
               Row(
                 children: [
                   Expanded(
@@ -85,34 +86,35 @@ class HomeScreen extends StatelessWidget {
                       obra.nombre,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 20,
+                      style: TextStyle(
+                        fontSize: 21,
                         fontWeight: FontWeight.w700,
                         color: AppTheme.textPrimary,
                         letterSpacing: -0.4,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  BsBadge(
-                    text: gpsOk
-                        ? 'GPS OK'
-                        : hasGps
-                            ? 'Fuera radio'
-                            : 'Sin GPS',
-                    variant: gpsOk
-                        ? BsVariant.success
-                        : hasGps
-                            ? BsVariant.danger
-                            : BsVariant.warning,
-                  ),
+                  if (!gpsOk) ...[
+                    const SizedBox(width: 8),
+                    BsBadge(
+                      text: hasGps ? 'Fuera radio' : 'Sin GPS',
+                      variant: hasGps ? BsVariant.danger : BsVariant.warning,
+                    ),
+                  ],
+                  if (showOfflineException) ...[
+                    const SizedBox(width: 6),
+                    BsBadge(
+                      text: !provider.isOnline
+                          ? 'Offline'
+                          : '${provider.pendingSyncCount} sync',
+                      variant: BsVariant.warning,
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 16),
 
-              // ============================================================
-              // PRIMARY QUICK ACTION: INSTANT CHECK-IN CAROUSEL
-              // ============================================================
+              // PRIMARY QUICK ACTION: Check-In Rápido
               TactileScale(
                 onTap: () => context.push('/kiosco'),
                 child: Container(
@@ -128,44 +130,31 @@ class HomeScreen extends StatelessWidget {
                   child: Row(
                     children: [
                       Container(
-                        width: 44,
-                        height: 44,
+                        width: 42,
+                        height: 42,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.12),
+                          color: AppTheme.inkOnDark.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.face_retouching_natural_rounded,
                           color: AppTheme.inkOnDark,
-                          size: 24,
+                          size: 22,
                         ),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Check-In Rápido',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.inkOnDark,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Ir al directorio de personal',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: Color(0xFFBDBDB8),
-                              ),
-                            ),
-                          ],
+                      Expanded(
+                        child: Text(
+                          'Check-In Rápido',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.inkOnDark,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.arrow_forward_rounded,
                         color: AppTheme.inkOnDark,
                         size: 22,
@@ -174,14 +163,13 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
 
-              // Active privileged session pill (only if signed in)
               if (role != UserRole.kiosco) ...[
                 BsAlert(
                   variant: BsVariant.info,
                   icon: Icons.verified_user_outlined,
-                  title: 'Sesión: ${role.label}',
+                  title: role.label,
                   message: provider.currentIdentity,
                   trailing: TextButton(
                     onPressed: () => provider.logoutToKiosco(),
@@ -198,20 +186,7 @@ class HomeScreen extends StatelessWidget {
                 const SizedBox(height: 16),
               ],
 
-              // ============================================================
-              // CLEAN INDEX MENU (MINIMAL REUI STYLE)
-              // ============================================================
-              const Padding(
-                padding: EdgeInsets.only(left: 12, bottom: 8),
-                child: Text(
-                  'Perfiles',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ),
+              // Clean Index menu — full rows clickable, plain copy (Rules #2, #4, #5, #8)
               BsCard(
                 bodyPadding: EdgeInsets.zero,
                 body: Column(
@@ -219,14 +194,12 @@ class HomeScreen extends StatelessWidget {
                     _IndexRow(
                       icon: Icons.badge_outlined,
                       title: 'Trabajador',
-                      subtitle: 'Asistencia facial y geocerca',
                       onTap: () => context.push('/kiosco'),
                     ),
                     const Divider(),
                     _IndexRow(
                       icon: Icons.engineering_outlined,
                       title: 'Capataz',
-                      subtitle: 'Alta de personal y operación en obra',
                       onTap: () {
                         if (role == UserRole.capataz || role == UserRole.admin) {
                           context.go('/capataz');
@@ -239,7 +212,6 @@ class HomeScreen extends StatelessWidget {
                     _IndexRow(
                       icon: Icons.admin_panel_settings_outlined,
                       title: 'Administrador',
-                      subtitle: 'Asistencias, RH, activos, gastos y avances',
                       onTap: () {
                         if (role == UserRole.admin) {
                           context.go('/admin');
@@ -251,25 +223,13 @@ class HomeScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
 
-              const Padding(
-                padding: EdgeInsets.only(left: 12, bottom: 8),
-                child: Text(
-                  'Accesos de campo',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ),
               BsCard(
                 bodyPadding: EdgeInsets.zero,
                 body: _IndexRow(
                   icon: Icons.receipt_long_outlined,
                   title: 'Subir ticket de gasto',
-                  subtitle: 'Enviar comprobante de compra a Administración',
                   onTap: () => context.push('/gastos/nuevo'),
                 ),
               ),
@@ -284,13 +244,11 @@ class HomeScreen extends StatelessWidget {
 class _IndexRow extends StatelessWidget {
   final IconData icon;
   final String title;
-  final String subtitle;
   final VoidCallback onTap;
 
   const _IndexRow({
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.onTap,
   });
 
@@ -300,7 +258,7 @@ class _IndexRow extends StatelessWidget {
       pressedScale: 0.985,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
         child: Row(
           children: [
             Container(
@@ -314,32 +272,17 @@ class _IndexRow extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                      letterSpacing: -0.1,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                  letterSpacing: -0.1,
+                ),
               ),
             ),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 20,
               color: AppTheme.textSecondary,

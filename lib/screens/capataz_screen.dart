@@ -144,7 +144,7 @@ class _CapatazScreenState extends State<CapatazScreen>
     if (!_formKey.currentState!.validate()) return;
     if (!_perfilFacialCapturado) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.orangeAction,
           content: Text(
             'Captura primero la foto/perfil facial del trabajador antes de guardar.',
@@ -181,7 +181,7 @@ class _CapatazScreenState extends State<CapatazScreen>
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.greenSuccess,
           content: Text('Empleado registrado en Firestore correctamente.'),
         ),
@@ -236,7 +236,7 @@ class _CapatazScreenState extends State<CapatazScreen>
         _lngCtrl.text = lng.toStringAsFixed(6);
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.greenSuccess,
           content: Text('Coordenadas actualizadas con el GPS actual.'),
         ),
@@ -259,7 +259,7 @@ class _CapatazScreenState extends State<CapatazScreen>
     final lng = double.tryParse(_lngCtrl.text.trim());
     if (lat == null || lng == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.redDanger,
           content: Text('Ingresa coordenadas válidas de latitud y longitud.'),
         ),
@@ -282,7 +282,7 @@ class _CapatazScreenState extends State<CapatazScreen>
       if (!mounted) return;
       setState(() => _isSavingObra = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.greenSuccess,
           content: Text('Geocerca y horarios actualizados en Firestore.'),
         ),
@@ -457,7 +457,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
+                        Text(
                           'Alta de Nuevo Trabajador',
                           style: TextStyle(
                             fontSize: 18,
@@ -468,7 +468,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                         const SizedBox(height: 4),
                         Text(
                           'Se asignará automáticamente a ${obra.nombre} (${obra.id}).',
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppTheme.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
@@ -558,7 +558,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                                             ),
                                           ),
                                           const SizedBox(height: 2),
-                                          const Text(
+                                          Text(
                                             'Captura una fotografía frontal o enrolamiento biométrico.',
                                             style: TextStyle(
                                               fontSize: 12.5,
@@ -605,7 +605,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                           label: const Text('GUARDAR TRABAJADOR EN OBRA'),
                         ),
                         const Divider(height: 32),
-                        const Text(
+                        Text(
                           'Personal en Obra — Mapeo Facial 3D',
                           style: TextStyle(
                             fontSize: 16,
@@ -673,7 +673,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
+                      Text(
                         'Geocerca y Horarios de Obra',
                         style: TextStyle(
                           fontSize: 18,
@@ -684,7 +684,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                       const SizedBox(height: 4),
                       Text(
                         'Configuración activa para ${obra.nombre} (${obra.id}).',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppTheme.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
@@ -736,7 +736,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                                 onChanged: (val) =>
                                     setState(() => _radioMetros = val),
                               ),
-                              const Row(
+                              Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
@@ -858,7 +858,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                         horizontal: 14,
                         vertical: 10,
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           Icon(
                             Icons.lock_outline_rounded,
@@ -881,7 +881,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                     ),
                     Expanded(
                       child: asistencias.isEmpty
-                          ? const Center(
+                          ? Center(
                               child: Text(
                                 'Aún no hay asistencias registradas en esta obra.',
                                 style: TextStyle(
@@ -939,7 +939,7 @@ class _CapatazScreenState extends State<CapatazScreen>
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: Colors.white,
             border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
           ),
@@ -993,7 +993,7 @@ class _KpiTile extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.textSecondary,
@@ -1047,7 +1047,7 @@ class _TimeSelectorCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Text(
                     label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.textSecondary,
@@ -1058,7 +1058,7 @@ class _TimeSelectorCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 timeText,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
                   color: AppTheme.navyPrimary,

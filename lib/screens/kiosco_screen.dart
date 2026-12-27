@@ -49,7 +49,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         leading: IconButton(
@@ -64,7 +64,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
             Text(
               obra.nombre,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AppTheme.textPrimary,
@@ -73,7 +73,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
             ),
             Text(
               'Quiosco (${obra.horaEntrada} a ${obra.horaSalida})',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 color: AppTheme.textSecondary,
                 fontWeight: FontWeight.w500,
@@ -164,13 +164,13 @@ class _KioscoScreenState extends State<KioscoScreen> {
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.science_outlined,
                   size: 16,
                   color: AppTheme.textSecondary,
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Simular GPS en Obra (pruebas interiores)',
                     style: TextStyle(
@@ -198,7 +198,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: 'Buscar por nombre, puesto o cuadrilla…',
-                prefixIcon: const Icon(
+                prefixIcon: Icon(
                   Icons.search_rounded,
                   size: 19,
                   color: AppTheme.textSecondary,
@@ -236,7 +236,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                         horizontal: 16,
                         vertical: 11,
                       ),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppTheme.cardHeaderBg,
                         border: Border(
                           bottom: BorderSide(color: AppTheme.ruleHair, width: 1),
@@ -244,7 +244,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Text(
+                          Text(
                             'Personal en obra',
                             style: TextStyle(
                               fontSize: 13.5,
@@ -259,7 +259,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                             pill: true,
                           ),
                           const Spacer(),
-                          const Text(
+                          Text(
                             'Toca para checar',
                             style: TextStyle(
                               fontSize: 12,
@@ -278,7 +278,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.person_search_outlined,
                                       size: 42,
                                       color: AppTheme.textSecondary,
@@ -289,7 +289,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                                           ? 'No hay trabajadores cargados para ${obra.nombre}.'
                                           : 'Sin coincidencias para "$_query".',
                                       textAlign: TextAlign.center,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
                                         color: AppTheme.textSecondary,
                                       ),
@@ -324,7 +324,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppTheme.cardBg,
             border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
           ),
@@ -393,7 +393,7 @@ class _WorkerListGroupItem extends StatelessWidget {
                     empleado.nombre,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.textPrimary,
@@ -405,7 +405,7 @@ class _WorkerListGroupItem extends StatelessWidget {
                     '${empleado.puesto}, ${empleado.cuadrilla}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       color: AppTheme.textSecondary,
                     ),
@@ -442,7 +442,7 @@ class _WorkerListGroupItem extends StatelessWidget {
                 color: AppTheme.bsDark,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
@@ -480,7 +480,7 @@ class _WorkerListGroupItem extends StatelessWidget {
       ),
       child: Text(
         empleado.iniciales,
-        style: const TextStyle(
+        style: TextStyle(
           color: AppTheme.textPrimary,
           fontWeight: FontWeight.w700,
           fontSize: 14.5,

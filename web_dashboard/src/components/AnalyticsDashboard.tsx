@@ -535,8 +535,7 @@ export function AnalyticsDashboard({
       <div className="card">
         <div className="chart-card-head">
           <div>
-            <h3>Detalle Auditable de Asistencias ({filteredRecords.length})</h3>
-            <p>Datos leídos en tiempo real desde Cloud Firestore, exportables a Excel</p>
+            <h3>Asistencias ({filteredRecords.length})</h3>
           </div>
         </div>
 
@@ -579,20 +578,14 @@ export function AnalyticsDashboard({
                       <div className="cell-muted">{r.puesto}</div>
                     </td>
                     <td>{r.obraNombre}</td>
-                    <td>
-                      <span
-                        className={`badge ${r.tipo === 'ENTRADA' ? 'badge-green' : 'badge-orange'}`}
-                      >
-                        {r.tipo}
-                      </span>
-                    </td>
+                    <td className="cell-nowrap cell-strong">{r.tipo}</td>
                     <td>
                       {r.tipo === 'SALIDA' ? (
-                        <span className="badge badge-slate">N/A</span>
+                        <span className="cell-muted">N/A</span>
                       ) : r.esRetardo ? (
                         <span className="badge badge-red">+{r.minutosRetardo} min</span>
                       ) : (
-                        <span className="badge badge-green">A tiempo</span>
+                        <span className="cell-muted">A tiempo</span>
                       )}
                     </td>
                     <td className="cell-nowrap num">
@@ -603,22 +596,18 @@ export function AnalyticsDashboard({
                       {r.requiereAuditoria &&
                       (!r.estadoAuditoria || r.estadoAuditoria === 'PENDIENTE_AUDITORIA') ? (
                         <span className="badge badge-red" title={r.motivoExcepcion}>
-                          Pendiente Auditoría (60s)
-                        </span>
-                      ) : r.requiereAuditoria && r.estadoAuditoria === 'APROBADO' ? (
-                        <span className="badge badge-green" title={r.motivoAuditoria}>
-                          Excepción Aprobada
+                          Auditar (60s)
                         </span>
                       ) : r.requiereAuditoria && r.estadoAuditoria === 'RECHAZADO' ? (
                         <span className="badge badge-red" title={r.motivoAuditoria}>
-                          Excepción Rechazada
+                          Rechazada
                         </span>
                       ) : r.editadoPor ? (
                         <span className="badge badge-amber" title={r.motivoAuditoria}>
-                          Editado: {r.motivoAuditoria?.slice(0, 26)}
+                          Editado
                         </span>
                       ) : (
-                        <span className="badge badge-slate">Original</span>
+                        <span className="cell-muted">Original</span>
                       )}
                     </td>
                   </tr>

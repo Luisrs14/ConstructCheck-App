@@ -186,64 +186,51 @@ export function AdminHubView({
   const modules: {
     tab: WebTab;
     title: string;
-    subtitle: string;
     metric: string;
-    badge: string;
-    badgeTone: string;
+    exceptionBadge?: string;
+    exceptionTone?: string;
     icon: typeof BarChart3;
   }[] = [
     {
       tab: 'analytics',
       title: 'Reportes y Asistencias',
-      subtitle: 'Gráficas inteligentes, puntualidad, auditoría y exportación a Excel',
-      metric: `${totalAsistencias} registros`,
-      badge: `${obras.length} obra(s)`,
-      badgeTone: 'badge-green',
+      metric: `${totalAsistencias} registros (${obras.length} obra)`,
       icon: BarChart3,
     },
     {
       tab: 'rh',
-      title: 'Recursos Humanos (RH)',
-      subtitle: 'Expediente completo: foto, dirección, jornadas, IMSS, vacaciones y emergencias',
-      metric: `${empleados.length} colaboradores`,
-      badge: `${rhComplete} con IMSS`,
-      badgeTone: 'badge-blue',
+      title: 'Recursos Humanos',
+      metric: `${empleados.length} colaboradores (${rhComplete} IMSS)`,
       icon: Users,
     },
     {
       tab: 'activos',
       title: 'Activos y Maquinaria',
-      subtitle: 'Flotilla, camionetas, kilometraje, fallas reportadas y refacciones',
       metric: `${activos.length} unidades`,
-      badge: activosFalla > 0 ? `${activosFalla} atención` : 'Flota operativa',
-      badgeTone: activosFalla > 0 ? 'badge-orange' : 'badge-green',
+      exceptionBadge: activosFalla > 0 ? `${activosFalla} atención` : undefined,
+      exceptionTone: 'badge-orange',
       icon: Truck,
     },
     {
       tab: 'gastos',
-      title: 'Gastos y Tickets de Compra',
-      subtitle: 'Comprobantes de trabajadores para facturación, reembolso y autorización',
-      metric: `$${montoPendiente.toFixed(0)} MXN`,
-      badge: gastosPendientes > 0 ? `${gastosPendientes} pendiente(s)` : 'Al corriente',
-      badgeTone: gastosPendientes > 0 ? 'badge-orange' : 'badge-green',
+      title: 'Gastos y Tickets',
+      metric: `$${montoPendiente.toFixed(0)} MXN pendientes`,
+      exceptionBadge: gastosPendientes > 0 ? `${gastosPendientes} pendiente(s)` : undefined,
+      exceptionTone: 'badge-orange',
       icon: Receipt,
     },
     {
       tab: 'avances',
-      title: 'Avances de Obra y Planeación',
-      subtitle: 'Seguimiento físico vs. planeado con evidencias diarias, semanales y mensuales',
+      title: 'Avances de Obra',
       metric: `${avances.length} reportes`,
-      badge: 'Fotográfico',
-      badgeTone: 'badge-slate',
       icon: Construction,
     },
     {
       tab: 'dev',
-      title: 'Canal Dev y Mejoras',
-      subtitle: 'Comunicación directa entre Administración y Desarrollo para mantenimiento',
+      title: 'Canal Dev',
       metric: `${openTickets} abierto(s)`,
-      badge: 'Soporte',
-      badgeTone: 'badge-slate',
+      exceptionBadge: openTickets > 0 ? `${openTickets} abierto(s)` : undefined,
+      exceptionTone: 'badge-blue',
       icon: Wrench,
     },
   ];
@@ -251,11 +238,8 @@ export function AdminHubView({
   if (user.role === 'dev') {
     modules.push({
       tab: 'sprints',
-      title: 'Sprints y SDLC (Solo Dev)',
-      subtitle: 'Control de ingeniería de software en 6 etapas y propuestas técnicas',
-      metric: 'Estudio Dev',
-      badge: 'Exclusivo',
-      badgeTone: 'badge-blue',
+      title: 'Sprints y SDLC',
+      metric: 'Desarrollo',
       icon: FolderKanban,
     });
   }
@@ -276,18 +260,21 @@ export function AdminHubView({
                 <div className="hub-icon-box">
                   <Icon size={20} aria-hidden="true" />
                 </div>
-                <span className={`badge ${m.badgeTone}`}>{m.badge}</span>
+                {m.exceptionBadge && (
+                  <span className={`badge ${m.exceptionTone ?? 'badge-orange'}`}>
+                    {m.exceptionBadge}
+                  </span>
+                )}
               </div>
 
               <div className="hub-card-body">
                 <h3>{m.title}</h3>
-                <p>{m.subtitle}</p>
               </div>
 
               <div className="hub-card-foot">
                 <span className="num cell-strong">{m.metric}</span>
                 <span className="hub-link">
-                  Abrir <ArrowRight size={15} aria-hidden="true" />
+                  <ArrowRight size={15} aria-hidden="true" />
                 </span>
               </div>
             </button>
@@ -473,7 +460,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
                 filtered.map((emp) => {
                   const imgSrc = toImgSrc(emp.fotoBase64);
                   return (
-                    <tr key={emp.id}>
+                    <tr key={emp.id} className="row-clickable" onClick={() => openEditor(emp)}>
                       <td>
                         <div className="row-person">
                           {imgSrc ? (
@@ -485,7 +472,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
                           )}
                           <div>
                             <div className="cell-strong">{emp.nombre}</div>
-                            <div className="cell-muted">{emp.telefono || 'Sin teléfono'}</div>
+                            <div className="cell-muted">{emp.telefono || ''}</div>
                           </div>
                         </div>
                       </td>
@@ -496,15 +483,17 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
                         </div>
                       </td>
                       <td className="cell-nowrap">
-                        <span className="mono-code">{emp.numeroImss || 'Pendiente'}</span>
+                        {emp.numeroImss ? (
+                          <span className="mono-code">{emp.numeroImss}</span>
+                        ) : (
+                          <span className="badge badge-orange">Sin IMSS</span>
+                        )}
                       </td>
                       <td>
                         <span className="cell-muted">{emp.jornada || 'Estándar'}</span>
                       </td>
-                      <td className="cell-nowrap">
-                        <span className="badge badge-blue">
-                          {emp.vacacionesDisponibles ?? 12} días
-                        </span>
+                      <td className="cell-nowrap num">
+                        {emp.vacacionesDisponibles ?? 12} d
                       </td>
                       <td>
                         <div className="cell-strong">
@@ -512,7 +501,10 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
                         </div>
                         <div className="cell-muted">{emp.contactoEmergenciaTelefono || ''}</div>
                       </td>
-                      <td className="cell-nowrap col-actions">
+                      <td
+                        className="cell-nowrap col-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="row-actions">
                           {imgSrc && (
                             <button
@@ -528,7 +520,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
                           <button
                             type="button"
                             className="icon-btn"
-                            data-tooltip="Editar expediente RH"
+                            data-tooltip="Editar"
                             aria-label="Editar expediente RH"
                             onClick={() => openEditor(emp)}
                           >
@@ -557,10 +549,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
           >
             <div className="slide-header">
               <div>
-                <h3>{editing ? `Expediente: ${editing.nombre}` : 'Alta de Colaborador RH'}</h3>
-                <p className="cell-muted">
-                  Sincronizado en vivo con la app móvil y directorio de quiosco.
-                </p>
+                <h3>{editing ? editing.nombre : 'Nuevo Colaborador'}</h3>
               </div>
               <button
                 type="button"
@@ -920,7 +909,7 @@ export function ActivosModuleView({
                 </tr>
               ) : (
                 filtered.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} className="row-clickable" onClick={() => openEditor(a)}>
                     <td>
                       <div className="cell-strong">{a.nombre}</div>
                       <div className="cell-muted">{a.categoria}</div>
@@ -936,14 +925,21 @@ export function ActivosModuleView({
                       {a.kilometrajeActual.toLocaleString('es-MX')}
                     </td>
                     <td className="cell-nowrap">
-                      <span className={`badge ${badgeForStatus(a.estado)}`}>{a.estado}</span>
+                      {a.estado === 'Operativo' ? (
+                        <span className="cell-muted">Operativo</span>
+                      ) : (
+                        <span className={`badge ${badgeForStatus(a.estado)}`}>{a.estado}</span>
+                      )}
                     </td>
                     <td>
                       <div className="cell-muted">
-                        {a.fallasActuales || a.refaccionesPendientes || 'Sin incidencias'}
+                        {a.fallasActuales || a.refaccionesPendientes || ''}
                       </div>
                     </td>
-                    <td className="cell-nowrap col-actions">
+                    <td
+                      className="cell-nowrap col-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="row-actions">
                         <button
                           type="button"
@@ -1008,8 +1004,7 @@ export function ActivosModuleView({
           >
             <div className="slide-header">
               <div>
-                <h3>{editing ? 'Editar Activo' : 'Registrar Activo o Maquinaria'}</h3>
-                <p className="cell-muted">Control de kilometraje, fallas y refacciones.</p>
+                <h3>{editing ? 'Editar Activo' : 'Nuevo Activo'}</h3>
               </div>
               <button
                 type="button"
@@ -1358,7 +1353,14 @@ export function GastosModuleView({
                 </tr>
               ) : (
                 filtered.map((g) => (
-                  <tr key={g.id}>
+                  <tr
+                    key={g.id}
+                    className="row-clickable"
+                    onClick={() => {
+                      setDetailTicket(g);
+                      setNotaAdmin(g.notaAdmin ?? '');
+                    }}
+                  >
                     <td className="cell-nowrap num">
                       {g.fecha.toLocaleDateString('es-MX')}
                     </td>
@@ -1376,16 +1378,23 @@ export function GastosModuleView({
                     <td className="cell-nowrap">
                       {g.requiereFactura ? (
                         <span className="badge badge-blue">
-                          {g.rfcFactura || 'Sí requiere'}
+                          {g.rfcFactura || 'Factura'}
                         </span>
                       ) : (
                         <span className="cell-muted">Reembolso</span>
                       )}
                     </td>
                     <td className="cell-nowrap">
-                      <span className={`badge ${badgeForEstado(g.estado)}`}>{g.estado}</span>
+                      {g.estado === 'Pendiente' || g.estado === 'Rechazado' ? (
+                        <span className={`badge ${badgeForEstado(g.estado)}`}>{g.estado}</span>
+                      ) : (
+                        <span className="cell-muted">{g.estado}</span>
+                      )}
                     </td>
-                    <td className="cell-nowrap col-actions">
+                    <td
+                      className="cell-nowrap col-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="row-actions">
                         <button
                           type="button"
@@ -1562,8 +1571,7 @@ export function GastosModuleView({
           >
             <div className="slide-header">
               <div>
-                <h3>Registrar Ticket de Compra</h3>
-                <p className="cell-muted">Sube comprobante para facturación o reembolso.</p>
+                <h3>Nuevo Ticket</h3>
               </div>
               <button
                 type="button"
@@ -1905,8 +1913,7 @@ export function AvancesModuleView({
           >
             <div className="slide-header">
               <div>
-                <h3>Registrar Avance de Obra</h3>
-                <p className="cell-muted">Planeación, avance físico y captura fotográfica.</p>
+                <h3>Nuevo Avance</h3>
               </div>
               <button
                 type="button"

@@ -15,7 +15,9 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Moon,
   Receipt,
+  Sun,
   Truck,
   Users,
   Wrench,
@@ -57,46 +59,42 @@ function parseFirestoreDate(raw: unknown): Date {
   return new Date();
 }
 
-const TAB_HEADER: Record<WebTab, { title: string; subtitle: string }> = {
-  hub: {
-    title: 'Centro de Módulos',
-    subtitle: 'Acceso unificado a operación, RH, activos, gastos y avances de obra',
-  },
-  analytics: {
-    title: 'Reportes y Asistencias',
-    subtitle: 'Filtros por fecha, obra, cuadrilla y agente con exportación Excel (.xlsx)',
-  },
-  rh: {
-    title: 'Recursos Humanos (RH)',
-    subtitle: 'Expediente completo: foto, dirección, jornadas, IMSS, vacaciones y emergencias',
-  },
-  activos: {
-    title: 'Activos y Maquinaria',
-    subtitle: 'Control de camionetas, equipo, kilometraje, fallas y refacciones',
-  },
-  gastos: {
-    title: 'Gastos y Tickets de Compra',
-    subtitle: 'Revisión, facturación y reembolso de comprobantes enviados desde obra',
-  },
-  avances: {
-    title: 'Avances de Obra y Planeación',
-    subtitle: 'Avance físico vs. planeado y capturas diarias, semanales y mensuales',
-  },
-  dev: {
-    title: 'Canal Dev y Mejoras',
-    subtitle: 'Gestión de mejoras, incidencias y mantenimiento de módulos',
-  },
-  sprints: {
-    title: 'Estudio de Sprints y SDLC',
-    subtitle: 'Control exclusivo de ingeniería en 6 etapas y propuestas técnicas',
-  },
+const TAB_TITLE: Record<WebTab, string> = {
+  hub: 'Inicio',
+  analytics: 'Reportes',
+  rh: 'Recursos Humanos',
+  activos: 'Activos y Maquinaria',
+  gastos: 'Gastos y Tickets',
+  avances: 'Avances de Obra',
+  dev: 'Canal Dev',
+  sprints: 'Sprints y SDLC',
 };
 
 export default function App() {
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('cc_theme_mode') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<WebUser | null>(null);
   const [activeTab, setActiveTab] = useState<WebTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.mode = themeMode;
+    try {
+      localStorage.setItem('cc_theme_mode', themeMode);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [themeMode]);
+
+  const toggleTheme = () => {
+    setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   const [obras, setObras] = useState<Obra[]>([]);
   const [empleados, setEmpleados] = useState<Empleado[]>([]);
@@ -381,13 +379,17 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="login-shell">
-        <div className="login-status">Conectando con Firebase…</div>
+        <div className="skeleton-shell" aria-label="Cargando">
+          <div className="skeleton-line skeleton-line-lg" />
+          <div className="skeleton-line skeleton-line-md" />
+          <div className="skeleton-line skeleton-line-sm" />
+        </div>
       </div>
     );
   }
 
   if (!user) {
-    return <LoginView />;
+    return <LoginView themeMode={themeMode} onToggleTheme={toggleTheme} />;
   }
 
   const selectTab = (tab: WebTab) => {
@@ -396,7 +398,7 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
-  const currentMeta = TAB_HEADER[activeTab];
+  const currentTitle = TAB_TITLE[activeTab];
 
   return (
     <div className="app-layout">
@@ -539,13 +541,27 @@ export default function App() {
               <Menu size={20} aria-hidden="true" />
             </button>
             <div className="topbar-title">
-              <h2>{currentMeta.title}</h2>
-              <p>{currentMeta.subtitle}</p>
+              <h2>{currentTitle}</h2>
             </div>
           </div>
 
-          <div className="live-pill" role="status">
-            <span>Sincronización en vivo</span>
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={toggleTheme}
+              aria-label="Cambiar tema visual"
+            >
+              {themeMode === 'dark' ? (
+                <>
+                  <Moon size={14} aria-hidden="true" /> Dusk
+                </>
+              ) : (
+                <>
+                  <Sun size={14} aria-hidden="true" /> Cosmic Light
+                </>
+              )}
+            </button>
           </div>
         </header>
 

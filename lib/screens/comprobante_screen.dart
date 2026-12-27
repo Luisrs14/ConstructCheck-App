@@ -80,11 +80,11 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         automaticallyImplyLeading: false,
-        title: const Text(
+        title: Text(
           'Comprobante digital',
           style: TextStyle(
             fontSize: 17,
@@ -131,7 +131,7 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
                         Expanded(
                           child: Text(
                             record.empleadoNombre,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16.5,
                               fontWeight: FontWeight.w700,
                               color: AppTheme.textPrimary,
@@ -216,7 +216,7 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
               Text(
                 'Regresando al quiosco en $_secondsRemaining s…',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppTheme.textSecondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -270,7 +270,7 @@ class _AuditRow extends StatelessWidget {
             width: 108,
             child: Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.textSecondary,

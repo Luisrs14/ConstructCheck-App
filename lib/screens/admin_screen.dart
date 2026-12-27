@@ -78,7 +78,7 @@ class _AdminScreenState extends State<AdminScreen>
       await Clipboard.setData(const ClipboardData(text: _webDashboardUrl));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.orangeAction,
           content: Text(
             'No se pudo abrir el navegador. Enlace copiado al portapapeles.',
@@ -102,7 +102,7 @@ class _AdminScreenState extends State<AdminScreen>
       await Clipboard.setData(const ClipboardData(text: message));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.orangeAction,
           content: Text(
             'WhatsApp no disponible en este dispositivo. Mensaje copiado al portapapeles.',
@@ -116,7 +116,7 @@ class _AdminScreenState extends State<AdminScreen>
     await Clipboard.setData(const ClipboardData(text: _webDashboardUrl));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppTheme.greenSuccess,
         content: Text('Enlace del Portal Web copiado al portapapeles.'),
       ),
@@ -157,7 +157,7 @@ class _AdminScreenState extends State<AdminScreen>
                     children: [
                       Text(
                         item.empleadoNombre,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w800,
                           color: AppTheme.navyPrimary,
                           fontSize: 15,
@@ -297,7 +297,7 @@ class _AdminScreenState extends State<AdminScreen>
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppTheme.greenSuccess,
             content: Text('Registro actualizado con traza de auditoría.'),
           ),
@@ -331,7 +331,7 @@ class _AdminScreenState extends State<AdminScreen>
           children: [
             Text(
               '${item.empleadoNombre} • ${item.tipo}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w800,
                 color: AppTheme.navyPrimary,
               ),
@@ -421,7 +421,7 @@ class _AdminScreenState extends State<AdminScreen>
       await context.read<AppProvider>().eliminarAsistencia(item.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppTheme.redDanger,
             content: Text('Registro de asistencia eliminado de Firestore.'),
           ),
@@ -635,7 +635,7 @@ class _AdminScreenState extends State<AdminScreen>
       await context.read<AppProvider>().eliminarEmpleado(emp.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppTheme.redDanger,
             content: Text('Empleado eliminado de Firestore.'),
           ),
@@ -801,7 +801,7 @@ class _AdminScreenState extends State<AdminScreen>
       await provider.guardarObra(obra);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppTheme.greenSuccess,
             content: Text('Obra guardada en Firestore.'),
           ),
@@ -946,7 +946,7 @@ class _AdminScreenState extends State<AdminScreen>
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.language_rounded,
                         size: 20,
                         color: AppTheme.navyPrimary,
@@ -955,7 +955,7 @@ class _AdminScreenState extends State<AdminScreen>
                       Expanded(
                         child: InkWell(
                           onTap: _abrirPortalWeb,
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
@@ -987,7 +987,7 @@ class _AdminScreenState extends State<AdminScreen>
                         tooltip: 'Copiar enlace',
                         visualDensity: VisualDensity.compact,
                         onPressed: _copiarEnlaceWeb,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.copy_rounded,
                           size: 18,
                           color: AppTheme.textSecondary,
@@ -997,7 +997,7 @@ class _AdminScreenState extends State<AdminScreen>
                         tooltip: 'Abrir en navegador',
                         visualDensity: VisualDensity.compact,
                         onPressed: _abrirPortalWeb,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.open_in_new_rounded,
                           size: 19,
                           color: AppTheme.navyPrimary,
@@ -1144,14 +1144,14 @@ class _AdminScreenState extends State<AdminScreen>
                           child: FilterChip(
                             selected: _onlyPendingAuditoria,
                             selectedColor: AppTheme.orangeSoft,
-                            avatar: const Icon(
+                            avatar: Icon(
                               Icons.pending_actions_rounded,
                               size: 17,
                               color: AppTheme.orangeAction,
                             ),
                             label: Text(
                               'Pendientes de Auditoría (${provider.pendingAuditoriaCount})',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: AppTheme.orangeAction,
                               ),
@@ -1163,7 +1163,7 @@ class _AdminScreenState extends State<AdminScreen>
                       ),
                     Expanded(
                       child: filteredAsistencias.isEmpty
-                          ? const Center(
+                          ? Center(
                               child: Text(
                                 'No hay registros con los filtros aplicados.',
                                 style: TextStyle(
@@ -1218,7 +1218,7 @@ class _AdminScreenState extends State<AdminScreen>
                                                   ),
                                                   Text(
                                                     '${item.tipo} • ${dateTimeFmt.format(item.timestamp)} • ${obra?.nombre ?? item.obraId}',
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 12.5,
                                                       fontWeight:
                                                           FontWeight.w600,
@@ -1231,7 +1231,7 @@ class _AdminScreenState extends State<AdminScreen>
                                             ),
                                             IconButton(
                                               tooltip: 'Editar con auditoría',
-                                              icon: const Icon(
+                                              icon: Icon(
                                                 Icons.edit_note_rounded,
                                                 color: AppTheme.navyPrimary,
                                               ),
@@ -1242,7 +1242,7 @@ class _AdminScreenState extends State<AdminScreen>
                                             ),
                                             IconButton(
                                               tooltip: 'Eliminar registro',
-                                              icon: const Icon(
+                                              icon: Icon(
                                                 Icons.delete_outline_rounded,
                                                 color: AppTheme.redDanger,
                                               ),
@@ -1256,7 +1256,7 @@ class _AdminScreenState extends State<AdminScreen>
                                         const SizedBox(height: 6),
                                         Text(
                                           'Dist: ${item.distanciaMetros.toStringAsFixed(1)}m • Facial: ${item.confianzaFacial.toStringAsFixed(1)}% • Sync: ${item.estadoSync}',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12,
                                             color: AppTheme.textSecondary,
                                           ),
@@ -1439,7 +1439,7 @@ class _AdminScreenState extends State<AdminScreen>
                                             child: Text(
                                               'AUDITADO por ${item.editadoPor}: "${item.motivoAuditoria}"'
                                               '${item.fechaEdicion != null ? ' (${dateTimeFmt.format(item.fechaEdicion!)})' : ''}',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 11.5,
                                                 fontWeight: FontWeight.w800,
                                                 color: AppTheme.orangeAction,
@@ -1518,7 +1518,7 @@ class _AdminScreenState extends State<AdminScreen>
                                   IconButton(
                                     tooltip: 'Editar empleado',
                                     visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.edit_rounded,
                                       color: AppTheme.navyPrimary,
                                     ),
@@ -1529,7 +1529,7 @@ class _AdminScreenState extends State<AdminScreen>
                                   IconButton(
                                     tooltip: 'Eliminar empleado',
                                     visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.delete_forever_rounded,
                                       color: AppTheme.redDanger,
                                     ),
@@ -1596,7 +1596,7 @@ class _AdminScreenState extends State<AdminScreen>
                                   if (!isSelectedKiosco)
                                     IconButton(
                                       tooltip: 'Activar en Quiosco',
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.check_circle_outline_rounded,
                                         color: AppTheme.greenSuccess,
                                       ),
@@ -1614,7 +1614,7 @@ class _AdminScreenState extends State<AdminScreen>
                                     ),
                                   IconButton(
                                     tooltip: 'Editar obra',
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.edit_location_alt_rounded,
                                       color: AppTheme.navyPrimary,
                                     ),
@@ -1638,7 +1638,7 @@ class _AdminScreenState extends State<AdminScreen>
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: Colors.white,
             border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
           ),
@@ -1688,7 +1688,7 @@ class _AdminMetric extends StatelessWidget {
             Text(
               label,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: AppTheme.textSecondary,

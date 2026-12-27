@@ -114,7 +114,7 @@ class _QuickPhotoSheetState extends State<QuickPhotoSheet> {
           children: [
             Text(
               widget.title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AppTheme.textPrimary,
@@ -148,7 +148,7 @@ class _QuickPhotoSheetState extends State<QuickPhotoSheet> {
                   ? _takePhoto
                   : null,
               icon: _capturing
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(

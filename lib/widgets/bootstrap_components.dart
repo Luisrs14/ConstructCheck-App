@@ -284,7 +284,7 @@ class BsCard extends StatelessWidget {
           if (header != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
                   bottom: BorderSide(color: AppTheme.ruleHair, width: 1),
@@ -299,7 +299,7 @@ class BsCard extends StatelessWidget {
           if (footer != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
                   top: BorderSide(color: AppTheme.ruleHair, width: 1),
@@ -308,6 +308,52 @@ class BsCard extends StatelessWidget {
               child: footer,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Compact pill switcher between "Cosmic Light" and Hallmark "Dusk"
+class ThemeTogglePill extends StatelessWidget {
+  final bool isDusk;
+  final VoidCallback onToggle;
+
+  const ThemeTogglePill({
+    super.key,
+    required this.isDusk,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TactileScale(
+      onTap: onToggle,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppTheme.wellBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppTheme.borderSubtle, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isDusk ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+              size: 14,
+              color: AppTheme.textPrimary,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              isDusk ? 'Dusk' : 'Cosmic Light',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -63,7 +63,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
               children: [
                 Text(
                   existing == null ? 'Nuevo activo / unidad' : 'Editar ${existing.nombre}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.textPrimary,
@@ -226,14 +226,14 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => context.pop(),
         ),
-        title: const Text(
+        title: Text(
           'Activos y Maquinaria',
           style: TextStyle(
             fontSize: 17,
@@ -256,13 +256,13 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.local_shipping_outlined,
                       size: 46,
                       color: AppTheme.textSecondary,
                     ),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       'Sin activos registrados aún.',
                       style: TextStyle(
                         fontSize: 15,
@@ -271,7 +271,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Registra camionetas, maquinaria y equipo para controlar kilometraje, fallas y refacciones.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
@@ -312,7 +312,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                               children: [
                                 Text(
                                   a.nombre,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.textPrimary,
@@ -320,7 +320,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                                 ),
                                 Text(
                                   '${a.categoria}, ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: AppTheme.textSecondary,
                                   ),
@@ -360,7 +360,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                         const SizedBox(height: 8),
                         Text(
                           'Falla: ${a.fallasActuales}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             color: AppTheme.bsDangerText,
                             fontWeight: FontWeight.w600,
@@ -371,7 +371,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                         const SizedBox(height: 4),
                         Text(
                           'Refacciones: ${a.refaccionesPendientes}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             color: AppTheme.textSecondary,
                           ),

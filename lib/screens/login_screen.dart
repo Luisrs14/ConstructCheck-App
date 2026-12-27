@@ -103,7 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppTheme.borderSubtle, width: 1),
+          side: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         title: const Text(
           'Guardar contraseña (modo prueba)',
@@ -115,7 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             Text(
               email,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w600,
                 color: AppTheme.bsAccent,
               ),
@@ -175,7 +175,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Text(
                         email,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.textPrimary,
@@ -203,7 +203,7 @@ class _LoginScreenState extends State<LoginScreen> {
           IconButton(
             tooltip: 'Editar contraseña de prueba',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(
+            icon: Icon(
               Icons.edit_outlined,
               size: 18,
               color: AppTheme.textSecondary,
@@ -243,12 +243,12 @@ class _LoginScreenState extends State<LoginScreen> {
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
+        shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
         title: Text(
           titleText,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
             color: AppTheme.textPrimary,
@@ -326,7 +326,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         body: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text(
+                            Text(
                               'Acceso rápido de Capataz',
                               style: TextStyle(
                                 fontSize: 17,
@@ -336,7 +336,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
+                            Text(
                               'Validación local SHA-256 compatible sin conexión a internet.',
                               style: TextStyle(
                                 fontSize: 13,
@@ -344,7 +344,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 18),
-                            const Text(
+                            Text(
                               'PIN de obra (6 dígitos)',
                               style: TextStyle(
                                 fontSize: 13,
@@ -384,7 +384,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ElevatedButton.icon(
                               onPressed: _isLoading ? null : _submitPin,
                               icon: _isLoading
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                       width: 18,
                                       height: 18,
                                       child: CircularProgressIndicator(
@@ -409,7 +409,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             body: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const Text(
+                                Text(
                                   'Inicio de sesión corporativo',
                                   style: TextStyle(
                                     fontSize: 17,
@@ -419,7 +419,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                const Text(
+                                Text(
                                   'Autentícate con tu cuenta de Firebase asignada.',
                                   style: TextStyle(
                                     fontSize: 13,
@@ -427,7 +427,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 18),
-                                const Text(
+                                Text(
                                   'Correo electrónico',
                                   style: TextStyle(
                                     fontSize: 13,
@@ -447,7 +447,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 14),
-                                const Text(
+                                Text(
                                   'Contraseña',
                                   style: TextStyle(
                                     fontSize: 13,
@@ -487,7 +487,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ElevatedButton.icon(
                                   onPressed: _isLoading ? null : _submitEmail,
                                   icon: _isLoading
-                                      ? const SizedBox(
+                                      ? SizedBox(
                                           width: 18,
                                           height: 18,
                                           child: CircularProgressIndicator(
@@ -507,7 +507,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 14),
                           BsCard(
                             bodyPadding: EdgeInsets.zero,
-                            header: const Row(
+                            header: Row(
                               children: [
                                 Icon(
                                   Icons.science_outlined,
@@ -554,7 +554,7 @@ class _LoginScreenState extends State<LoginScreen> {
             top: false,
             child: Container(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppTheme.cardBg,
                 border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
               ),

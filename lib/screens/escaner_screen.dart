@@ -340,7 +340,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
     if (!provider.isWithinGeofence) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.redDanger,
           content: Text(
             'Registro bloqueado: te encuentras fuera del radio permitido de la obra.',
@@ -692,7 +692,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                             child: Text(
                               _lockedVerdictDetail!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppTheme.textPrimary,
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
@@ -745,7 +745,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
             top: false,
             child: Container(
               width: double.infinity,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppTheme.cardBg,
                 border: Border(
                   top: BorderSide(color: AppTheme.borderSubtle, width: 1),
@@ -769,7 +769,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Text(
+                          Text(
                             'REGISTRO EXCEPCIONAL (PENDIENTE AUDITORÍA ADMIN)',
                             textAlign: TextAlign.center,
                             style: TextStyle(

@@ -13,6 +13,7 @@ import '../services/connectivity_service.dart';
 import '../services/firestore_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_service.dart';
+import '../theme/app_theme.dart';
 
 class AppProvider extends ChangeNotifier {
   final FirestoreService firestoreService;
@@ -32,6 +33,7 @@ class AppProvider extends ChangeNotifier {
   bool _isInitialized = false;
   bool _isOnline = true;
   bool _isSyncing = false;
+  bool _isDuskTheme = false;
   bool _simulateGpsInObra = false;
   bool _isRefreshingLocation = false;
   UserRole _currentRole = UserRole.kiosco;
@@ -61,6 +63,8 @@ class AppProvider extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
   bool get isOnline => _isOnline;
   bool get isSyncing => _isSyncing;
+  bool get isDuskTheme => _isDuskTheme;
+  String get themeName => _isDuskTheme ? 'Dusk' : 'Cosmic Light';
   bool get simulateGpsInObra => _simulateGpsInObra;
   bool get isRefreshingLocation => _isRefreshingLocation;
   UserRole get currentRole => _currentRole;
@@ -199,6 +203,8 @@ class AppProvider extends ChangeNotifier {
 
     // 1. Ensure default SHA-256 PIN hash & load local cache immediately (offline-first).
     await cacheService.ensureDefaultPinHash();
+    _isDuskTheme = await cacheService.loadIsDuskTheme();
+    AppTheme.setDusk(_isDuskTheme);
     _simulateGpsInObra = await cacheService.loadSimulateGps();
     _demoPasswords = await cacheService.loadDemoPasswords();
 
@@ -678,6 +684,13 @@ class AppProvider extends ChangeNotifier {
     await firestoreService.deleteAvanceObra(avanceId);
     _avancesObra = _avancesObra.where((a) => a.id != avanceId).toList();
     notifyListeners();
+  }
+
+  Future<void> toggleTheme() async {
+    _isDuskTheme = !_isDuskTheme;
+    AppTheme.setDusk(_isDuskTheme);
+    notifyListeners();
+    await cacheService.saveIsDuskTheme(_isDuskTheme);
   }
 
   @override

@@ -662,13 +662,10 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
 
           <div className="kpi-card">
             <div className="kpi-header">
-              <span>Flujo Colaborativo AI</span>
+              <span>Etapas AI pendientes</span>
               <Sparkles size={16} aria-hidden="true" />
             </div>
             <div className="kpi-value">{sprintStats.pendingAiStages}</div>
-            <div className="kpi-sub">
-              Etapas listas para Antigravity AI. Usa el ícono de portapapeles en cada fila para copiar el brief.
-            </div>
           </div>
         </div>
       )}
@@ -712,7 +709,11 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                     const isMenuOpen = openMenuId === item.id;
 
                     return (
-                      <tr key={item.id}>
+                      <tr
+                        key={item.id}
+                        className="row-clickable"
+                        onClick={() => openSdlcDrawer(item)}
+                      >
                         <td className="cell-nowrap">
                           <span className="mono-code">{item.codigo}</span>
                         </td>
@@ -723,7 +724,11 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                           </div>
                         </td>
                         <td>
-                          <span className={`badge ${currStage.badge}`}>{currStage.label}</span>
+                          {currStage.badge === 'badge-red' || currStage.badge === 'badge-blue' ? (
+                            <span className={`badge ${currStage.badge}`}>{currStage.label}</span>
+                          ) : (
+                            <span className="cell-muted">{currStage.label}</span>
+                          )}
                           <div className="stage-pips" aria-label="Progreso de 6 etapas SDLC">
                             {item.etapas.map((st) => (
                               <span
@@ -754,11 +759,18 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                           </div>
                         </td>
                         <td className="cell-nowrap">
-                          <span className={`badge ${getPriorityBadge(item.prioridad)}`}>
-                            {item.prioridad}
-                          </span>
+                          {item.prioridad === 'Crítica' || item.prioridad === 'Alta' ? (
+                            <span className={`badge ${getPriorityBadge(item.prioridad)}`}>
+                              {item.prioridad}
+                            </span>
+                          ) : (
+                            <span className="cell-muted">{item.prioridad}</span>
+                          )}
                         </td>
-                        <td className="cell-nowrap col-actions">
+                        <td
+                          className="cell-nowrap col-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="row-actions">
                             <button
                               type="button"
