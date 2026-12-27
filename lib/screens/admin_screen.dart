@@ -11,7 +11,9 @@ import '../models/empleado_model.dart';
 import '../models/obra_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_side_panel.dart';
 import '../widgets/face_enrollment_sheet.dart';
+import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 
 class AdminScreen extends StatefulWidget {
@@ -124,6 +126,7 @@ class _AdminScreenState extends State<AdminScreen>
   }
 
   Future<void> _volverAKiosco() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     await context.read<AppProvider>().logoutToKiosco();
     if (mounted) context.go('/');
   }
@@ -842,24 +845,37 @@ class _AdminScreenState extends State<AdminScreen>
       return _selectedObraFilter == 'TODAS' || e.obraId == _selectedObraFilter;
     }).toList();
 
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+
     return Scaffold(
+      drawer: const AppSidePanel(currentRoute: '/admin/asistencias'),
       appBar: AppBar(
+        backgroundColor: AppTheme.cardBg,
+        foregroundColor: AppTheme.textPrimary,
+        surfaceTintColor: Colors.transparent,
         leading: IconButton(
           tooltip: 'Volver al panel Admin',
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/admin'),
+          onPressed: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            context.go('/admin');
+          },
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Dashboard Multi-Obra — Admin',
-              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
+            Text(
+              'Asistencias y Obras',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
             ),
             Text(
               provider.currentIdentity,
-              style: const TextStyle(fontSize: 11.5, color: Colors.white70),
+              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
             ),
           ],
         ),
@@ -868,15 +884,20 @@ class _AdminScreenState extends State<AdminScreen>
             tooltip: 'Sincronizar con Firestore ahora',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
             icon: provider.isSyncing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
+                ? SizedBox(
+                    width: 19,
+                    height: 19,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: Colors.white,
+                      color: AppTheme.textPrimary,
                     ),
                   )
-                : const Icon(Icons.sync_rounded, color: Colors.white),
+                : Icon(Icons.sync_rounded, color: AppTheme.textPrimary),
+          ),
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            onPressed: _volverAKiosco,
+            icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
           ),
           Padding(
             padding: const EdgeInsets.only(right: 10),
@@ -897,174 +918,173 @@ class _AdminScreenState extends State<AdminScreen>
       ),
       body: Column(
         children: [
-          // Consolidated Global Metrics Strip + Manual Sync Action
-          Container(
-            color: AppTheme.navyPrimary.withValues(alpha: 0.06),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    _AdminMetric(
-                      label: 'Obras',
-                      value: '${obras.length}',
-                      color: AppTheme.navyPrimary,
-                    ),
-                    const SizedBox(width: 8),
-                    _AdminMetric(
-                      label: 'Empleados',
-                      value: '${provider.empleados.length}',
-                      color: AppTheme.navyLight,
-                    ),
-                    const SizedBox(width: 8),
-                    _AdminMetric(
-                      label: 'Checadas Hoy',
-                      value: '${provider.asistenciasHoyGlobal}',
-                      color: AppTheme.greenSuccess,
-                    ),
-                    const SizedBox(width: 8),
-                    _AdminMetric(
-                      label: 'Pend. Sync',
-                      value: '${provider.pendingSyncCount}',
-                      color: AppTheme.orangeAction,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // Compact Web Portal Link + WhatsApp Share Row
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: AppTheme.navyPrimary.withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Row(
+          // Consolidated Global Metrics Strip (collapses when keyboard is open)
+          if (!keyboardOpen)
+            Container(
+              color: AppTheme.wellBg.withValues(alpha: 0.65),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Icon(
-                        Icons.language_rounded,
-                        size: 20,
-                        color: AppTheme.navyPrimary,
+                      _AdminMetric(
+                        label: 'Obras',
+                        value: '${obras.length}',
+                        color: AppTheme.textPrimary,
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: InkWell(
-                          onTap: _abrirPortalWeb,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Portal Web de Reportes y Excel',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppTheme.navyPrimary,
-                                ),
-                              ),
-                              Text(
-                                'Portal analítico en línea',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF2563EB),
-                                  decoration: TextDecoration.underline,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      _AdminMetric(
+                        label: 'Empleados',
+                        value: '${provider.empleados.length}',
+                        color: AppTheme.bsInfo,
                       ),
-                      IconButton(
-                        tooltip: 'Copiar enlace',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _copiarEnlaceWeb,
-                        icon: Icon(
-                          Icons.copy_rounded,
-                          size: 18,
-                          color: AppTheme.textSecondary,
-                        ),
+                      const SizedBox(width: 8),
+                      _AdminMetric(
+                        label: 'Checadas Hoy',
+                        value: '${provider.asistenciasHoyGlobal}',
+                        color: AppTheme.greenSuccess,
                       ),
-                      IconButton(
-                        tooltip: 'Abrir en navegador',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _abrirPortalWeb,
-                        icon: Icon(
-                          Icons.open_in_new_rounded,
-                          size: 19,
-                          color: AppTheme.navyPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF16A34A),
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        onPressed: _compartirPorWhatsApp,
-                        icon: const Icon(Icons.share_rounded, size: 15),
-                        label: const Text('WhatsApp'),
+                      const SizedBox(width: 8),
+                      _AdminMetric(
+                        label: 'Pend. Sync',
+                        value: '${provider.pendingSyncCount}',
+                        color: AppTheme.orangeAction,
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(double.infinity, 44),
-                      backgroundColor: Colors.white,
-                      foregroundColor: provider.pendingSyncCount > 0
-                          ? AppTheme.orangeAction
-                          : AppTheme.navyPrimary,
-                      side: BorderSide(
-                        color: provider.pendingSyncCount > 0
-                            ? AppTheme.orangeAction
-                            : AppTheme.navyPrimary,
-                        width: 1.5,
-                      ),
+                  const SizedBox(height: 8),
+                  // Compact Web Portal Link + WhatsApp Share Row
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
                     ),
-                    onPressed: provider.isSyncing ? null : _sincronizarManual,
-                    icon: provider.isSyncing
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.sync_rounded, size: 19),
-                    label: Text(
-                      provider.isSyncing
-                          ? 'Sincronizando con Firestore...'
-                          : provider.pendingSyncCount > 0
-                              ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
-                              : 'Sincronizar con Cloud Firestore',
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.language_rounded,
+                          size: 20,
+                          color: AppTheme.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkWell(
+                            onTap: _abrirPortalWeb,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Portal Web de Reportes y Excel',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Portal analítico en línea',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.bsInfo,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copiar enlace',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _copiarEnlaceWeb,
+                          icon: Icon(
+                            Icons.copy_rounded,
+                            size: 18,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Abrir en navegador',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _abrirPortalWeb,
+                          icon: Icon(
+                            Icons.open_in_new_rounded,
+                            size: 19,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          onPressed: _compartirPorWhatsApp,
+                          icon: const Icon(Icons.share_rounded, size: 15),
+                          label: const Text('WhatsApp'),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 44),
+                        backgroundColor: AppTheme.cardBg,
+                        foregroundColor: provider.pendingSyncCount > 0
+                            ? AppTheme.orangeAction
+                            : AppTheme.textPrimary,
+                        side: BorderSide(
+                          color: provider.pendingSyncCount > 0
+                              ? AppTheme.orangeAction
+                              : AppTheme.borderSubtle,
+                          width: 1.3,
+                        ),
+                      ),
+                      onPressed: provider.isSyncing ? null : _sincronizarManual,
+                      icon: provider.isSyncing
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync_rounded, size: 19),
+                      label: Text(
+                        provider.isSyncing
+                            ? 'Sincronizando con Firestore...'
+                            : provider.pendingSyncCount > 0
+                                ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
+                                : 'Sincronizar con Cloud Firestore',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
 
           Expanded(
             child: TabBarView(
@@ -1633,21 +1653,15 @@ class _AdminScreenState extends State<AdminScreen>
               ],
             ),
           ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
-          ),
-          child: OutlinedButton.icon(
+          KeyboardSafeActionBar(
+            label: 'Cerrar Sesión y Volver al Inicio',
+            compactLabel: 'Cerrar Sesión',
+            icon: Icons.logout_rounded,
+            destructive: true,
+            isKeyboardOpen: keyboardOpen,
             onPressed: _volverAKiosco,
-            icon: const Icon(Icons.logout_rounded, size: 19),
-            label: const Text('Cerrar Sesión y Volver al Inicio'),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1670,7 +1684,7 @@ class _AdminMetric extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.cardBg,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: AppTheme.borderSubtle),
         ),

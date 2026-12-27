@@ -7,6 +7,7 @@ import '../models/user_role.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
+import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -229,9 +230,17 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  Future<void> _logoutFromLogin() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await context.read<AppProvider>().logoutToKiosco();
+    if (mounted) context.go('/');
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bool hasActiveSession = provider.currentRole != UserRole.kiosco;
     final titleText = widget.initialRole == 'admin'
         ? 'Acceso Administrador'
         : widget.initialRole == 'capataz'
@@ -258,9 +267,18 @@ class _LoginScreenState extends State<LoginScreen> {
         leading: IconButton(
           tooltip: 'Volver al Inicio',
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/'),
+          onPressed: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            context.go('/');
+          },
         ),
         actions: [
+          if (hasActiveSession)
+            IconButton(
+              tooltip: 'Cerrar sesión actual',
+              icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
+              onPressed: _logoutFromLogin,
+            ),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: Center(
@@ -321,6 +339,8 @@ class _LoginScreenState extends State<LoginScreen> {
               child: _selectedTab == 0
                   ? SingleChildScrollView(
                       key: const ValueKey('pin_tab'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.all(16),
                       child: BsCard(
                         body: Column(
@@ -401,6 +421,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     )
                   : SingleChildScrollView(
                       key: const ValueKey('email_tab'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -550,20 +572,19 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-              decoration: BoxDecoration(
-                color: AppTheme.cardBg,
-                border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
-              ),
-              child: OutlinedButton.icon(
-                onPressed: () => context.go('/'),
-                icon: const Icon(Icons.home_outlined, size: 18),
-                label: const Text('Volver al inicio'),
-              ),
-            ),
+          KeyboardSafeActionBar(
+            label: hasActiveSession
+                ? 'Cerrar sesión y volver al inicio'
+                : 'Volver al inicio',
+            compactLabel: hasActiveSession ? 'Cerrar sesión' : 'Volver',
+            icon: hasActiveSession
+                ? Icons.logout_rounded
+                : Icons.home_outlined,
+            destructive: hasActiveSession,
+            isKeyboardOpen: keyboardOpen,
+            onPressed: hasActiveSession
+                ? _logoutFromLogin
+                : () => context.go('/'),
           ),
         ],
       ),

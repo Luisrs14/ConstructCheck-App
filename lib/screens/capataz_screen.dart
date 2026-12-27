@@ -8,7 +8,9 @@ import '../models/empleado_model.dart';
 import '../models/obra_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_side_panel.dart';
 import '../widgets/face_enrollment_sheet.dart';
+import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 
 class CapatazScreen extends StatefulWidget {
@@ -312,6 +314,7 @@ class _CapatazScreenState extends State<CapatazScreen>
   }
 
   Future<void> _volverAKiosco() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     await context.read<AppProvider>().logoutToKiosco();
     if (mounted) context.go('/');
   }
@@ -323,20 +326,31 @@ class _CapatazScreenState extends State<CapatazScreen>
     final presentes = provider.trabajadoresPresentesHoyObraActiva;
     final totalPersonal = provider.empleadosObraActiva.length;
     final asistencias = provider.asistenciasObraActiva;
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
+      drawer: const AppSidePanel(currentRoute: '/capataz'),
       appBar: AppBar(
+        backgroundColor: AppTheme.cardBg,
+        foregroundColor: AppTheme.textPrimary,
+        surfaceTintColor: Colors.transparent,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Panel Operativo — Capataz',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+            Text(
+              'Capataz',
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
             ),
             Text(
               obra.nombre,
-              style: const TextStyle(fontSize: 12, color: Colors.white70),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
             ),
           ],
         ),
@@ -345,15 +359,20 @@ class _CapatazScreenState extends State<CapatazScreen>
             tooltip: 'Sincronizar con Firestore ahora',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
             icon: provider.isSyncing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
+                ? SizedBox(
+                    width: 19,
+                    height: 19,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: Colors.white,
+                      color: AppTheme.textPrimary,
                     ),
                   )
-                : const Icon(Icons.sync_rounded, color: Colors.white),
+                : Icon(Icons.sync_rounded, color: AppTheme.textPrimary),
+          ),
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            onPressed: _volverAKiosco,
+            icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
           ),
           Padding(
             padding: const EdgeInsets.only(right: 10),
@@ -374,76 +393,78 @@ class _CapatazScreenState extends State<CapatazScreen>
       ),
       body: Column(
         children: [
-          // Top KPIs Strip + Manual Sync Action
-          Container(
-            color: AppTheme.navyPrimary.withValues(alpha: 0.06),
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _KpiTile(
-                        icon: Icons.groups_rounded,
-                        color: AppTheme.greenSuccess,
-                        label: 'Presentes Hoy',
-                        value: '$presentes / $totalPersonal',
+          // Top KPIs Strip (collapses when keyboard is open so form & actions stay clear)
+          if (!keyboardOpen)
+            Container(
+              color: AppTheme.wellBg.withValues(alpha: 0.65),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _KpiTile(
+                          icon: Icons.groups_rounded,
+                          color: AppTheme.greenSuccess,
+                          label: 'Presentes Hoy',
+                          value: '$presentes / $totalPersonal',
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _KpiTile(
-                        icon: provider.isOnline
-                            ? Icons.cloud_done_rounded
-                            : Icons.cloud_off_rounded,
-                        color: provider.pendingSyncCount > 0 || !provider.isOnline
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _KpiTile(
+                          icon: provider.isOnline
+                              ? Icons.cloud_done_rounded
+                              : Icons.cloud_off_rounded,
+                          color: provider.pendingSyncCount > 0 ||
+                                  !provider.isOnline
+                              ? AppTheme.orangeAction
+                              : AppTheme.textPrimary,
+                          label: 'Sincronización',
+                          value: provider.pendingSyncCount > 0
+                              ? '${provider.pendingSyncCount} pendientes'
+                              : (provider.isOnline ? 'Al día' : 'Modo Local'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 44),
+                        backgroundColor: AppTheme.cardBg,
+                        foregroundColor: provider.pendingSyncCount > 0
                             ? AppTheme.orangeAction
-                            : AppTheme.navyPrimary,
-                        label: 'Sincronización',
-                        value: provider.pendingSyncCount > 0
-                            ? '${provider.pendingSyncCount} pendientes'
-                            : (provider.isOnline ? 'Al día' : 'Modo Local'),
+                            : AppTheme.textPrimary,
+                        side: BorderSide(
+                          color: provider.pendingSyncCount > 0
+                              ? AppTheme.orangeAction
+                              : AppTheme.borderSubtle,
+                          width: 1.3,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(double.infinity, 44),
-                      backgroundColor: Colors.white,
-                      foregroundColor: provider.pendingSyncCount > 0
-                          ? AppTheme.orangeAction
-                          : AppTheme.navyPrimary,
-                      side: BorderSide(
-                        color: provider.pendingSyncCount > 0
-                            ? AppTheme.orangeAction
-                            : AppTheme.navyPrimary,
-                        width: 1.5,
+                      onPressed: provider.isSyncing ? null : _sincronizarManual,
+                      icon: provider.isSyncing
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync_rounded, size: 19),
+                      label: Text(
+                        provider.isSyncing
+                            ? 'Sincronizando con Firestore...'
+                            : provider.pendingSyncCount > 0
+                                ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
+                                : 'Sincronizar con Cloud Firestore',
                       ),
-                    ),
-                    onPressed: provider.isSyncing ? null : _sincronizarManual,
-                    icon: provider.isSyncing
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.sync_rounded, size: 19),
-                    label: Text(
-                      provider.isSyncing
-                          ? 'Sincronizando con Firestore...'
-                          : provider.pendingSyncCount > 0
-                              ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
-                              : 'Sincronizar con Cloud Firestore',
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
 
           Expanded(
             child: TabBarView(
@@ -451,6 +472,8 @@ class _CapatazScreenState extends State<CapatazScreen>
               children: [
                 // TAB 1: CREATE Empleado
                 SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.all(16),
                   child: Form(
                     key: _formKey,
@@ -669,6 +692,8 @@ class _CapatazScreenState extends State<CapatazScreen>
 
                 // TAB 2: UPDATE Geocerca y Horarios
                 SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -934,21 +959,15 @@ class _CapatazScreenState extends State<CapatazScreen>
               ],
             ),
           ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
-          ),
-          child: OutlinedButton.icon(
+          KeyboardSafeActionBar(
+            label: 'Cerrar Sesión y Volver al Inicio',
+            compactLabel: 'Cerrar Sesión',
+            icon: Icons.logout_rounded,
+            destructive: true,
+            isKeyboardOpen: keyboardOpen,
             onPressed: _volverAKiosco,
-            icon: const Icon(Icons.logout_rounded, size: 19),
-            label: const Text('Cerrar Sesión y Volver al Inicio'),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -972,7 +991,7 @@ class _KpiTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardBg,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppTheme.borderSubtle),
       ),

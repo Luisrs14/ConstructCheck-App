@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
 import 'package:constructcheck/services/local_cache_service.dart';
+import 'package:constructcheck/theme/app_theme.dart';
+import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
 
 void main() {
   test('ObraModel default values match Residencial El Marqués', () {
@@ -219,6 +222,58 @@ void main() {
         staticRejected = res.rejectedSpoof;
       }
       expect(staticRejected, isTrue);
+    },
+  );
+
+  test('AppTheme exposes distinct Cosmic Light and Hallmark Dusk themes', () {
+    expect(AppTheme.cosmicLightTheme.brightness, Brightness.light);
+    expect(AppTheme.duskTheme.brightness, Brightness.dark);
+  });
+
+  testWidgets(
+    'KeyboardSafeActionBar stays clickable and shows keyboard-hide button when keyboard is open',
+    (tester) async {
+      bool tapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.cosmicLightTheme,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 844),
+              viewInsets: EdgeInsets.only(bottom: 300),
+            ),
+            child: Builder(
+              builder: (context) {
+                final keyboardOpen =
+                    MediaQuery.viewInsetsOf(context).bottom > 0;
+                return Scaffold(
+                  body: Column(
+                    children: [
+                      const Expanded(child: SizedBox()),
+                      KeyboardSafeActionBar(
+                        label: 'Cerrar Sesión y Volver al Inicio',
+                        compactLabel: 'Cerrar Sesión',
+                        icon: Icons.logout_rounded,
+                        destructive: true,
+                        isKeyboardOpen: keyboardOpen,
+                        onPressed: () => tapped = true,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Cerrar Sesión'), findsOneWidget);
+      expect(find.byIcon(Icons.keyboard_hide_rounded), findsOneWidget);
+
+      await tester.tap(find.text('Cerrar Sesión'));
+      await tester.pump();
+      expect(tapped, isTrue);
     },
   );
 }

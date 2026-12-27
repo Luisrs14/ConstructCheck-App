@@ -4,14 +4,17 @@ import 'package:provider/provider.dart';
 
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_side_panel.dart';
 import '../widgets/bootstrap_components.dart';
+import '../widgets/keyboard_safe_action_bar.dart';
 
 /// Clean Index Hub for Administrator linking all 5 interconnected modules.
-/// Follows unslop rules: plain copy, exception-only badges, full-row touch targets.
+/// Secondary controls (theme, session switch, GPS, sync) live in [AppSidePanel].
 class AdminHubScreen extends StatelessWidget {
   const AdminHubScreen({super.key});
 
   Future<void> _logout(BuildContext context) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     await context.read<AppProvider>().logoutToKiosco();
     if (context.mounted) context.go('/');
   }
@@ -19,8 +22,10 @@ class AdminHubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
+      drawer: const AppSidePanel(currentRoute: '/admin'),
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
@@ -28,104 +33,115 @@ class AdminHubScreen extends StatelessWidget {
         shape: Border(
           bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
         ),
-        leading: IconButton(
-          tooltip: 'Inicio',
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/'),
-        ),
-        title: Text(
-          'Administrador',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.textPrimary,
-            letterSpacing: -0.2,
-          ),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Center(
-              child: ThemeTogglePill(
-                isDusk: provider.isDuskTheme,
-                onToggle: () => provider.toggleTheme(),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Administrador',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+                letterSpacing: -0.2,
               ),
             ),
+            Text(
+              provider.currentIdentity,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppTheme.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Inicio',
+            icon: const Icon(Icons.home_outlined),
+            onPressed: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              context.go('/');
+            },
+          ),
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
+            onPressed: () => _logout(context),
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-          child: BsCard(
-            bodyPadding: EdgeInsets.zero,
-            body: Column(
-              children: [
-                _AdminModuleRow(
-                  icon: Icons.fact_check_outlined,
-                  title: 'Asistencias y Obras',
-                  quietCount: '${provider.asistenciasHoyGlobal} hoy',
-                  exceptionText: provider.pendingAuditoriaCount > 0
-                      ? '${provider.pendingAuditoriaCount} auditar'
-                      : null,
-                  exceptionVariant: BsVariant.danger,
-                  onTap: () => context.push('/admin/asistencias'),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+              child: BsCard(
+                bodyPadding: EdgeInsets.zero,
+                body: Column(
+                  children: [
+                    _AdminModuleRow(
+                      icon: Icons.fact_check_outlined,
+                      title: 'Asistencias y Obras',
+                      quietCount: '${provider.asistenciasHoyGlobal} hoy',
+                      exceptionText: provider.pendingAuditoriaCount > 0
+                          ? '${provider.pendingAuditoriaCount} auditar'
+                          : null,
+                      exceptionVariant: BsVariant.danger,
+                      onTap: () => context.push('/admin/asistencias'),
+                    ),
+                    const Divider(),
+                    _AdminModuleRow(
+                      icon: Icons.groups_outlined,
+                      title: 'Recursos Humanos',
+                      quietCount: '${provider.empleados.length}',
+                      onTap: () => context.push('/admin/rh'),
+                    ),
+                    const Divider(),
+                    _AdminModuleRow(
+                      icon: Icons.local_shipping_outlined,
+                      title: 'Activos y Maquinaria',
+                      quietCount: '${provider.activos.length}',
+                      exceptionText: provider.activosConFallaCount > 0
+                          ? '${provider.activosConFallaCount} alerta'
+                          : null,
+                      exceptionVariant: BsVariant.warning,
+                      onTap: () => context.push('/admin/activos'),
+                    ),
+                    const Divider(),
+                    _AdminModuleRow(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'Gastos y Tickets',
+                      quietCount: '${provider.gastosTickets.length}',
+                      exceptionText: provider.gastosPendientesCount > 0
+                          ? '${provider.gastosPendientesCount} pend.'
+                          : null,
+                      exceptionVariant: BsVariant.warning,
+                      onTap: () => context.push('/admin/gastos'),
+                    ),
+                    const Divider(),
+                    _AdminModuleRow(
+                      icon: Icons.architecture_rounded,
+                      title: 'Avances de Obra',
+                      quietCount: '${provider.avancesObra.length}',
+                      onTap: () => context.push('/admin/avances'),
+                    ),
+                  ],
                 ),
-                const Divider(),
-                _AdminModuleRow(
-                  icon: Icons.groups_outlined,
-                  title: 'Recursos Humanos',
-                  quietCount: '${provider.empleados.length}',
-                  onTap: () => context.push('/admin/rh'),
-                ),
-                const Divider(),
-                _AdminModuleRow(
-                  icon: Icons.local_shipping_outlined,
-                  title: 'Activos y Maquinaria',
-                  quietCount: '${provider.activos.length}',
-                  exceptionText: provider.activosConFallaCount > 0
-                      ? '${provider.activosConFallaCount} alerta'
-                      : null,
-                  exceptionVariant: BsVariant.warning,
-                  onTap: () => context.push('/admin/activos'),
-                ),
-                const Divider(),
-                _AdminModuleRow(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'Gastos y Tickets',
-                  quietCount: '${provider.gastosTickets.length}',
-                  exceptionText: provider.gastosPendientesCount > 0
-                      ? '${provider.gastosPendientesCount} pend.'
-                      : null,
-                  exceptionVariant: BsVariant.warning,
-                  onTap: () => context.push('/admin/gastos'),
-                ),
-                const Divider(),
-                _AdminModuleRow(
-                  icon: Icons.architecture_rounded,
-                  title: 'Avances de Obra',
-                  quietCount: '${provider.avancesObra.length}',
-                  onTap: () => context.push('/admin/avances'),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-          decoration: BoxDecoration(
-            color: AppTheme.cardBg,
-            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
-          ),
-          child: OutlinedButton.icon(
+          KeyboardSafeActionBar(
+            label: 'Cerrar sesión',
+            compactLabel: 'Cerrar sesión',
+            icon: Icons.logout_rounded,
+            destructive: true,
+            isKeyboardOpen: keyboardOpen,
             onPressed: () => _logout(context),
-            icon: const Icon(Icons.logout_rounded, size: 18),
-            label: const Text('Cerrar sesión'),
           ),
-        ),
+        ],
       ),
     );
   }

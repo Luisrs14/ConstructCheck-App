@@ -687,7 +687,12 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> toggleTheme() async {
-    _isDuskTheme = !_isDuskTheme;
+    await setDuskTheme(!_isDuskTheme);
+  }
+
+  Future<void> setDuskTheme(bool dusk) async {
+    if (_isDuskTheme == dusk) return;
+    _isDuskTheme = dusk;
     AppTheme.setDusk(_isDuskTheme);
     notifyListeners();
     await cacheService.saveIsDuskTheme(_isDuskTheme);

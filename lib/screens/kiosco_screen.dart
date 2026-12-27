@@ -8,8 +8,10 @@ import '../models/asistencia_model.dart';
 import '../models/empleado_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_side_panel.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/geofence_banner.dart';
+import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 
 class KioscoScreen extends StatefulWidget {
@@ -20,6 +22,7 @@ class KioscoScreen extends StatefulWidget {
 }
 
 class _KioscoScreenState extends State<KioscoScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
@@ -35,6 +38,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
     final obra = provider.activeObra;
     final allWorkers = provider.empleadosObraActiva;
     final normalizedQuery = _query.trim().toLowerCase();
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     final filteredWorkers = normalizedQuery.isEmpty
         ? allWorkers
@@ -45,6 +49,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
           }).toList();
 
     return Scaffold(
+      key: _scaffoldKey,
+      drawer: const AppSidePanel(currentRoute: '/kiosco'),
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
@@ -55,7 +61,10 @@ class _KioscoScreenState extends State<KioscoScreen> {
         leading: IconButton(
           tooltip: 'Volver al Inicio',
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/'),
+          onPressed: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            context.go('/');
+          },
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -91,103 +100,72 @@ class _KioscoScreenState extends State<KioscoScreen> {
               ),
             ),
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Opciones GPS',
+          IconButton(
+            tooltip: 'Abrir panel de opciones',
             icon: Icon(
               provider.simulateGpsInObra
-                  ? Icons.gps_fixed_rounded
-                  : Icons.more_horiz_rounded,
+                  ? Icons.tune_rounded
+                  : Icons.menu_rounded,
               color: provider.simulateGpsInObra
                   ? AppTheme.bsAccent
                   : AppTheme.textPrimary,
             ),
-            onSelected: (value) {
-              if (value == 'toggle_sim') {
-                provider.toggleSimulateGps(!provider.simulateGpsInObra);
-              } else if (value == 'refresh_gps') {
-                provider.refreshLocation();
-              } else if (value == 'home') {
-                context.go('/');
-              }
+            onPressed: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              _scaffoldKey.currentState?.openDrawer();
             },
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem<String>(
-                value: 'toggle_sim',
-                checked: provider.simulateGpsInObra,
-                child: const Text('Simular GPS en Obra'),
-              ),
-              const PopupMenuItem<String>(
-                value: 'refresh_gps',
-                child: Row(
-                  children: [
-                    Icon(Icons.my_location_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('Actualizar ubicación GPS'),
-                  ],
-                ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem<String>(
-                value: 'home',
-                child: Row(
-                  children: [
-                    Icon(Icons.home_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Text('Ir al Portal Principal'),
-                  ],
-                ),
-              ),
-            ],
           ),
         ],
       ),
       body: Column(
         children: [
-          GeofenceBanner(
-            obra: obra,
-            distanceMeters: provider.distanceToActiveObraMeters,
-            isWithinGeofence: provider.isWithinGeofence,
-            isSimulated: provider.simulateGpsInObra,
-            isRefreshing: provider.isRefreshingLocation,
-            locationError: provider.location.error,
-            onRefresh: provider.refreshLocation,
-          ),
-
-          // Modern subtle GPS simulation switch row
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppTheme.cardBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.borderSubtle, width: 1),
+          if (!keyboardOpen) ...[
+            GeofenceBanner(
+              obra: obra,
+              distanceMeters: provider.distanceToActiveObraMeters,
+              isWithinGeofence: provider.isWithinGeofence,
+              isSimulated: provider.simulateGpsInObra,
+              isRefreshing: provider.isRefreshingLocation,
+              locationError: provider.location.error,
+              onRefresh: provider.refreshLocation,
             ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.science_outlined,
-                  size: 16,
-                  color: AppTheme.textSecondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Simular GPS en Obra (pruebas interiores)',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
-                      fontWeight: FontWeight.w500,
+
+            // Modern subtle GPS simulation switch row
+            Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppTheme.cardBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.borderSubtle, width: 1),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.science_outlined,
+                    size: 16,
+                    color: AppTheme.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Simular GPS en Obra (pruebas interiores)',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                ),
-                Switch.adaptive(
-                  value: provider.simulateGpsInObra,
-                  activeTrackColor: AppTheme.bsAccent,
-                  onChanged: provider.toggleSimulateGps,
-                ),
-              ],
+                  Switch.adaptive(
+                    value: provider.simulateGpsInObra,
+                    activeTrackColor: AppTheme.bsAccent,
+                    onChanged: provider.toggleSimulateGps,
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
 
           // Clean ReUI search input
           Padding(
@@ -299,6 +277,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
                               ),
                             )
                           : ListView.separated(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
                               itemCount: filteredWorkers.length,
                               separatorBuilder: (_, _) => const Divider(),
                               itemBuilder: (context, index) {
@@ -308,8 +288,12 @@ class _KioscoScreenState extends State<KioscoScreen> {
                                 return _WorkerListGroupItem(
                                   empleado: worker,
                                   lastAsistencia: lastCheck,
-                                  onTap: () => context
-                                      .push('/kiosco/escaner/${worker.id}'),
+                                  onTap: () {
+                                    FocusManager.instance.primaryFocus
+                                        ?.unfocus();
+                                    context
+                                        .push('/kiosco/escaner/${worker.id}');
+                                  },
                                 );
                               },
                             ),
@@ -319,21 +303,14 @@ class _KioscoScreenState extends State<KioscoScreen> {
               ),
             ),
           ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          decoration: BoxDecoration(
-            color: AppTheme.cardBg,
-            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
-          ),
-          child: OutlinedButton.icon(
+          KeyboardSafeActionBar(
+            label: 'Cambiar perfil',
+            compactLabel: 'Volver al Inicio',
+            icon: Icons.switch_account_outlined,
+            isKeyboardOpen: keyboardOpen,
             onPressed: () => context.go('/'),
-            icon: const Icon(Icons.switch_account_outlined, size: 18),
-            label: const Text('Cambiar perfil'),
           ),
-        ),
+        ],
       ),
     );
   }
