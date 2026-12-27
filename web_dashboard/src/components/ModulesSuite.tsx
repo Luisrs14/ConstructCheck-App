@@ -21,6 +21,7 @@ import {
   Pencil,
   Plus,
   Receipt,
+  Smartphone,
   Trash2,
   Truck,
   Users,
@@ -45,7 +46,8 @@ export type WebTab =
   | 'gastos'
   | 'avances'
   | 'dev'
-  | 'sprints';
+  | 'sprints'
+  | 'emulator';
 
 export const MODULES_FIRESTORE_RULES = `match /activos/{docId} {
   allow read, write: if request.auth != null;
@@ -236,12 +238,20 @@ export function AdminHubView({
   ];
 
   if (user.role === 'dev') {
-    modules.push({
-      tab: 'sprints',
-      title: 'Sprints y SDLC',
-      metric: 'Desarrollo',
-      icon: FolderKanban,
-    });
+    modules.push(
+      {
+        tab: 'sprints',
+        title: 'Sprints y SDLC',
+        metric: 'Desarrollo',
+        icon: FolderKanban,
+      },
+      {
+        tab: 'emulator',
+        title: 'Emulador Android',
+        metric: 'Vista previa móvil en vivo',
+        icon: Smartphone,
+      },
+    );
   }
 
   return (

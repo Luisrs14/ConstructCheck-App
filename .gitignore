@@ -56,4 +56,5 @@ android/key.properties
 # Web Dashboard build & dependencies
 web_dashboard/node_modules/
 web_dashboard/dist/
+web_dashboard/public/app-preview/
 .firebase/

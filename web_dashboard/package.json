@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "sync:preview": "node scripts/sync-flutter-preview.mjs",
+    "build:preview": "node scripts/sync-flutter-preview.mjs --build",
+    "build:with-preview": "npm run build:preview && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

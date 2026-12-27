@@ -17,6 +17,7 @@ import {
   Menu,
   Moon,
   Receipt,
+  Smartphone,
   Sun,
   Truck,
   Users,
@@ -38,6 +39,7 @@ import type {
 import { enrichAsistencias } from './utils/analytics';
 import { LoginView } from './components/LoginView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
+import { AndroidEmulatorView } from './components/AndroidEmulatorView';
 import { DevPortal } from './components/DevPortal';
 import { SprintsStudio } from './components/SprintsStudio';
 import {
@@ -68,6 +70,7 @@ const TAB_TITLE: Record<WebTab, string> = {
   avances: 'Avances de Obra',
   dev: 'Canal Dev',
   sprints: 'Sprints y SDLC',
+  emulator: 'Emulador Android',
 };
 
 export default function App() {
@@ -507,6 +510,14 @@ export default function App() {
                 <FolderKanban size={18} aria-hidden="true" />
                 <span>Sprints y SDLC</span>
               </button>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'emulator' ? 'active' : ''}`}
+                onClick={() => selectTab('emulator')}
+              >
+                <Smartphone size={18} aria-hidden="true" />
+                <span>Emulador Android</span>
+              </button>
             </>
           )}
         </nav>
@@ -610,6 +621,8 @@ export default function App() {
             />
           ) : activeTab === 'sprints' && user.role === 'dev' ? (
             <SprintsStudio user={user} />
+          ) : activeTab === 'emulator' && user.role === 'dev' ? (
+            <AndroidEmulatorView />
           ) : (
             <DevPortal
               user={user}

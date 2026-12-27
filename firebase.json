@@ -27,6 +27,10 @@
     ],
     "rewrites": [
       {
+        "source": "/app-preview/**",
+        "destination": "/app-preview/index.html"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

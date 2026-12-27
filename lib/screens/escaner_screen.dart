@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../models/empleado_model.dart';
 import '../providers/app_provider.dart';
 import '../services/face_detection_service.dart';
+import '../services/io_file_helper.dart';
 import '../theme/app_theme.dart';
 
 enum _ScanVerdict {
@@ -181,6 +182,15 @@ class _EscanerScreenState extends State<EscanerScreen> {
   }
 
   Future<void> _initFrontCamera() async {
+    if (kIsWeb) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializingCamera = false;
+        _cameraError =
+            'Emulador Web: el escáner facial 3D nativo requiere un dispositivo Android físico.';
+      });
+      return;
+    }
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
@@ -202,7 +212,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         frontCamera,
         ResolutionPreset.medium,
         enableAudio: false,
-        imageFormatGroup: Platform.isAndroid
+        imageFormatGroup: isAndroidPlatform
             ? ImageFormatGroup.nv21
             : ImageFormatGroup.bgra8888,
       );

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -7,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:google_mlkit_face_mesh_detection/google_mlkit_face_mesh_detection.dart';
+
+import 'io_file_helper.dart';
 
 class FaceEnrollmentData {
   final bool success;
@@ -549,8 +550,8 @@ class FaceDetectionService {
     }
 
     try {
-      final file = File(filePath);
-      if (!await file.exists()) {
+      final bytes = await readLocalFileBytes(filePath);
+      if (bytes == null) {
         return const FaceEnrollmentData(
           success: false,
           message: 'No se encontró la imagen capturada.',
@@ -576,7 +577,6 @@ class FaceDetectionService {
       }
 
       final face = faces.first;
-      final bytes = await file.readAsBytes();
       final decodedImage = await _decodeUiImage(bytes);
       final rgbaBytes = await decodedImage.toByteData(
         format: ui.ImageByteFormat.rawRgba,
@@ -639,9 +639,8 @@ class FaceDetectionService {
 
   Future<String?> createCompactEvidenceFromFile(String filePath) async {
     try {
-      final file = File(filePath);
-      if (!await file.exists()) return null;
-      final bytes = await file.readAsBytes();
+      final bytes = await readLocalFileBytes(filePath);
+      if (bytes == null) return null;
       final decoded = await _decodeUiImage(bytes);
       final fullBox = ui.Rect.fromLTWH(
         decoded.width * 0.15,
@@ -658,25 +657,13 @@ class FaceDetectionService {
   }
 
   Future<FaceEnrollmentData> extractProfileFromBytes(Uint8List bytes) async {
-    File? tempFile;
     try {
-      final tempDir = Directory.systemTemp;
-      tempFile = File(
-        '${tempDir.path}${Platform.pathSeparator}cc_enroll_${DateTime.now().millisecondsSinceEpoch}.jpg',
-      );
-      await tempFile.writeAsBytes(bytes, flush: true);
-      return await extractProfileFromFile(tempFile.path);
+      return await withTempJpgFile(bytes, extractProfileFromFile);
     } catch (e) {
       return FaceEnrollmentData(
         success: false,
         message: 'No se pudo procesar la foto almacenada ($e).',
       );
-    } finally {
-      if (tempFile != null) {
-        try {
-          if (await tempFile.exists()) await tempFile.delete();
-        } catch (_) {}
-      }
     }
   }
 
@@ -1615,7 +1602,7 @@ class FaceDetectionService {
       );
     }
 
-    if (Platform.isAndroid && image.planes.length >= 3) {
+    if (isAndroidPlatform && image.planes.length >= 3) {
       final nv21Bytes = _convertYuv420ToNv21(image);
       return InputImage.fromBytes(
         bytes: nv21Bytes,
