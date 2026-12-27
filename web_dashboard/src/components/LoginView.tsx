@@ -62,7 +62,7 @@ export function LoginView() {
           <ShieldCheck size={18} className="rbac-notice-icon" aria-hidden="true" />
           <span>
             Acceso restringido únicamente a <strong>Administrador</strong> y{' '}
-            <strong>Desarrollador (Dev)</strong> mediante Firebase Auth (<code>constructcheck-uvm</code>).
+            <strong>Desarrollador (Dev)</strong> mediante Firebase Auth.
           </span>
         </div>
 

@@ -6,18 +6,21 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import {
+  ArrowRightCircle,
   Check,
   CheckCircle2,
   ClipboardCopy,
   Database,
   Download,
   FolderKanban,
-  Layers,
   Lightbulb,
+  MoreHorizontal,
   Plus,
   Rocket,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { db } from '../firebase';
 import type {
@@ -81,12 +84,17 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
   );
   const [subView, setSubView] = useState<'board' | 'proposals'>('board');
 
-  // Expanded story + active stage tab per story
-  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
-  const [activeStageByItem, setActiveStageByItem] = useState<Record<string, SdlcStageKey>>({});
-  const [stageNoteDrafts, setStageNoteDrafts] = useState<Record<string, string>>({});
+  // Slide-over drawers (keeps main view spacious and uncluttered)
+  const [drawerItemId, setDrawerItemId] = useState<string | null>(null);
+  const [activeStageKey, setActiveStageKey] = useState<SdlcStageKey>('requisitos');
+  const [stageNoteDraft, setStageNoteDraft] = useState('');
+  const [showNewReqDrawer, setShowNewReqDrawer] = useState(false);
+  const [showNewSprintDrawer, setShowNewSprintDrawer] = useState(false);
 
-  // Quick "Solo Requisitos" form
+  // Row overflow menu state
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  // New Requirement Drawer fields
   const [reqTitle, setReqTitle] = useState('');
   const [reqModule, setReqModule] = useState(DEV_MODULES[0]);
   const [reqPriority, setReqPriority] = useState<TicketPriority>('Alta');
@@ -94,8 +102,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
   const [reqSummary, setReqSummary] = useState('');
   const [reqAcceptance, setReqAcceptance] = useState('');
 
-  // New Sprint modal/inline creator
-  const [showNewSprint, setShowNewSprint] = useState(false);
+  // New Sprint Drawer fields
   const [newSprintName, setNewSprintName] = useState('');
   const [newSprintGoal, setNewSprintGoal] = useState('');
   const [newSprintVersion, setNewSprintVersion] = useState('v2.5.0');
@@ -104,7 +111,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Real-time Firestore sync (graceful fallback to localStorage if rules not yet added)
   useEffect(() => {
     if (user.role !== 'dev') return;
 
@@ -113,7 +119,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       (snap) => {
         setSyncMode('firestore');
         if (snap.empty) {
-          // Seed initial sprints into Firestore once
           const seedList = loadLocalSprints();
           seedList.forEach((sp) => {
             void setDoc(doc(db, 'dev_sprints', sp.id), sp).catch(() => {
@@ -141,7 +146,11 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     return sprints.find((s) => s.id === selectedSprintId) ?? sprints[sprints.length - 1] ?? null;
   }, [sprints, selectedSprintId]);
 
-  // Persist a single modified sprint
+  const drawerItem = useMemo(() => {
+    if (!activeSprint || !drawerItemId) return null;
+    return activeSprint.items.find((i) => i.id === drawerItemId) ?? null;
+  }, [activeSprint, drawerItemId]);
+
   const persistSprint = async (updated: DevSprint) => {
     const nextList = sprints.some((s) => s.id === updated.id)
       ? sprints.map((s) => (s.id === updated.id ? updated : s))
@@ -158,7 +167,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     }
   };
 
-  // Summary metrics for active sprint
   const sprintStats = useMemo(() => {
     if (!activeSprint) {
       return {
@@ -168,7 +176,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
         totalPoints: 0,
         completedPoints: 0,
         pendingAiStages: 0,
-        stageCounts: SDLC_STAGE_META.map((m) => ({ key: m.key, label: m.shortLabel, done: 0, total: 0 })),
       };
     }
 
@@ -178,25 +185,13 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     let completedPoints = 0;
     let pendingAiStages = 0;
 
-    const stageMap: Record<SdlcStageKey, { done: number; total: number }> = {
-      requisitos: { done: 0, total: 0 },
-      arquitectura: { done: 0, total: 0 },
-      diseno: { done: 0, total: 0 },
-      desarrollo: { done: 0, total: 0 },
-      pruebas: { done: 0, total: 0 },
-      despliegue: { done: 0, total: 0 },
-    };
-
     for (const item of activeSprint.items) {
       totalPoints += item.puntos;
-      const pct = computeItemProgress(item.etapas);
-      if (pct === 100) {
+      if (computeItemProgress(item.etapas) === 100) {
         completedItems++;
         completedPoints += item.puntos;
       }
       for (const st of item.etapas) {
-        stageMap[st.key].total++;
-        if (st.estado === 'Completado') stageMap[st.key].done++;
         if (st.responsable !== 'Luis' && st.estado !== 'Completado') {
           pendingAiStages++;
         }
@@ -210,12 +205,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       totalPoints,
       completedPoints,
       pendingAiStages,
-      stageCounts: SDLC_STAGE_META.map((m) => ({
-        key: m.key,
-        label: m.shortLabel,
-        done: stageMap[m.key].done,
-        total: stageMap[m.key].total,
-      })),
     };
   }, [activeSprint]);
 
@@ -233,7 +222,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     setFeedback(msg);
     window.setTimeout(() => {
       setFeedback((curr) => (curr === msg ? null : curr));
-    }, 4000);
+    }, 3800);
   };
 
   const copyText = async (key: string, text: string, successMsg: string) => {
@@ -253,6 +242,25 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     const sprintNum = Math.max(1, sprints.findIndex((s) => s.id === sprint.id) + 1);
     const seq = sprint.items.length + 1;
     return `CC-${sprintNum}${String(seq).padStart(2, '0')}`;
+  };
+
+  const openSdlcDrawer = (item: SprintItem, preferredStage?: SdlcStageKey) => {
+    const targetKey =
+      preferredStage ??
+      item.etapas.find((st) => st.estado !== 'Completado')?.key ??
+      'requisitos';
+    const targetStage = item.etapas.find((st) => st.key === targetKey) ?? item.etapas[0];
+    setDrawerItemId(item.id);
+    setActiveStageKey(targetStage.key);
+    setStageNoteDraft(targetStage.notas);
+    setOpenMenuId(null);
+  };
+
+  const selectDrawerStage = (stageKey: SdlcStageKey) => {
+    if (!drawerItem) return;
+    const found = drawerItem.etapas.find((st) => st.key === stageKey);
+    setActiveStageKey(stageKey);
+    setStageNoteDraft(found?.notas ?? '');
   };
 
   const handleCreateRequirement = async (e: FormEvent) => {
@@ -287,9 +295,9 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     setReqTitle('');
     setReqSummary('');
     setReqAcceptance('');
-    setExpandedItemId(newItem.id);
-    setActiveStageByItem((prev) => ({ ...prev, [newItem.id]: 'arquitectura' }));
-    notify(`Requisito ${newItem.codigo} agregado al sprint. Usa "Copiar brief para Antigravity" para desarrollarlo.`);
+    setShowNewReqDrawer(false);
+    openSdlcDrawer(newItem, 'arquitectura');
+    notify(`Requisito ${newItem.codigo} agregado al sprint.`);
   };
 
   const handleCreateSprint = async (e: FormEvent) => {
@@ -316,8 +324,8 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     setSelectedSprintId(created.id);
     setNewSprintName('');
     setNewSprintGoal('');
-    setShowNewSprint(false);
-    notify(`Sprint "${created.nombre}" creado.`);
+    setShowNewSprintDrawer(false);
+    notify(`Sprint ${created.nombre} creado.`);
   };
 
   const handleSprintStatusChange = async (status: SprintStatus) => {
@@ -360,8 +368,23 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     });
   };
 
+  const handleAdvanceNextStage = async (item: SprintItem) => {
+    const nextPending = item.etapas.find((st) => st.estado !== 'Completado');
+    if (!nextPending) {
+      notify(`${item.codigo} ya completó las 6 etapas SDLC.`);
+      setOpenMenuId(null);
+      return;
+    }
+    const nextStatus: StageStatus =
+      nextPending.estado === 'Pendiente' ? 'En Progreso' : 'Completado';
+    await handleStageUpdate(item.id, nextPending.key, { estado: nextStatus });
+    setOpenMenuId(null);
+    notify(`${item.codigo}: ${nextPending.label} marcada como ${nextStatus}.`);
+  };
+
   const handleDeleteItem = async (itemId: string) => {
     if (!activeSprint) return;
+    setOpenMenuId(null);
     const ok = window.confirm('¿Eliminar esta historia del sprint?');
     if (!ok) return;
     await persistSprint({
@@ -369,7 +392,8 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       items: activeSprint.items.filter((i) => i.id !== itemId),
       actualizadoEn: new Date().toISOString(),
     });
-    if (expandedItemId === itemId) setExpandedItemId(null);
+    if (drawerItemId === itemId) setDrawerItemId(null);
+    notify('Historia eliminada del sprint.');
   };
 
   const handleAdoptProposal = async (proposal: AgentProposal) => {
@@ -406,9 +430,8 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     });
 
     setSubView('board');
-    setExpandedItemId(newItem.id);
-    setActiveStageByItem((prev) => ({ ...prev, [newItem.id]: 'arquitectura' }));
-    notify(`Propuesta agregada como ${newItem.codigo} en ${activeSprint.nombre}.`);
+    openSdlcDrawer(newItem, 'arquitectura');
+    notify(`Propuesta agregada como ${newItem.codigo}.`);
   };
 
   const buildAntigravityBrief = (item: SprintItem): string => {
@@ -418,10 +441,9 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       .join('\n');
 
     return [
-      `Quiero que desarrolles la historia **${item.codigo}: ${item.titulo}** del **${activeSprint?.nombre ?? 'Sprint activo'}** (versión meta ${item.versionObjetivo}).`,
+      `Desarrolla la historia **${item.codigo}: ${item.titulo}** del **${activeSprint?.nombre ?? 'Sprint activo'}** (meta ${item.versionObjetivo}).`,
       '',
-      `**Módulo:** ${item.modulo}`,
-      `**Prioridad:** ${item.prioridad} (${item.puntos} pts)`,
+      `**Módulo:** ${item.modulo} | **Prioridad:** ${item.prioridad} (${item.puntos} pts)`,
       '',
       '**Levantamiento de Requisitos:**',
       item.requisitosResumen,
@@ -429,10 +451,8 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       '**Criterios de Aceptación:**',
       item.criteriosAceptacion,
       '',
-      '**Etapas SDLC que necesito que completes:**',
+      '**Etapas SDLC pendientes:**',
       pendingStages || '- Revisión final y despliegue',
-      '',
-      'Por favor diseña la arquitectura, aplica Hallmark Ink en UI, implementa el código, ejecuta pruebas/análisis y actualiza el avance de esta historia en el Sprint.',
     ].join('\n');
   };
 
@@ -440,14 +460,14 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     if (!activeSprint) return;
     const lines: string[] = [
       `# ${activeSprint.nombre} (${activeSprint.versionMeta})`,
-      `Estado: ${activeSprint.estado} | Avance global: ${sprintStats.progress}% | Fechas: ${activeSprint.fechaInicio} a ${activeSprint.fechaFin}`,
+      `Estado: ${activeSprint.estado} | Avance: ${sprintStats.progress}% | Fechas: ${activeSprint.fechaInicio} a ${activeSprint.fechaFin}`,
       `Objetivo: ${activeSprint.objetivo}`,
       '',
     ];
 
     for (const item of activeSprint.items) {
       lines.push(`## ${item.codigo}: ${item.titulo} (${computeItemProgress(item.etapas)}%)`);
-      lines.push(`Módulo: ${item.modulo} | Prioridad: ${item.prioridad} | Puntos: ${item.puntos} | Origen: ${item.origen}`);
+      lines.push(`Módulo: ${item.modulo} | Prioridad: ${item.prioridad} | Puntos: ${item.puntos}`);
       lines.push('');
       for (const st of item.etapas) {
         lines.push(`- **${st.label}** [${st.estado} - ${st.responsable}]: ${st.notas || 'Sin notas'}`);
@@ -472,11 +492,14 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     return 'badge-slate';
   };
 
-  const getStageBadge = (st: StageStatus) => {
-    if (st === 'Completado') return 'badge-green';
-    if (st === 'En Progreso') return 'badge-blue';
-    if (st === 'Bloqueado') return 'badge-red';
-    return 'badge-slate';
+  const getCurrentStageLabel = (item: SprintItem): { label: string; badge: string } => {
+    const blocked = item.etapas.find((st) => st.estado === 'Bloqueado');
+    if (blocked) return { label: blocked.label, badge: 'badge-red' };
+    const inProgress = item.etapas.find((st) => st.estado === 'En Progreso');
+    if (inProgress) return { label: inProgress.label, badge: 'badge-blue' };
+    const pending = item.etapas.find((st) => st.estado === 'Pendiente');
+    if (pending) return { label: pending.label, badge: 'badge-slate' };
+    return { label: 'Completado (6/6)', badge: 'badge-green' };
   };
 
   if (user.role !== 'dev') {
@@ -487,15 +510,17 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     );
   }
 
+  const activeStageObj = drawerItem?.etapas.find((st) => st.key === activeStageKey) ?? null;
+  const activeStageMeta = SDLC_STAGE_META.find((m) => m.key === activeStageKey);
+
   return (
     <div>
-      {/* Firestore rule guidance banner only when running in local fallback */}
       {syncMode === 'local' && (
         <div className="sdlc-sync-banner">
           <div className="sdlc-sync-info">
             <Database size={16} aria-hidden="true" />
             <span>
-              Guardando en almacenamiento local del navegador. Para sincronizar tus sprints en vivo entre PC y celular, agrega la regla de <code>dev_sprints</code> en Firebase Console.
+              Guardando en modo local del navegador. Agrega la regla de <code>dev_sprints</code> en Firebase Console para sincronizar entre PC y celular.
             </span>
           </div>
           <button
@@ -505,7 +530,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
               void copyText(
                 'firestore_rule',
                 DEV_SPRINTS_FIRESTORE_RULE,
-                'Regla de Firestore para dev_sprints copiada al portapapeles.',
+                'Regla de Firestore para dev_sprints copiada.',
               )
             }
           >
@@ -524,10 +549,10 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
 
       {feedback && <div className="alert-success">{feedback}</div>}
 
-      {/* Top View Switcher & Sprint Selector */}
+      {/* Clean Spacious Toolbar */}
       <div className="card filter-panel">
         <div className="preset-row">
-          <div className="preset-group" role="tablist" aria-label="Vistas de desarrollo">
+          <div className="preset-group" role="tablist" aria-label="Vistas de sprints">
             <button
               type="button"
               role="tab"
@@ -535,7 +560,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
               className={`preset-tab ${subView === 'board' ? 'active' : ''}`}
               onClick={() => setSubView('board')}
             >
-              Tablero Sprints (SDLC)
+              Tablero SDLC
             </button>
             <button
               type="button"
@@ -549,28 +574,32 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
           </div>
 
           <div className="action-group">
-            <span className={`badge ${syncMode === 'firestore' ? 'badge-green' : 'badge-amber'}`}>
-              {syncMode === 'firestore' ? 'Firestore Dev Sync' : 'Modo Local'}
-            </span>
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => setShowNewSprint((v) => !v)}
+              onClick={() => setShowNewSprintDrawer(true)}
             >
-              <Plus size={15} aria-hidden="true" /> Nuevo Sprint
+              <Plus size={15} aria-hidden="true" /> Sprint
             </button>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-outline"
               onClick={handleExportSprintMarkdown}
               disabled={!activeSprint}
             >
               <Download size={15} aria-hidden="true" /> Exportar MD
             </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowNewReqDrawer(true)}
+              disabled={!activeSprint}
+            >
+              <Plus size={15} aria-hidden="true" /> Nuevo Requisito
+            </button>
           </div>
         </div>
 
-        {/* Sprint selector pills */}
         <div className="sprint-selector-row">
           {sprints.map((sp) => (
             <button
@@ -582,96 +611,36 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                 setSubView('board');
               }}
             >
-              <span className="sprint-chip-name">{sp.nombre}</span>
+              <span>{sp.nombre}</span>
               <span className="sprint-chip-meta num">
                 {sp.versionMeta} ({computeSprintProgress(sp)}%)
               </span>
             </button>
           ))}
         </div>
-
-        {/* Inline New Sprint Creator */}
-        {showNewSprint && (
-          <form className="new-sprint-form" onSubmit={handleCreateSprint}>
-            <div className="form-group form-group-compact">
-              <label htmlFor="ns-name">Nombre del Sprint</label>
-              <input
-                id="ns-name"
-                type="text"
-                className="input"
-                placeholder="Ej. Sprint 3: Notificaciones y Pre-Nómina"
-                value={newSprintName}
-                onChange={(e) => setNewSprintName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="form-group form-group-compact">
-              <label htmlFor="ns-version">Versión Meta</label>
-              <input
-                id="ns-version"
-                type="text"
-                className="input"
-                placeholder="v2.5.0"
-                value={newSprintVersion}
-                onChange={(e) => setNewSprintVersion(e.target.value)}
-              />
-            </div>
-            <div className="form-group form-group-compact">
-              <label htmlFor="ns-goal">Objetivo principal</label>
-              <input
-                id="ns-goal"
-                type="text"
-                className="input"
-                placeholder="Meta de negocio o técnica de esta iteración"
-                value={newSprintGoal}
-                onChange={(e) => setNewSprintGoal(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary">
-              Crear Sprint
-            </button>
-          </form>
-        )}
       </div>
 
-      {/* Asymmetric Bento Overview for Active Sprint */}
+      {/* Spacious 3-Tile KPI Strip */}
       {activeSprint && (
-        <div className="sdlc-bento">
-          <div className="kpi-card sdlc-bento-progress">
+        <div className="kpi-grid-3">
+          <div className="kpi-card">
             <div className="kpi-header">
-              <span>Avance SDLC del Sprint</span>
+              <span>Avance del Sprint</span>
               <FolderKanban size={16} aria-hidden="true" />
             </div>
             <div className="kpi-value kpi-value-success">{sprintStats.progress}%</div>
-            <div className="sdlc-progress-track" aria-label={`Avance ${sprintStats.progress}%`}>
+            <div className="sdlc-progress-track">
               <div
                 className="sdlc-progress-fill"
                 style={{ width: `${sprintStats.progress}%` }}
               />
             </div>
             <div className="kpi-sub">
-              {sprintStats.completedItems} de {sprintStats.totalItems} historias terminadas ({sprintStats.completedPoints}/{sprintStats.totalPoints} pts)
+              {sprintStats.completedItems} de {sprintStats.totalItems} historias cerradas ({sprintStats.completedPoints}/{sprintStats.totalPoints} pts)
             </div>
           </div>
 
-          <div className="kpi-card sdlc-bento-stages">
-            <div className="kpi-header">
-              <span>Etapas de Ingeniería Completadas</span>
-              <Layers size={16} aria-hidden="true" />
-            </div>
-            <div className="sdlc-mini-grid">
-              {sprintStats.stageCounts.map((sc) => (
-                <div key={sc.key} className="sdlc-mini-cell">
-                  <span className="sdlc-mini-label">{sc.label}</span>
-                  <span className="sdlc-mini-val num">
-                    {sc.done}/{sc.total}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="kpi-card sdlc-bento-meta">
+          <div className="kpi-card">
             <div className="kpi-header">
               <span>Versión y Estado</span>
               <Rocket size={16} aria-hidden="true" />
@@ -689,48 +658,447 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                 </option>
               ))}
             </select>
-            <div className="kpi-sub">
-              {sprintStats.pendingAiStages} etapa(s) listas para Antigravity AI
-            </div>
           </div>
 
-          <div className="insights-box sdlc-bento-workflow">
-            <div className="insights-title">
-              <Sparkles size={16} aria-hidden="true" /> Flujo Colaborativo Luis y Antigravity
+          <div className="kpi-card">
+            <div className="kpi-header">
+              <span>Flujo Colaborativo AI</span>
+              <Sparkles size={16} aria-hidden="true" />
             </div>
-            <ul className="insights-list">
-              <li>1. Captura solo los requisitos en el formulario o aprueba una propuesta técnica.</li>
-              <li>2. Toca “Brief AI” en la historia y pégalo en tu chat (PC o Android).</li>
-              <li>3. Yo diseño la arquitectura, implemento código, corro pruebas y cierro las 6 etapas SDLC.</li>
-            </ul>
+            <div className="kpi-value">{sprintStats.pendingAiStages}</div>
+            <div className="kpi-sub">
+              Etapas listas para Antigravity AI. Usa el ícono de portapapeles en cada fila para copiar el brief.
+            </div>
           </div>
         </div>
       )}
 
-      {/* ==================== TAB 1: SDLC SPRINT BOARD ==================== */}
+      {/* ==================== TAB 1: REUI SPACIOUS DATA TABLE ==================== */}
       {subView === 'board' && activeSprint && (
-        <div className="dev-grid">
-          {/* Left: Quick "Solo Requisitos" Form */}
-          <div className="card">
-            <div className="chart-card-head">
+        <div className="card">
+          <div className="chart-card-head">
+            <div>
+              <h3>{activeSprint.nombre}</h3>
+              <p>{activeSprint.objetivo}</p>
+            </div>
+            <span className="badge badge-slate">
+              {activeSprint.items.length} historias
+            </span>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Historia y Módulo</th>
+                  <th>Etapa Actual (6 fases)</th>
+                  <th>Avance</th>
+                  <th>Prioridad</th>
+                  <th className="col-actions">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeSprint.items.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="cell-empty">
+                      Este sprint aún no tiene historias. Usa “Nuevo Requisito” o adopta una propuesta de Antigravity AI.
+                    </td>
+                  </tr>
+                ) : (
+                  activeSprint.items.map((item) => {
+                    const pct = computeItemProgress(item.etapas);
+                    const currStage = getCurrentStageLabel(item);
+                    const isMenuOpen = openMenuId === item.id;
+
+                    return (
+                      <tr key={item.id}>
+                        <td className="cell-nowrap">
+                          <span className="mono-code">{item.codigo}</span>
+                        </td>
+                        <td>
+                          <div className="cell-strong">{item.titulo}</div>
+                          <div className="cell-muted">
+                            {item.modulo} ({item.puntos} pts)
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`badge ${currStage.badge}`}>{currStage.label}</span>
+                          <div className="stage-pips" aria-label="Progreso de 6 etapas SDLC">
+                            {item.etapas.map((st) => (
+                              <span
+                                key={st.key}
+                                className={`stage-pip ${
+                                  st.estado === 'Completado'
+                                    ? 'pip-done'
+                                    : st.estado === 'En Progreso'
+                                      ? 'pip-active'
+                                      : st.estado === 'Bloqueado'
+                                        ? 'pip-blocked'
+                                        : ''
+                                }`}
+                                title={`${st.label}: ${st.estado}`}
+                              />
+                            ))}
+                          </div>
+                        </td>
+                        <td className="cell-nowrap">
+                          <div className="inline-progress">
+                            <div className="inline-progress-track">
+                              <div
+                                className="inline-progress-fill"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="num cell-strong">{pct}%</span>
+                          </div>
+                        </td>
+                        <td className="cell-nowrap">
+                          <span className={`badge ${getPriorityBadge(item.prioridad)}`}>
+                            {item.prioridad}
+                          </span>
+                        </td>
+                        <td className="cell-nowrap col-actions">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              data-tooltip="Editar 6 etapas SDLC"
+                              aria-label="Editar 6 etapas SDLC"
+                              onClick={() => openSdlcDrawer(item)}
+                            >
+                              <SlidersHorizontal size={16} aria-hidden="true" />
+                            </button>
+
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              data-tooltip={copiedKey === item.id ? 'Brief copiado' : 'Copiar Brief AI'}
+                              aria-label="Copiar Brief AI"
+                              onClick={() =>
+                                void copyText(
+                                  item.id,
+                                  buildAntigravityBrief(item),
+                                  `Brief de ${item.codigo} copiado para Antigravity.`,
+                                )
+                              }
+                            >
+                              {copiedKey === item.id ? (
+                                <Check size={16} aria-hidden="true" />
+                              ) : (
+                                <ClipboardCopy size={16} aria-hidden="true" />
+                              )}
+                            </button>
+
+                            <div className="overflow-wrap">
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                data-tooltip="Más acciones"
+                                aria-label="Más acciones"
+                                aria-expanded={isMenuOpen}
+                                onClick={() => setOpenMenuId(isMenuOpen ? null : item.id)}
+                              >
+                                <MoreHorizontal size={16} aria-hidden="true" />
+                              </button>
+
+                              {isMenuOpen && (
+                                <div className="overflow-menu" role="menu">
+                                  <button
+                                    type="button"
+                                    className="overflow-item"
+                                    role="menuitem"
+                                    onClick={() => void handleAdvanceNextStage(item)}
+                                  >
+                                    <ArrowRightCircle size={15} aria-hidden="true" />
+                                    <span>Avanzar etapa SDLC</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="overflow-item"
+                                    role="menuitem"
+                                    onClick={() => openSdlcDrawer(item)}
+                                  >
+                                    <SlidersHorizontal size={15} aria-hidden="true" />
+                                    <span>Abrir panel completo</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="overflow-item overflow-item-danger"
+                                    role="menuitem"
+                                    onClick={() => void handleDeleteItem(item.id)}
+                                  >
+                                    <Trash2 size={15} aria-hidden="true" />
+                                    <span>Eliminar historia</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 2: AGENT PROPOSALS ==================== */}
+      {subView === 'proposals' && (
+        <div className="proposals-grid">
+          {AGENT_PROPOSALS.map((prop) => {
+            const alreadyAdded = existingTitles.has(prop.titulo.trim().toLowerCase());
+            return (
+              <div key={prop.id} className="card proposal-card">
+                <h3 className="proposal-title">
+                  <Lightbulb size={17} aria-hidden="true" />
+                  <span>{prop.titulo}</span>
+                </h3>
+
+                <div className="ticket-meta">
+                  <span className={`badge ${getPriorityBadge(prop.prioridad)}`}>
+                    {prop.prioridad}
+                  </span>
+                  <span className="badge badge-slate">{prop.modulo}</span>
+                  <span className="badge badge-blue">{prop.versionSugerida}</span>
+                  <span className="badge badge-slate">{prop.puntos} pts</span>
+                </div>
+
+                <div className="proposal-section">
+                  <span className="proposal-label">Problema detectado</span>
+                  <p className="proposal-text">{prop.problema}</p>
+                </div>
+
+                <div className="proposal-section">
+                  <span className="proposal-label">Solución propuesta</span>
+                  <p className="proposal-text">{prop.solucionPropuesta}</p>
+                </div>
+
+                <div className="proposal-footer">
+                  <button
+                    type="button"
+                    className={`btn btn-full ${alreadyAdded ? 'btn-outline' : 'btn-primary'}`}
+                    disabled={alreadyAdded || !activeSprint}
+                    onClick={() => void handleAdoptProposal(prop)}
+                  >
+                    {alreadyAdded ? (
+                      <>
+                        <CheckCircle2 size={16} aria-hidden="true" /> En Sprint
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={16} aria-hidden="true" /> Adoptar
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ==================== SLIDE-OVER DRAWER: 6 STAGES SDLC ==================== */}
+      {drawerItem && activeStageObj && (
+        <div className="slide-overlay" onClick={() => setDrawerItemId(null)}>
+          <div
+            className="slide-drawer slide-drawer-wide"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Etapas SDLC de ${drawerItem.codigo}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="slide-header">
               <div>
                 <h3>
-                  <Plus size={17} aria-hidden="true" /> Nueva Mejora (Solo Requisitos)
+                  {drawerItem.codigo}: {drawerItem.titulo}
                 </h3>
-                <p>
-                  Escribe qué necesitas; las etapas de Arquitectura, UI, Código y QA quedan listas para Antigravity.
-                </p>
+                <div className="ticket-meta">
+                  <span className={`badge ${getPriorityBadge(drawerItem.prioridad)}`}>
+                    {drawerItem.prioridad}
+                  </span>
+                  <span className="badge badge-slate">{drawerItem.modulo}</span>
+                  <span className="badge badge-blue">{drawerItem.versionObjetivo}</span>
+                  <span className="badge badge-green">
+                    {computeItemProgress(drawerItem.etapas)}% completado
+                  </span>
+                </div>
               </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar panel"
+                onClick={() => setDrawerItemId(null)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
             </div>
 
-            <form onSubmit={handleCreateRequirement}>
+            <div className="slide-body">
+              <div className="proposal-section">
+                <span className="proposal-label">Resumen de requisitos</span>
+                <p className="proposal-text">{drawerItem.requisitosResumen}</p>
+              </div>
+
+              <div className="proposal-section">
+                <span className="proposal-label">Selecciona una etapa SDLC para editar</span>
+                <div className="sdlc-stage-strip">
+                  {drawerItem.etapas.map((st, idx) => {
+                    const stClass =
+                      st.estado === 'Completado'
+                        ? 'stage-done'
+                        : st.estado === 'En Progreso'
+                          ? 'stage-active'
+                          : st.estado === 'Bloqueado'
+                            ? 'stage-blocked'
+                            : '';
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        className={`sdlc-stage-pill ${stClass} ${activeStageKey === st.key ? 'selected' : ''}`}
+                        onClick={() => selectDrawerStage(st.key)}
+                      >
+                        <span className="sdlc-stage-idx">0{idx + 1}</span>
+                        <span className="sdlc-stage-name">{st.label.split(' ')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="sdlc-stage-editor">
+                <div className="sdlc-stage-editor-head">
+                  <span className="cell-strong">{activeStageObj.label}</span>
+                  <span className="cell-muted">Responsable: {activeStageObj.responsable}</span>
+                </div>
+
+                <div className="form-row-2">
+                  <div className="form-group form-group-compact">
+                    <label htmlFor="dr-status">Estado de etapa</label>
+                    <select
+                      id="dr-status"
+                      className="input"
+                      value={activeStageObj.estado}
+                      onChange={(e) =>
+                        void handleStageUpdate(drawerItem.id, activeStageObj.key, {
+                          estado: e.target.value as StageStatus,
+                        })
+                      }
+                    >
+                      {STAGE_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group form-group-compact">
+                    <label htmlFor="dr-owner">Responsable</label>
+                    <select
+                      id="dr-owner"
+                      className="input"
+                      value={activeStageObj.responsable}
+                      onChange={(e) =>
+                        void handleStageUpdate(drawerItem.id, activeStageObj.key, {
+                          responsable: e.target.value as StageOwner,
+                        })
+                      }
+                    >
+                      {STAGE_OWNERS.map((own) => (
+                        <option key={own} value={own}>
+                          {own}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group form-group-compact">
+                  <label htmlFor="dr-notes">Entregables y notas técnicas</label>
+                  <textarea
+                    id="dr-notes"
+                    className="input"
+                    rows={5}
+                    placeholder={activeStageMeta?.placeholder}
+                    value={stageNoteDraft}
+                    onChange={(e) => setStageNoteDraft(e.target.value)}
+                  />
+                </div>
+
+                <div className="sdlc-stage-editor-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() =>
+                      void copyText(
+                        `brief_${drawerItem.id}`,
+                        buildAntigravityBrief(drawerItem),
+                        `Brief de ${drawerItem.codigo} copiado.`,
+                      )
+                    }
+                  >
+                    <ClipboardCopy size={15} aria-hidden="true" /> Copiar Brief AI
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      void handleStageUpdate(drawerItem.id, activeStageObj.key, {
+                        notas: stageNoteDraft,
+                      });
+                      notify(`Notas de ${activeStageObj.label} guardadas.`);
+                    }}
+                  >
+                    <Check size={15} aria-hidden="true" /> Guardar etapa
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== SLIDE-OVER DRAWER: NEW REQUIREMENT ==================== */}
+      {showNewReqDrawer && (
+        <div className="slide-overlay" onClick={() => setShowNewReqDrawer(false)}>
+          <div
+            className="slide-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nuevo requisito"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="slide-header">
+              <div>
+                <h3>Nuevo Requisito</h3>
+                <p className="cell-muted">
+                  Captura solo el requerimiento; las 5 etapas técnicas se crean listas para Antigravity.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar"
+                onClick={() => setShowNewReqDrawer(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form className="slide-body" onSubmit={handleCreateRequirement}>
               <div className="form-group">
-                <label htmlFor="req-title">Título de la historia o mejora</label>
+                <label htmlFor="req-title">Título de la historia</label>
                 <input
                   id="req-title"
                   type="text"
                   className="input"
-                  placeholder="Ej. Exportar recibo individual de trabajador en PDF"
+                  placeholder="Ej. Reporte PDF mensual por obra"
                   value={reqTitle}
                   onChange={(e) => setReqTitle(e.target.value)}
                   required
@@ -771,7 +1139,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="req-pts">Puntos (Esfuerzo)</label>
+                  <label htmlFor="req-pts">Puntos</label>
                   <select
                     id="req-pts"
                     className="input"
@@ -793,7 +1161,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                   id="req-summary"
                   className="input"
                   rows={4}
-                  placeholder="Describe con tus palabras qué problema resuelve y cómo debería funcionar…"
+                  placeholder="Describe qué problema resuelve y el comportamiento esperado…"
                   value={reqSummary}
                   onChange={(e) => setReqSummary(e.target.value)}
                   required
@@ -801,306 +1169,90 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
               </div>
 
               <div className="form-group">
-                <label htmlFor="req-ac">Criterios de aceptación (opcional)</label>
+                <label htmlFor="req-acc">Criterios de aceptación (opcional)</label>
                 <textarea
-                  id="req-ac"
+                  id="req-acc"
                   className="input"
-                  rows={2}
-                  placeholder="Ej. Debe funcionar sin internet y validar permisos de Admin…"
+                  rows={3}
+                  placeholder="Condiciones para considerar terminada la historia…"
                   value={reqAcceptance}
                   onChange={(e) => setReqAcceptance(e.target.value)}
                 />
               </div>
 
               <button type="submit" className="btn btn-primary btn-full">
-                Agregar historia
+                <Plus size={16} aria-hidden="true" /> Agregar al Sprint
               </button>
             </form>
-          </div>
-
-          {/* Right: Stories with Interactive 6-Stage SDLC Pipeline */}
-          <div className="ticket-list">
-            <div className="card">
-              <div className="dev-toolbar-inner">
-                <div>
-                  <h3 className="dev-toolbar-title">{activeSprint.nombre}</h3>
-                  <p className="dev-toolbar-sub">{activeSprint.objetivo}</p>
-                </div>
-                <span className="badge badge-slate">
-                  {activeSprint.fechaInicio} a {activeSprint.fechaFin}
-                </span>
-              </div>
-            </div>
-
-            {activeSprint.items.length === 0 ? (
-              <div className="card ticket-empty">
-                <p className="cell-strong">Este sprint todavía no tiene historias cargadas.</p>
-                <p className="cell-muted">
-                  Escribe tus requisitos a la izquierda o adopta una propuesta en “Propuestas AI”.
-                </p>
-              </div>
-            ) : (
-              activeSprint.items.map((item) => {
-                const progress = computeItemProgress(item.etapas);
-                const isExpanded = expandedItemId === item.id;
-                const activeStageKey = activeStageByItem[item.id] ?? 'requisitos';
-                const currentStage =
-                  item.etapas.find((s) => s.key === activeStageKey) ?? item.etapas[0];
-                const draftKey = `${item.id}_${currentStage.key}`;
-                const draftValue = stageNoteDrafts[draftKey] ?? currentStage.notas;
-
-                return (
-                  <div key={item.id} className="ticket-card">
-                    <div className="ticket-head">
-                      <div>
-                        <div className="ticket-meta">
-                          <span className="badge badge-slate num">{item.codigo}</span>
-                          <span className={`badge ${getPriorityBadge(item.prioridad)}`}>
-                            {item.prioridad}
-                          </span>
-                          <span className="badge badge-blue">{item.modulo}</span>
-                          <span className="badge badge-slate num">{item.puntos} pts</span>
-                          <span
-                            className={`badge ${
-                              item.origen === 'Propuesta AI' ? 'badge-green' : 'badge-slate'
-                            }`}
-                          >
-                            {item.origen}
-                          </span>
-                        </div>
-                        <div className="ticket-title">{item.titulo}</div>
-                      </div>
-
-                      <div className="action-group">
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() =>
-                            void copyText(
-                              item.id,
-                              buildAntigravityBrief(item),
-                              `Brief de ${item.codigo} copiado. Pégalo en el chat para que Antigravity lo desarrolle.`,
-                            )
-                          }
-                        >
-                          {copiedKey === item.id ? (
-                            <>
-                              <Check size={14} aria-hidden="true" /> Copiado
-                            </>
-                          ) : (
-                            <>
-                              <ClipboardCopy size={14} aria-hidden="true" /> Brief AI
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          aria-label={`Eliminar historia ${item.codigo}`}
-                          onClick={() => void handleDeleteItem(item.id)}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <p className="ticket-desc">{item.requisitosResumen}</p>
-
-                    {/* 6-Stage SDLC Interactive Pipeline Bar */}
-                    <div className="sdlc-pipeline-head">
-                      <span className="cell-muted">Etapas SDLC (toca una etapa para editar)</span>
-                      <span className="cell-strong num">{progress}%</span>
-                    </div>
-
-                    <div className="sdlc-stage-strip">
-                      {item.etapas.map((st, idx) => {
-                        const isSelected = isExpanded && activeStageKey === st.key;
-                        const statusClass =
-                          st.estado === 'Completado'
-                            ? 'stage-done'
-                            : st.estado === 'En Progreso'
-                              ? 'stage-active'
-                              : st.estado === 'Bloqueado'
-                                ? 'stage-blocked'
-                                : 'stage-pending';
-                        return (
-                          <button
-                            key={st.key}
-                            type="button"
-                            className={`sdlc-stage-pill ${statusClass} ${isSelected ? 'selected' : ''}`}
-                            onClick={() => {
-                              if (isSelected) {
-                                setExpandedItemId(null);
-                              } else {
-                                setExpandedItemId(item.id);
-                                setActiveStageByItem((prev) => ({
-                                  ...prev,
-                                  [item.id]: st.key,
-                                }));
-                              }
-                            }}
-                          >
-                            <span className="sdlc-stage-idx num">{idx + 1}</span>
-                            <span className="sdlc-stage-name">
-                              {SDLC_STAGE_META[idx]?.shortLabel.replace(/^\d+\.\s*/, '') ?? st.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Expanded Stage Detail Editor */}
-                    {isExpanded && currentStage && (
-                      <div className="sdlc-stage-editor">
-                        <div className="sdlc-stage-editor-head">
-                          <div>
-                            <div className="cell-strong">{currentStage.label}</div>
-                            <span className={`badge ${getStageBadge(currentStage.estado)}`}>
-                              {currentStage.estado}
-                            </span>
-                          </div>
-
-                          <div className="action-group">
-                            <select
-                              className="input input-auto"
-                              aria-label="Estado de la etapa"
-                              value={currentStage.estado}
-                              onChange={(e) =>
-                                void handleStageUpdate(item.id, currentStage.key, {
-                                  estado: e.target.value as StageStatus,
-                                })
-                              }
-                            >
-                              {STAGE_STATUSES.map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                            </select>
-
-                            <select
-                              className="input input-auto"
-                              aria-label="Responsable de la etapa"
-                              value={currentStage.responsable}
-                              onChange={(e) =>
-                                void handleStageUpdate(item.id, currentStage.key, {
-                                  responsable: e.target.value as StageOwner,
-                                })
-                              }
-                            >
-                              {STAGE_OWNERS.map((ow) => (
-                                <option key={ow} value={ow}>
-                                  Responsable: {ow}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="form-group form-group-compact">
-                          <label htmlFor={`note-${draftKey}`}>
-                            Entregables y notas técnicas de esta etapa
-                          </label>
-                          <textarea
-                            id={`note-${draftKey}`}
-                            className="input"
-                            rows={3}
-                            placeholder={
-                              SDLC_STAGE_META.find((m) => m.key === currentStage.key)?.placeholder
-                            }
-                            value={draftValue}
-                            onChange={(e) =>
-                              setStageNoteDrafts((prev) => ({
-                                ...prev,
-                                [draftKey]: e.target.value,
-                              }))
-                            }
-                          />
-                        </div>
-
-                        <div className="sdlc-stage-editor-actions">
-                          <span className="cell-muted">
-                            Criterios: {item.criteriosAceptacion}
-                          </span>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            onClick={() => {
-                              void handleStageUpdate(item.id, currentStage.key, {
-                                notas: draftValue,
-                              });
-                              notify(`Etapa "${currentStage.label}" actualizada.`);
-                            }}
-                          >
-                            <CheckCircle2 size={15} aria-hidden="true" /> Guardar etapa
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
           </div>
         </div>
       )}
 
-      {/* ==================== TAB 2: CURATED AGENT PROPOSALS ==================== */}
-      {subView === 'proposals' && (
-        <div className="proposals-grid">
-          {AGENT_PROPOSALS.map((prop) => {
-            const alreadyAdopted = existingTitles.has(prop.titulo.trim().toLowerCase());
-            return (
-              <div key={prop.id} className="card proposal-card">
-                <h3 className="proposal-title">
-                  <Lightbulb size={17} aria-hidden="true" /> {prop.titulo}
-                </h3>
-
-                <div className="ticket-meta">
-                  <span className={`badge ${getPriorityBadge(prop.prioridad)}`}>
-                    {prop.prioridad}
-                  </span>
-                  <span className="badge badge-blue">{prop.modulo}</span>
-                  <span className="badge badge-slate num">{prop.puntos} pts</span>
-                  <span className="badge badge-slate num">{prop.versionSugerida}</span>
-                </div>
-
-                <div className="proposal-section">
-                  <div className="proposal-label">Brecha detectada</div>
-                  <p className="proposal-text">{prop.problema}</p>
-                </div>
-
-                <div className="proposal-section">
-                  <div className="proposal-label">Propuesta de solución</div>
-                  <p className="proposal-text">{prop.solucionPropuesta}</p>
-                </div>
-
-                <div className="proposal-section">
-                  <div className="proposal-label">Impacto en arquitectura</div>
-                  <p className="proposal-text">{prop.impactoArquitectura}</p>
-                </div>
-
-                <div className="proposal-footer">
-                  <button
-                    type="button"
-                    className={alreadyAdopted ? 'btn btn-outline btn-full' : 'btn btn-primary btn-full'}
-                    disabled={alreadyAdopted || !activeSprint}
-                    onClick={() => void handleAdoptProposal(prop)}
-                  >
-                    {alreadyAdopted ? (
-                      <>
-                        <CheckCircle2 size={15} aria-hidden="true" /> En Sprint
-                      </>
-                    ) : (
-                      <>
-                        <Plus size={15} aria-hidden="true" /> Agregar al Sprint
-                      </>
-                    )}
-                  </button>
-                </div>
+      {/* ==================== SLIDE-OVER DRAWER: NEW SPRINT ==================== */}
+      {showNewSprintDrawer && (
+        <div className="slide-overlay" onClick={() => setShowNewSprintDrawer(false)}>
+          <div
+            className="slide-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nuevo Sprint"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="slide-header">
+              <div>
+                <h3>Crear Nuevo Sprint</h3>
+                <p className="cell-muted">Define una nueva iteración de ingeniería.</p>
               </div>
-            );
-          })}
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar"
+                onClick={() => setShowNewSprintDrawer(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form className="slide-body" onSubmit={handleCreateSprint}>
+              <div className="form-group">
+                <label htmlFor="ns-name">Nombre del Sprint</label>
+                <input
+                  id="ns-name"
+                  type="text"
+                  className="input"
+                  placeholder="Ej. Sprint 3: Notificaciones y Pre-Nómina"
+                  value={newSprintName}
+                  onChange={(e) => setNewSprintName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="ns-version">Versión Meta</label>
+                <input
+                  id="ns-version"
+                  type="text"
+                  className="input"
+                  placeholder="v2.5.0"
+                  value={newSprintVersion}
+                  onChange={(e) => setNewSprintVersion(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="ns-goal">Objetivo principal</label>
+                <textarea
+                  id="ns-goal"
+                  className="input"
+                  rows={3}
+                  placeholder="Meta de negocio o técnica de esta iteración…"
+                  value={newSprintGoal}
+                  onChange={(e) => setNewSprintGoal(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-full">
+                Crear Sprint
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </div>

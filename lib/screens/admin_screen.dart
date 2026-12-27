@@ -844,6 +844,11 @@ class _AdminScreenState extends State<AdminScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Volver al panel Admin',
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => context.go('/admin'),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -964,7 +969,7 @@ class _AdminScreenState extends State<AdminScreen>
                                 ),
                               ),
                               Text(
-                                'constructcheck-uvm.web.app',
+                                'Portal analítico en línea',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

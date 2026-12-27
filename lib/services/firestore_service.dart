@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../models/activo_model.dart';
 import '../models/asistencia_model.dart';
+import '../models/avance_obra_model.dart';
 import '../models/empleado_model.dart';
+import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
 
 class FirestoreService {
@@ -14,6 +17,12 @@ class FirestoreService {
       _db.collection('empleados');
   CollectionReference<Map<String, dynamic>> get _asistenciasRef =>
       _db.collection('asistencias');
+  CollectionReference<Map<String, dynamic>> get _activosRef =>
+      _db.collection('activos');
+  CollectionReference<Map<String, dynamic>> get _gastosRef =>
+      _db.collection('gastos_tickets');
+  CollectionReference<Map<String, dynamic>> get _avancesRef =>
+      _db.collection('avances_obra');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -262,5 +271,105 @@ class FirestoreService {
 
   Future<void> deleteAsistencia(String asistenciaId) async {
     await _offlineSafeWrite(_asistenciasRef.doc(asistenciaId).delete());
+  }
+
+  // -------------------- ACTIVOS (FLEET & MACHINERY) --------------------
+
+  Stream<List<ActivoModel>> watchActivos() {
+    return _activosRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => ActivoModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => a.nombre.compareTo(b.nombre));
+      return list;
+    });
+  }
+
+  Future<ActivoModel> saveActivo(ActivoModel activo) async {
+    final docRef =
+        activo.id.isEmpty ? _activosRef.doc() : _activosRef.doc(activo.id);
+    final toSave = activo.copyWith(id: docRef.id, actualizadoEn: DateTime.now());
+    await _offlineSafeWrite(docRef.set(toSave.toMap(), SetOptions(merge: true)));
+    return toSave;
+  }
+
+  Future<void> deleteActivo(String activoId) async {
+    await _offlineSafeWrite(_activosRef.doc(activoId).delete());
+  }
+
+  // -------------------- GASTOS Y TICKETS DE COMPRA --------------------
+
+  Stream<List<GastoTicketModel>> watchGastosTickets() {
+    return _gastosRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => GastoTicketModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => b.fecha.compareTo(a.fecha));
+      return list;
+    });
+  }
+
+  Future<GastoTicketModel> createGastoTicket(GastoTicketModel ticket) async {
+    final docRef =
+        ticket.id.isEmpty ? _gastosRef.doc() : _gastosRef.doc(ticket.id);
+    final toSave = ticket.copyWith(id: docRef.id);
+    await _offlineSafeWrite(docRef.set(toSave.toMap()));
+    return toSave;
+  }
+
+  Future<void> updateGastoEstado({
+    required String ticketId,
+    required String estado,
+    String? notaAdmin,
+  }) async {
+    await _offlineSafeWrite(
+      _gastosRef.doc(ticketId).set(
+        {
+          'estado': estado,
+          'notaAdmin': ?notaAdmin,
+        },
+        SetOptions(merge: true),
+      ),
+    );
+  }
+
+  Future<void> deleteGastoTicket(String ticketId) async {
+    await _offlineSafeWrite(_gastosRef.doc(ticketId).delete());
+  }
+
+  // -------------------- AVANCES DE OBRA Y PLANEACIÓN --------------------
+
+  Stream<List<AvanceObraModel>> watchAvancesObra() {
+    return _avancesRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => AvanceObraModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => b.fecha.compareTo(a.fecha));
+      return list;
+    });
+  }
+
+  Future<AvanceObraModel> createAvanceObra(AvanceObraModel avance) async {
+    final docRef =
+        avance.id.isEmpty ? _avancesRef.doc() : _avancesRef.doc(avance.id);
+    final saved = AvanceObraModel(
+      id: docRef.id,
+      obraId: avance.obraId,
+      titulo: avance.titulo,
+      fasePlaneacion: avance.fasePlaneacion,
+      periodo: avance.periodo,
+      porcentajeReal: avance.porcentajeReal,
+      porcentajePlaneado: avance.porcentajePlaneado,
+      descripcion: avance.descripcion,
+      reportadoPor: avance.reportadoPor,
+      fotoBase64: avance.fotoBase64,
+      fecha: avance.fecha,
+    );
+    await _offlineSafeWrite(docRef.set(saved.toMap()));
+    return saved;
+  }
+
+  Future<void> deleteAvanceObra(String avanceId) async {
+    await _offlineSafeWrite(_avancesRef.doc(avanceId).delete());
   }
 }

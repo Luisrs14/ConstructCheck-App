@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
+import '../models/activo_model.dart';
 import '../models/asistencia_model.dart';
+import '../models/avance_obra_model.dart';
 import '../models/empleado_model.dart';
+import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
 import '../models/user_role.dart';
 import '../services/auth_service.dart';
@@ -38,6 +41,9 @@ class AppProvider extends ChangeNotifier {
   List<ObraModel> _obras = [ObraModel.defaultObra];
   List<EmpleadoModel> _empleados = [];
   List<AsistenciaModel> _asistencias = [];
+  List<ActivoModel> _activos = [];
+  List<GastoTicketModel> _gastosTickets = [];
+  List<AvanceObraModel> _avancesObra = [];
   Map<String, String> _demoPasswords = {};
   LocationSnapshot _location = const LocationSnapshot();
   AsistenciaModel? _lastComprobante;
@@ -46,6 +52,9 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<ObraModel>>? _obrasSub;
   StreamSubscription<List<EmpleadoModel>>? _empleadosSub;
   StreamSubscription<List<AsistenciaModel>>? _asistenciasSub;
+  StreamSubscription<List<ActivoModel>>? _activosSub;
+  StreamSubscription<List<GastoTicketModel>>? _gastosSub;
+  StreamSubscription<List<AvanceObraModel>>? _avancesSub;
 
   // -------------------- GETTERS --------------------
 
@@ -60,6 +69,13 @@ class AppProvider extends ChangeNotifier {
   List<ObraModel> get obras => List.unmodifiable(_obras);
   List<EmpleadoModel> get empleados => List.unmodifiable(_empleados);
   List<AsistenciaModel> get asistencias => List.unmodifiable(_asistencias);
+  List<ActivoModel> get activos => List.unmodifiable(_activos);
+  List<GastoTicketModel> get gastosTickets => List.unmodifiable(_gastosTickets);
+  List<AvanceObraModel> get avancesObra => List.unmodifiable(_avancesObra);
+  int get gastosPendientesCount =>
+      _gastosTickets.where((g) => g.estado == 'Pendiente').length;
+  int get activosConFallaCount =>
+      _activos.where((a) => a.estado != 'Operativo').length;
   Map<String, String> get demoPasswords => Map.unmodifiable(_demoPasswords);
   LocationSnapshot get location => _location;
   AsistenciaModel? get lastComprobante => _lastComprobante;
@@ -244,6 +260,30 @@ class AppProvider extends ChangeNotifier {
       (list) {
         _asistencias = list;
         cacheService.saveAsistencias(list);
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _activosSub = firestoreService.watchActivos().listen(
+      (list) {
+        _activos = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _gastosSub = firestoreService.watchGastosTickets().listen(
+      (list) {
+        _gastosTickets = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _avancesSub = firestoreService.watchAvancesObra().listen(
+      (list) {
+        _avancesObra = list;
         notifyListeners();
       },
       onError: (_) {},
@@ -570,12 +610,85 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // -------------------- CRUD: ACTIVOS (FLEET & MACHINERY) --------------------
+
+  Future<void> guardarActivo(ActivoModel activo) async {
+    final saved = await firestoreService.saveActivo(activo);
+    final idx = _activos.indexWhere((a) => a.id == saved.id);
+    if (idx != -1) {
+      final copy = [..._activos];
+      copy[idx] = saved;
+      _activos = copy;
+    } else {
+      _activos = [..._activos, saved]
+        ..sort((a, b) => a.nombre.compareTo(b.nombre));
+    }
+    notifyListeners();
+  }
+
+  Future<void> eliminarActivo(String activoId) async {
+    await firestoreService.deleteActivo(activoId);
+    _activos = _activos.where((a) => a.id != activoId).toList();
+    notifyListeners();
+  }
+
+  // -------------------- CRUD: GASTOS Y TICKETS --------------------
+
+  Future<void> crearGastoTicket(GastoTicketModel ticket) async {
+    final saved = await firestoreService.createGastoTicket(ticket);
+    _gastosTickets = [saved, ..._gastosTickets];
+    notifyListeners();
+  }
+
+  Future<void> resolverGastoTicket({
+    required String ticketId,
+    required String estado,
+    String? notaAdmin,
+  }) async {
+    await firestoreService.updateGastoEstado(
+      ticketId: ticketId,
+      estado: estado,
+      notaAdmin: notaAdmin,
+    );
+    _gastosTickets = _gastosTickets
+        .map(
+          (g) => g.id == ticketId
+              ? g.copyWith(estado: estado, notaAdmin: notaAdmin)
+              : g,
+        )
+        .toList();
+    notifyListeners();
+  }
+
+  Future<void> eliminarGastoTicket(String ticketId) async {
+    await firestoreService.deleteGastoTicket(ticketId);
+    _gastosTickets = _gastosTickets.where((g) => g.id != ticketId).toList();
+    notifyListeners();
+  }
+
+  // -------------------- CRUD: AVANCES DE OBRA --------------------
+
+  Future<void> crearAvanceObra(AvanceObraModel avance) async {
+    final saved = await firestoreService.createAvanceObra(avance);
+    _avancesObra = [saved, ..._avancesObra];
+    notifyListeners();
+  }
+
+  Future<void> eliminarAvanceObra(String avanceId) async {
+    await firestoreService.deleteAvanceObra(avanceId);
+    _avancesObra = _avancesObra.where((a) => a.id != avanceId).toList();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _connectivitySub?.cancel();
     _obrasSub?.cancel();
     _empleadosSub?.cancel();
     _asistenciasSub?.cancel();
+    _activosSub?.cancel();
+    _gastosSub?.cancel();
+    _avancesSub?.cancel();
     super.dispose();
   }
 }

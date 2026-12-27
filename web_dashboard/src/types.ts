@@ -27,6 +27,59 @@ export interface Empleado {
   perfilFacialRegistrado: boolean;
   hasFaceDescriptor: boolean;
   fotoBase64?: string;
+  direccion?: string;
+  telefono?: string;
+  jornada?: string;
+  numeroImss?: string;
+  vacacionesDisponibles?: number;
+  permisosResumen?: string;
+  contactoEmergenciaNombre?: string;
+  contactoEmergenciaTelefono?: string;
+}
+
+export interface Activo {
+  id: string;
+  nombre: string;
+  categoria: string;
+  placasSerie: string;
+  obraId: string;
+  responsableId?: string;
+  responsableNombre?: string;
+  kilometrajeActual: number;
+  estado: string;
+  fallasActuales?: string;
+  refaccionesPendientes?: string;
+  actualizadoEn: Date;
+}
+
+export interface GastoTicket {
+  id: string;
+  empleadoId: string;
+  empleadoNombre: string;
+  obraId: string;
+  concepto: string;
+  categoria: string;
+  monto: number;
+  requiereFactura: boolean;
+  rfcFactura?: string;
+  estado: string;
+  notaAdmin?: string;
+  fotoTicketBase64?: string;
+  fecha: Date;
+}
+
+export interface AvanceObra {
+  id: string;
+  obraId: string;
+  titulo: string;
+  fasePlaneacion: string;
+  periodo: string;
+  porcentajeReal: number;
+  porcentajePlaneado: number;
+  descripcion: string;
+  reportadoPor: string;
+  fotoBase64?: string;
+  fecha: Date;
 }
 
 export interface Asistencia {

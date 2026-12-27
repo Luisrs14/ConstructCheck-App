@@ -13,6 +13,16 @@ class EmpleadoModel {
   final List<List<double>>? faceTemplates;
   final DateTime? fechaAlta;
 
+  // Recursos Humanos (RH) fields
+  final String? direccion;
+  final String? telefono;
+  final String? jornada;
+  final String? numeroImss;
+  final int vacacionesDisponibles;
+  final String? permisosResumen;
+  final String? contactoEmergenciaNombre;
+  final String? contactoEmergenciaTelefono;
+
   const EmpleadoModel({
     required this.id,
     required this.nombre,
@@ -25,6 +35,14 @@ class EmpleadoModel {
     this.faceDescriptor,
     this.faceTemplates,
     this.fechaAlta,
+    this.direccion,
+    this.telefono,
+    this.jornada,
+    this.numeroImss,
+    this.vacacionesDisponibles = 12,
+    this.permisosResumen,
+    this.contactoEmergenciaNombre,
+    this.contactoEmergenciaTelefono,
   });
 
   /// Returns all valid v2 structural templates (length == 128).
@@ -117,6 +135,14 @@ class EmpleadoModel {
       faceDescriptor: parsedDescriptor,
       faceTemplates: parsedTemplates,
       fechaAlta: parsedFecha,
+      direccion: map['direccion'] as String?,
+      telefono: map['telefono'] as String?,
+      jornada: map['jornada'] as String?,
+      numeroImss: map['numeroImss'] as String?,
+      vacacionesDisponibles: (map['vacacionesDisponibles'] as num?)?.toInt() ?? 12,
+      permisosResumen: map['permisosResumen'] as String?,
+      contactoEmergenciaNombre: map['contactoEmergenciaNombre'] as String?,
+      contactoEmergenciaTelefono: map['contactoEmergenciaTelefono'] as String?,
     );
   }
 
@@ -135,10 +161,18 @@ class EmpleadoModel {
       'obraId': obraId,
       'activo': activo,
       'perfilFacialRegistrado': perfilFacialRegistrado,
-      if (fotoBase64 != null) 'fotoBase64': fotoBase64,
-      if (faceDescriptor != null) 'faceDescriptor': faceDescriptor,
+      'fotoBase64': ?fotoBase64,
+      'faceDescriptor': ?faceDescriptor,
       'faceTemplatesMap': ?templatesMap,
       'fechaAlta': (fechaAlta ?? DateTime.now()).toIso8601String(),
+      'direccion': ?direccion,
+      'telefono': ?telefono,
+      'jornada': ?jornada,
+      'numeroImss': ?numeroImss,
+      'vacacionesDisponibles': vacacionesDisponibles,
+      'permisosResumen': ?permisosResumen,
+      'contactoEmergenciaNombre': ?contactoEmergenciaNombre,
+      'contactoEmergenciaTelefono': ?contactoEmergenciaTelefono,
     };
   }
 
@@ -168,6 +202,14 @@ class EmpleadoModel {
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
     DateTime? fechaAlta,
+    String? direccion,
+    String? telefono,
+    String? jornada,
+    String? numeroImss,
+    int? vacacionesDisponibles,
+    String? permisosResumen,
+    String? contactoEmergenciaNombre,
+    String? contactoEmergenciaTelefono,
   }) {
     return EmpleadoModel(
       id: id ?? this.id,
@@ -182,6 +224,17 @@ class EmpleadoModel {
       faceDescriptor: faceDescriptor ?? this.faceDescriptor,
       faceTemplates: faceTemplates ?? this.faceTemplates,
       fechaAlta: fechaAlta ?? this.fechaAlta,
+      direccion: direccion ?? this.direccion,
+      telefono: telefono ?? this.telefono,
+      jornada: jornada ?? this.jornada,
+      numeroImss: numeroImss ?? this.numeroImss,
+      vacacionesDisponibles:
+          vacacionesDisponibles ?? this.vacacionesDisponibles,
+      permisosResumen: permisosResumen ?? this.permisosResumen,
+      contactoEmergenciaNombre:
+          contactoEmergenciaNombre ?? this.contactoEmergenciaNombre,
+      contactoEmergenciaTelefono:
+          contactoEmergenciaTelefono ?? this.contactoEmergenciaTelefono,
     );
   }
 }

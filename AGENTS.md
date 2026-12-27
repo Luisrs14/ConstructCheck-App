@@ -3,23 +3,23 @@
 Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y sesiones locales para conservar todo el contexto, arquitectura y preferencias del proyecto **ConstructCheck: Sistema Móvil de Control de Asistencia**.
 
 ## 1. Resumen del Proyecto
-- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.3.0+15` (`pubspec.yaml`).
-- **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous).
-  - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados`, `asistencias`, `dev_tickets`.
-  - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), PIN local de obra `123456` (hash SHA-256).
-- **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (reportes inteligentes con Recharts, exportación a Excel `.xlsx` en 5 hojas con SheetJS, portal Admin↔Dev `dev_tickets`, y módulo **exclusivo de Dev `Sprints y SDLC`** en `dev_sprints` con las 6 etapas de ingeniería de software y catálogo de propuestas del agente).
+- **App Móvil:** Flutter 3.50.3 / Dart 3.14.3 (`com.uvm.constructcheck`), versión actual `2.4.0+16` (`pubspec.yaml`).
+- **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous). No mostrar la sigla "UVM" en textos visibles de la interfaz.
+  - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados` (con ficha RH extendida), `asistencias`, `activos`, `gastos_tickets`, `avances_obra`, `dev_tickets`, `dev_sprints`.
+  - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), `dev@constructcheck.mx` (Dev), PIN local de obra `123456` (hash SHA-256).
+- **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (Index Hub de módulos: Reportes con Recharts y exportación a Excel `.xlsx` en 5 hojas, Recursos Humanos, Activos y Maquinaria, Gastos y Tickets, Avances de Obra, portal Admin↔Dev `dev_tickets`, y módulo **exclusivo de Dev `Sprints y SDLC`** en `dev_sprints` con tabla ReUI limpia y Slide-Over Drawers).
 - **Repositorio GitHub:** `https://github.com/Luisrs14/ConstructCheck-App.git` (rama principal `main`).
 
-## 2. Arquitectura y Funcionalidades Actuales (`v2.3.0`)
-- **Diseño Visual Moderno Unificado (Hallmark `Ink` + ReUI + Bento Grid + Micro-interacciones):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`, `lib/screens/home_screen.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) comparten el sistema moderno **Hallmark `Ink` (`ink: paper`)** empatado con patrones ReUI/Linear: lienzos claros aireados (`#F6F6F4` / `#FCFCFB`), líneas hairline `1px` (`#E4E4E1`), esquinas suaves (`10px`–`20px`), tinta negra neutra (`#141414`), acento teal cromático (`#0E7C73` / soft `#DCF2EF`), **Bento Grid asimétrico** responsivo, menú lateral claro con alineación óptica `0px` título–icono, selector segmentado animado y micro-interacciones táctiles (`TactileScale`).
+## 2. Arquitectura y Funcionalidades Actuales (`v2.4.0`)
+- **Diseño Visual Moderno Unificado (Hallmark `Ink` + ReUI + Bento Grid + Micro-interacciones):** Tanto la app móvil (`lib/theme/app_theme.dart`, `lib/widgets/bootstrap_components.dart`, `lib/screens/home_screen.dart`) como el Dashboard Web (`web_dashboard/src/tokens.css`, `base.css`, `index.css`) comparten el sistema moderno **Hallmark `Ink` (`ink: paper`)** empatado con patrones ReUI/Linear: lienzos claros aireados (`#F6F6F4` / `#FCFCFB`), líneas hairline `1px` (`#E4E4E1`), esquinas suaves (`10px`–`20px`), tinta negra neutra (`#141414`), acento teal cromático (`#0E7C73` / soft `#DCF2EF`), tablas limpias con máximo 3 iconos con tooltips + menú `•••`, Slide-Over Drawers, menú lateral claro con alineación óptica `0px` título–icono y micro-interacciones táctiles (`TactileScale`).
 - **Navegación (`lib/router/app_router.dart`):**
-  - `/` (`HomeScreen`): Pantalla principal con los **3 perfiles** (**Trabajador**, **Capataz**, **Administrador**).
+  - `/` (`HomeScreen`): Index minimalista con botón principal inmediato **Check-In Rápido** (`/kiosco`), los 3 perfiles (**Trabajador**, **Capataz**, **Administrador**) y acceso directo **Subir ticket de gasto** (`/gastos/nuevo`).
   - `/kiosco` (`KioscoScreen`): Directorio de personal de la obra activa, monitor GPS de geocerca y selector de simulación GPS para interiores.
   - `/kiosco/escaner/:empleadoId` (`EscanerScreen`): Validación facial 3D + geocerca.
   - `/kiosco/comprobante` (`ComprobanteScreen`): Comprobante digital auditable con retorno automático de 4 s al quiosco.
   - `/login?rol=capataz|admin` (`LoginScreen`): Acceso por PIN (Capataz offline) o correo Firebase (Admin/Capataz) con panel de contraseñas de prueba.
   - `/capataz` (`CapatazScreen`): Alta de personal con 5 fotos, editor de geocerca/horarios y asistencias de solo lectura.
-  - `/admin` (`AdminScreen`): CRUD completo multi-obra, auditoría obligatoria en ediciones, botón de sincronización manual, enlace/compartir WhatsApp al Dashboard Web.
+  - `/admin` (`AdminHubScreen`): Index Hub de módulos conectados: `/admin/asistencias` (`AdminScreen`), `/admin/rh` (`AdminRhScreen`), `/admin/activos` (`AdminActivosScreen`), `/admin/gastos` (`GastosTicketsScreen`), `/admin/avances` (`AdminAvancesScreen`).
 - **Motor Biométrico Facial (`lib/services/face_detection_service.dart` + `lib/widgets/face_enrollment_sheet.dart`):**
   - **Enrolamiento de 5 fotos:** Frente (principal `t0`) + Arriba + Abajo + Izquierda + Derecha (`t1..t4`), guardadas en Firestore como mapa plano `faceTemplatesMap` (Firestore no permite arrays anidados).
   - **Reto activo 3D anti-suplantación:** 4 direcciones aleatorias no repetibles (`RandomDirectional3dTracker`) con flecha que se desvanece suavemente, pausa de **1.33 s** (`transitionDelayMs = 1330`) entre flechas, sin reinicios por cambio de `trackingId` (solo resetea tras >10 s sin rostro), más validación de paralaje proyectivo 3D y malla 468 puntos (`google_mlkit_face_mesh_detection`).

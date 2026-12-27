@@ -199,7 +199,7 @@ export function DevPortal({
           <div className="kpi-value">
             {obras.length} / {totalAsistencias}
           </div>
-          <div className="kpi-sub">Proyecto Firebase: constructcheck-uvm</div>
+          <div className="kpi-sub">Base de datos sincronizada en vivo</div>
         </div>
 
         <div className="kpi-card">
@@ -207,7 +207,7 @@ export function DevPortal({
             <span>Versión App Móvil</span>
             <Code2 size={17} aria-hidden="true" />
           </div>
-          <div className="kpi-value">v2.3.0</div>
+          <div className="kpi-value">v2.4.0</div>
           <div className="kpi-sub">APK v3, minSdk 29, R8 Ofuscado</div>
         </div>
       </div>

@@ -9,18 +9,26 @@ import {
 } from 'firebase/firestore';
 import {
   BarChart3,
+  Construction,
   FolderKanban,
   HardHat,
+  LayoutGrid,
   LogOut,
   Menu,
+  Receipt,
+  Truck,
+  Users,
   Wrench,
   X,
 } from 'lucide-react';
 import { auth, db, resolveWebRole } from './firebase';
 import type {
+  Activo,
   Asistencia,
+  AvanceObra,
   DevTicket,
   Empleado,
+  GastoTicket,
   Obra,
   TicketComment,
   WebUser,
@@ -30,6 +38,14 @@ import { LoginView } from './components/LoginView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { DevPortal } from './components/DevPortal';
 import { SprintsStudio } from './components/SprintsStudio';
+import {
+  ActivosModuleView,
+  AdminHubView,
+  AvancesModuleView,
+  GastosModuleView,
+  RhModuleView,
+  type WebTab,
+} from './components/ModulesSuite';
 
 function parseFirestoreDate(raw: unknown): Date {
   if (raw instanceof Timestamp) return raw.toDate();
@@ -41,16 +57,55 @@ function parseFirestoreDate(raw: unknown): Date {
   return new Date();
 }
 
+const TAB_HEADER: Record<WebTab, { title: string; subtitle: string }> = {
+  hub: {
+    title: 'Centro de Módulos',
+    subtitle: 'Acceso unificado a operación, RH, activos, gastos y avances de obra',
+  },
+  analytics: {
+    title: 'Reportes y Asistencias',
+    subtitle: 'Filtros por fecha, obra, cuadrilla y agente con exportación Excel (.xlsx)',
+  },
+  rh: {
+    title: 'Recursos Humanos (RH)',
+    subtitle: 'Expediente completo: foto, dirección, jornadas, IMSS, vacaciones y emergencias',
+  },
+  activos: {
+    title: 'Activos y Maquinaria',
+    subtitle: 'Control de camionetas, equipo, kilometraje, fallas y refacciones',
+  },
+  gastos: {
+    title: 'Gastos y Tickets de Compra',
+    subtitle: 'Revisión, facturación y reembolso de comprobantes enviados desde obra',
+  },
+  avances: {
+    title: 'Avances de Obra y Planeación',
+    subtitle: 'Avance físico vs. planeado y capturas diarias, semanales y mensuales',
+  },
+  dev: {
+    title: 'Canal Dev y Mejoras',
+    subtitle: 'Gestión de mejoras, incidencias y mantenimiento de módulos',
+  },
+  sprints: {
+    title: 'Estudio de Sprints y SDLC',
+    subtitle: 'Control exclusivo de ingeniería en 6 etapas y propuestas técnicas',
+  },
+};
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<WebUser | null>(null);
-  const [activeTab, setActiveTab] = useState<'analytics' | 'dev' | 'sprints'>('analytics');
+  const [activeTab, setActiveTab] = useState<WebTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [obras, setObras] = useState<Obra[]>([]);
   const [empleados, setEmpleados] = useState<Empleado[]>([]);
   const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
   const [tickets, setTickets] = useState<DevTicket[]>([]);
+  const [activos, setActivos] = useState<Activo[]>([]);
+  const [gastos, setGastos] = useState<GastoTicket[]>([]);
+  const [avances, setAvances] = useState<AvanceObra[]>([]);
+  const [modulesPermissionMissing, setModulesPermissionMissing] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
@@ -79,6 +134,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
+    setModulesPermissionMissing(false);
 
     const unsubObras = onSnapshot(collection(db, 'obras'), (snap) => {
       const list: Obra[] = snap.docs.map((d) => {
@@ -111,6 +167,24 @@ export default function App() {
             perfilFacialRegistrado: Boolean(data.perfilFacialRegistrado ?? false),
             hasFaceDescriptor: Array.isArray(desc) && desc.length > 0,
             fotoBase64: typeof data.fotoBase64 === 'string' ? data.fotoBase64 : undefined,
+            direccion: typeof data.direccion === 'string' ? data.direccion : undefined,
+            telefono: typeof data.telefono === 'string' ? data.telefono : undefined,
+            jornada: typeof data.jornada === 'string' ? data.jornada : undefined,
+            numeroImss: typeof data.numeroImss === 'string' ? data.numeroImss : undefined,
+            vacacionesDisponibles:
+              typeof data.vacacionesDisponibles === 'number'
+                ? data.vacacionesDisponibles
+                : undefined,
+            permisosResumen:
+              typeof data.permisosResumen === 'string' ? data.permisosResumen : undefined,
+            contactoEmergenciaNombre:
+              typeof data.contactoEmergenciaNombre === 'string'
+                ? data.contactoEmergenciaNombre
+                : undefined,
+            contactoEmergenciaTelefono:
+              typeof data.contactoEmergenciaTelefono === 'string'
+                ? data.contactoEmergenciaTelefono
+                : undefined,
           };
         })
         .sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -181,8 +255,100 @@ export default function App() {
         setTickets(list);
       },
       () => {
-        // Collection may not exist yet or await updated rules
         setTickets([]);
+      },
+    );
+
+    const unsubActivos = onSnapshot(
+      collection(db, 'activos'),
+      (snap) => {
+        const list: Activo[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              nombre: String(data.nombre ?? 'Activo'),
+              categoria: String(data.categoria ?? 'Camioneta'),
+              placasSerie: String(data.placasSerie ?? ''),
+              obraId: String(data.obraId ?? 'obra_01'),
+              responsableId:
+                typeof data.responsableId === 'string' ? data.responsableId : undefined,
+              responsableNombre:
+                typeof data.responsableNombre === 'string' ? data.responsableNombre : undefined,
+              kilometrajeActual: Number(data.kilometrajeActual ?? 0),
+              estado: String(data.estado ?? 'Operativo'),
+              fallasActuales:
+                typeof data.fallasActuales === 'string' ? data.fallasActuales : undefined,
+              refaccionesPendientes:
+                typeof data.refaccionesPendientes === 'string'
+                  ? data.refaccionesPendientes
+                  : undefined,
+              actualizadoEn: parseFirestoreDate(data.actualizadoEn),
+            };
+          })
+          .sort((a, b) => a.nombre.localeCompare(b.nombre));
+        setActivos(list);
+      },
+      () => {
+        setActivos([]);
+        setModulesPermissionMissing(true);
+      },
+    );
+
+    const unsubGastos = onSnapshot(
+      query(collection(db, 'gastos_tickets'), orderBy('fecha', 'desc')),
+      (snap) => {
+        const list: GastoTicket[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            empleadoId: String(data.empleadoId ?? ''),
+            empleadoNombre: String(data.empleadoNombre ?? 'Colaborador'),
+            obraId: String(data.obraId ?? 'obra_01'),
+            concepto: String(data.concepto ?? 'Compra'),
+            categoria: String(data.categoria ?? 'Materiales'),
+            monto: Number(data.monto ?? 0),
+            requiereFactura: Boolean(data.requiereFactura ?? false),
+            rfcFactura: typeof data.rfcFactura === 'string' ? data.rfcFactura : undefined,
+            estado: String(data.estado ?? 'Pendiente'),
+            notaAdmin: typeof data.notaAdmin === 'string' ? data.notaAdmin : undefined,
+            fotoTicketBase64:
+              typeof data.fotoTicketBase64 === 'string' ? data.fotoTicketBase64 : undefined,
+            fecha: parseFirestoreDate(data.fecha),
+          };
+        });
+        setGastos(list);
+      },
+      () => {
+        setGastos([]);
+        setModulesPermissionMissing(true);
+      },
+    );
+
+    const unsubAvances = onSnapshot(
+      query(collection(db, 'avances_obra'), orderBy('fecha', 'desc')),
+      (snap) => {
+        const list: AvanceObra[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            obraId: String(data.obraId ?? 'obra_01'),
+            titulo: String(data.titulo ?? 'Reporte de avance'),
+            fasePlaneacion: String(data.fasePlaneacion ?? 'Estructura'),
+            periodo: String(data.periodo ?? 'Diario'),
+            porcentajeReal: Number(data.porcentajeReal ?? 0),
+            porcentajePlaneado: Number(data.porcentajePlaneado ?? 0),
+            descripcion: String(data.descripcion ?? ''),
+            reportadoPor: String(data.reportadoPor ?? 'Administración'),
+            fotoBase64: typeof data.fotoBase64 === 'string' ? data.fotoBase64 : undefined,
+            fecha: parseFirestoreDate(data.fecha),
+          };
+        });
+        setAvances(list);
+      },
+      () => {
+        setAvances([]);
+        setModulesPermissionMissing(true);
       },
     );
 
@@ -191,6 +357,9 @@ export default function App() {
       unsubEmpleados();
       unsubAsistencias();
       unsubTickets();
+      unsubActivos();
+      unsubGastos();
+      unsubAvances();
     };
   }, [user]);
 
@@ -202,6 +371,11 @@ export default function App() {
   const openTicketCount = useMemo(
     () => tickets.filter((t) => t.estado !== 'Resuelto').length,
     [tickets],
+  );
+
+  const pendingGastosCount = useMemo(
+    () => gastos.filter((g) => g.estado === 'Pendiente').length,
+    [gastos],
   );
 
   if (!authReady) {
@@ -216,11 +390,13 @@ export default function App() {
     return <LoginView />;
   }
 
-  const selectTab = (tab: 'analytics' | 'dev' | 'sprints') => {
+  const selectTab = (tab: WebTab) => {
     if (tab === 'sprints' && user.role !== 'dev') return;
     setActiveTab(tab);
     setMobileMenuOpen(false);
   };
+
+  const currentMeta = TAB_HEADER[activeTab];
 
   return (
     <div className="app-layout">
@@ -251,7 +427,16 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav" aria-label="Navegación principal">
-          <div className="nav-group-label">Operación</div>
+          <div className="nav-group-label">Módulos</div>
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'hub' ? 'active' : ''}`}
+            onClick={() => selectTab('hub')}
+          >
+            <LayoutGrid size={18} aria-hidden="true" />
+            <span>Inicio (Index)</span>
+          </button>
+
           <button
             type="button"
             className={`nav-item ${activeTab === 'analytics' ? 'active' : ''}`}
@@ -261,6 +446,44 @@ export default function App() {
             <span>Reportes y Gráficas</span>
           </button>
 
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'rh' ? 'active' : ''}`}
+            onClick={() => selectTab('rh')}
+          >
+            <Users size={18} aria-hidden="true" />
+            <span>Recursos Humanos</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'activos' ? 'active' : ''}`}
+            onClick={() => selectTab('activos')}
+          >
+            <Truck size={18} aria-hidden="true" />
+            <span>Activos y Maquinaria</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'gastos' ? 'active' : ''}`}
+            onClick={() => selectTab('gastos')}
+          >
+            <Receipt size={18} aria-hidden="true" />
+            <span>Gastos y Tickets</span>
+            {pendingGastosCount > 0 && <span className="nav-badge">{pendingGastosCount}</span>}
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'avances' ? 'active' : ''}`}
+            onClick={() => selectTab('avances')}
+          >
+            <Construction size={18} aria-hidden="true" />
+            <span>Avances de Obra</span>
+          </button>
+
+          <div className="nav-group-label nav-group-spaced">Soporte</div>
           <button
             type="button"
             className={`nav-item ${activeTab === 'dev' ? 'active' : ''}`}
@@ -316,36 +539,58 @@ export default function App() {
               <Menu size={20} aria-hidden="true" />
             </button>
             <div className="topbar-title">
-              <h2>
-                {activeTab === 'analytics'
-                  ? 'Dashboard de Reportes'
-                  : activeTab === 'sprints' && user.role === 'dev'
-                    ? 'Estudio de Sprints y SDLC'
-                    : 'Mantenimiento Admin y Dev'}
-              </h2>
-              <p>
-                {activeTab === 'analytics'
-                  ? 'Filtros por fecha, obra, cuadrilla y agente con exportación Excel (.xlsx)'
-                  : activeTab === 'sprints' && user.role === 'dev'
-                    ? 'Control exclusivo de desarrollo: requisitos, arquitectura, diseño, código, QA y propuestas'
-                    : 'Gestión de mejoras, incidencias y mantenimiento de módulos'}
-              </p>
+              <h2>{currentMeta.title}</h2>
+              <p>{currentMeta.subtitle}</p>
             </div>
           </div>
 
           <div className="live-pill" role="status">
-            <span>Firestore Live</span>
-            <span className="live-pill-project">constructcheck-uvm</span>
+            <span>Sincronización en vivo</span>
           </div>
         </header>
 
         <main className="content-container">
-          {activeTab === 'analytics' ? (
+          {activeTab === 'hub' ? (
+            <AdminHubView
+              user={user}
+              obras={obras}
+              empleados={empleados}
+              totalAsistencias={asistencias.length}
+              activos={activos}
+              gastos={gastos}
+              avances={avances}
+              openTickets={openTicketCount}
+              onNavigate={selectTab}
+            />
+          ) : activeTab === 'analytics' ? (
             <AnalyticsDashboard
               user={user}
               obras={obras}
               empleados={empleados}
               enrichedAsistencias={enrichedAsistencias}
+            />
+          ) : activeTab === 'rh' ? (
+            <RhModuleView empleados={empleados} obras={obras} />
+          ) : activeTab === 'activos' ? (
+            <ActivosModuleView
+              activos={activos}
+              obras={obras}
+              empleados={empleados}
+              missingPermission={modulesPermissionMissing}
+            />
+          ) : activeTab === 'gastos' ? (
+            <GastosModuleView
+              gastos={gastos}
+              obras={obras}
+              empleados={empleados}
+              missingPermission={modulesPermissionMissing}
+            />
+          ) : activeTab === 'avances' ? (
+            <AvancesModuleView
+              user={user}
+              avances={avances}
+              obras={obras}
+              missingPermission={modulesPermissionMissing}
             />
           ) : activeTab === 'sprints' && user.role === 'dev' ? (
             <SprintsStudio user={user} />

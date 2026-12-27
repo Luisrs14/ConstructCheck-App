@@ -201,7 +201,7 @@ export const INITIAL_SPRINTS: DevSprint[] = [
             despliegue: {
               estado: 'Completado',
               notas:
-                'Firebase Hosting desplegado en constructcheck-uvm.web.app y ConstructCheck-v2.3.0.apk instalado por ADB.',
+                'Portal web desplegado en Firebase Hosting y ConstructCheck-v2.3.0.apk instalado por ADB.',
             },
           },
         ),
