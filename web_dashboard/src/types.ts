@@ -96,3 +96,69 @@ export interface DevTicket {
   fechaActualizacion: Date;
   comentarios: TicketComment[];
 }
+
+// ==================== DEV-ONLY SPRINTS & SDLC STUDIO ====================
+
+export type SdlcStageKey =
+  | 'requisitos'
+  | 'arquitectura'
+  | 'diseno'
+  | 'desarrollo'
+  | 'pruebas'
+  | 'despliegue';
+
+export type StageStatus = 'Pendiente' | 'En Progreso' | 'Completado' | 'Bloqueado';
+export type StageOwner = 'Luis' | 'Antigravity AI' | 'Ambos';
+
+export interface SdlcStage {
+  key: SdlcStageKey;
+  label: string;
+  estado: StageStatus;
+  responsable: StageOwner;
+  notas: string;
+  actualizadoEn: string; // ISO
+}
+
+export type SprintStatus = 'Planificado' | 'Activo' | 'Completado';
+
+export interface SprintItem {
+  id: string;
+  codigo: string; // e.g. CC-101
+  titulo: string;
+  modulo: string;
+  prioridad: TicketPriority;
+  puntos: number;
+  origen: 'Luis' | 'Propuesta AI';
+  versionObjetivo: string;
+  requisitosResumen: string;
+  criteriosAceptacion: string;
+  etapas: SdlcStage[];
+  creadoEn: string; // ISO
+  actualizadoEn: string; // ISO
+}
+
+export interface DevSprint {
+  id: string;
+  nombre: string;
+  objetivo: string;
+  versionMeta: string;
+  estado: SprintStatus;
+  fechaInicio: string; // YYYY-MM-DD
+  fechaFin: string; // YYYY-MM-DD
+  items: SprintItem[];
+  creadoEn: string;
+  actualizadoEn: string;
+}
+
+export interface AgentProposal {
+  id: string;
+  titulo: string;
+  modulo: string;
+  prioridad: TicketPriority;
+  puntos: number;
+  versionSugerida: string;
+  problema: string;
+  solucionPropuesta: string;
+  impactoArquitectura: string;
+  criteriosAceptacion: string;
+}

@@ -7,7 +7,7 @@ Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y
 - **Backend Firebase:** Proyecto `constructcheck-uvm` (Cloud Firestore con persistencia offline + Firebase Auth Email/Password y Anonymous).
   - Colecciones principales: `obras` (`obra_01` = `"Residencial El Marqués"`), `empleados`, `asistencias`, `dev_tickets`.
   - Usuarios demo: `admin@constructcheck.mx` (Admin), `capataz@constructcheck.mx` (Capataz), PIN local de obra `123456` (hash SHA-256).
-- **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (reportes inteligentes con Recharts, exportación a Excel `.xlsx` en 5 hojas con SheetJS, portal Admin↔Dev `dev_tickets`, enlazado y compartible por WhatsApp desde `AdminScreen`).
+- **Dashboard Web (Admin & Dev):** React + Vite + TypeScript en `web_dashboard/`, desplegado en Firebase Hosting en `https://constructcheck-uvm.web.app` (reportes inteligentes con Recharts, exportación a Excel `.xlsx` en 5 hojas con SheetJS, portal Admin↔Dev `dev_tickets`, y módulo **exclusivo de Dev `Sprints y SDLC`** en `dev_sprints` con las 6 etapas de ingeniería de software y catálogo de propuestas del agente).
 - **Repositorio GitHub:** `https://github.com/Luisrs14/ConstructCheck-App.git` (rama principal `main`).
 
 ## 2. Arquitectura y Funcionalidades Actuales (`v2.3.0`)

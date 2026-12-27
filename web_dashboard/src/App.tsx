@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import {
   BarChart3,
+  FolderKanban,
   HardHat,
   LogOut,
   Menu,
@@ -28,6 +29,7 @@ import { enrichAsistencias } from './utils/analytics';
 import { LoginView } from './components/LoginView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { DevPortal } from './components/DevPortal';
+import { SprintsStudio } from './components/SprintsStudio';
 
 function parseFirestoreDate(raw: unknown): Date {
   if (raw instanceof Timestamp) return raw.toDate();
@@ -42,7 +44,7 @@ function parseFirestoreDate(raw: unknown): Date {
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<WebUser | null>(null);
-  const [activeTab, setActiveTab] = useState<'analytics' | 'dev'>('analytics');
+  const [activeTab, setActiveTab] = useState<'analytics' | 'dev' | 'sprints'>('analytics');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [obras, setObras] = useState<Obra[]>([]);
@@ -214,7 +216,8 @@ export default function App() {
     return <LoginView />;
   }
 
-  const selectTab = (tab: 'analytics' | 'dev') => {
+  const selectTab = (tab: 'analytics' | 'dev' | 'sprints') => {
+    if (tab === 'sprints' && user.role !== 'dev') return;
     setActiveTab(tab);
     setMobileMenuOpen(false);
   };
@@ -267,6 +270,20 @@ export default function App() {
             <span>Canal Dev y Mejoras</span>
             {openTicketCount > 0 && <span className="nav-badge">{openTicketCount}</span>}
           </button>
+
+          {user.role === 'dev' && (
+            <>
+              <div className="nav-group-label nav-group-spaced">Desarrollo (Solo Dev)</div>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'sprints' ? 'active' : ''}`}
+                onClick={() => selectTab('sprints')}
+              >
+                <FolderKanban size={18} aria-hidden="true" />
+                <span>Sprints y SDLC</span>
+              </button>
+            </>
+          )}
         </nav>
 
         <div className="sidebar-footer">
@@ -302,12 +319,16 @@ export default function App() {
               <h2>
                 {activeTab === 'analytics'
                   ? 'Dashboard de Reportes'
-                  : 'Mantenimiento Admin y Dev'}
+                  : activeTab === 'sprints' && user.role === 'dev'
+                    ? 'Estudio de Sprints y SDLC'
+                    : 'Mantenimiento Admin y Dev'}
               </h2>
               <p>
                 {activeTab === 'analytics'
                   ? 'Filtros por fecha, obra, cuadrilla y agente con exportación Excel (.xlsx)'
-                  : 'Gestión de mejoras, incidencias y mantenimiento de módulos'}
+                  : activeTab === 'sprints' && user.role === 'dev'
+                    ? 'Control exclusivo de desarrollo: requisitos, arquitectura, diseño, código, QA y propuestas'
+                    : 'Gestión de mejoras, incidencias y mantenimiento de módulos'}
               </p>
             </div>
           </div>
@@ -326,6 +347,8 @@ export default function App() {
               empleados={empleados}
               enrichedAsistencias={enrichedAsistencias}
             />
+          ) : activeTab === 'sprints' && user.role === 'dev' ? (
+            <SprintsStudio user={user} />
           ) : (
             <DevPortal
               user={user}
