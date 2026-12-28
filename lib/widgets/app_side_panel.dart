@@ -207,8 +207,8 @@ class AppSidePanel extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
                 children: [
-                  // 1. APPEARANCE (Cosmic Light / Dusk) + MODE (Producción / Prueba)
-                  const _SectionLabel(label: 'PREFERENCIAS'),
+                  // 1. APPEARANCE (Cosmic Light / Dusk)
+                  const _SectionLabel(label: 'TEMA VISUAL'),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(4),
@@ -234,59 +234,6 @@ class AppSidePanel extends StatelessWidget {
                           onTap: () {
                             if (!isDusk) provider.setDuskTheme(true);
                           },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceBg,
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.science_outlined,
-                          size: 17,
-                          color: provider.isTestMode
-                              ? AppTheme.bsWarning
-                              : AppTheme.textSecondary,
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Modo prueba',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                provider.isTestMode
-                                    ? 'GPS simulado y cuentas demo activos'
-                                    : 'Modo producción limpio',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch.adaptive(
-                          value: provider.isTestMode,
-                          activeTrackColor: AppTheme.bsWarning,
-                          onChanged: provider.setTestMode,
                         ),
                       ],
                     ),
@@ -482,21 +429,71 @@ class AppSidePanel extends StatelessWidget {
               ),
             ),
 
-            // Minimal Footer
+            // Fixed global setting (always pinned regardless of role/profile)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
               decoration: BoxDecoration(
+                color: AppTheme.surfaceBg,
                 border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
               ),
-              child: Text(
-                'ConstructCheck v2.7 · ${provider.isTestMode ? 'Modo prueba' : 'Producción'}',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: AppTheme.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.science_outlined,
+                        size: 18,
+                        color: provider.isTestMode
+                            ? AppTheme.bsWarning
+                            : AppTheme.textSecondary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Opciones de prueba',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              provider.isTestMode
+                                  ? 'Visibles (GPS simulado y cuentas demo)'
+                                  : 'Ocultas (vista de producción)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch.adaptive(
+                        value: provider.isTestMode,
+                        activeTrackColor: AppTheme.bsWarning,
+                        onChanged: provider.setTestMode,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'ConstructCheck v2.7.1 · ${provider.isTestMode ? 'Modo prueba' : 'Producción'}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

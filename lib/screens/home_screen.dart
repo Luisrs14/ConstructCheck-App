@@ -255,13 +255,10 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                   if (provider.isTestMode)
-                    TactileScale(
-                      onTap: () => _scaffoldKey.currentState?.openDrawer(),
-                      child: const BsBadge(
-                        text: 'Prueba',
-                        variant: BsVariant.warning,
-                        icon: Icons.science_outlined,
-                      ),
+                    const BsBadge(
+                      text: 'Prueba',
+                      variant: BsVariant.warning,
+                      icon: Icons.science_outlined,
                     )
                   else if (showOfflineException)
                     BsBadge(
