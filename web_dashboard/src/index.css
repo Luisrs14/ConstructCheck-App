@@ -2830,13 +2830,164 @@ html[data-mode="dark"] .geo-map-streets .leaflet-tile-pane {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-xs);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.geo-slider-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.geo-step-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 140ms ease;
+}
+
+.geo-step-btn:hover:not(:disabled) {
+  background: var(--color-paper-3);
+  border-color: var(--color-accent);
+}
+
+.geo-step-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.geo-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .geo-range {
-  width: 100%;
-  accent-color: var(--color-accent);
-  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  border: var(--rule-hair) solid var(--color-rule);
+  background: linear-gradient(
+    to right,
+    var(--color-accent) 0%,
+    var(--color-accent) var(--range-progress, 15%),
+    var(--color-paper-3) var(--range-progress, 15%),
+    var(--color-paper-3) 100%
+  );
+  outline: none;
+  cursor: grab;
+  transition: border-color 160ms ease;
+}
+
+.geo-range:hover {
+  border-color: var(--color-accent);
+}
+
+.geo-range:active {
+  cursor: grabbing;
+}
+
+.geo-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 3px solid var(--color-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  cursor: grab;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+}
+
+.geo-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-accent) 22%, transparent),
+    0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.geo-range:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.14);
+}
+
+.geo-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 3px solid var(--color-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  cursor: grab;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+}
+
+.geo-range::-moz-range-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-accent) 22%, transparent),
+    0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.geo-range:active::-moz-range-thumb {
+  cursor: grabbing;
+  transform: scale(1.14);
+}
+
+.geo-slider-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 44px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-leaflet-pin {
+  background: transparent;
+  border: none;
+  cursor: grab !important;
+}
+
+.cc-leaflet-pin:active {
+  cursor: grabbing !important;
+}
+
+.cc-leaflet-pin-dot {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: #ef4444;
+  border: 3.5px solid #ffffff;
+  box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.22), 0 4px 14px rgba(0, 0, 0, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+}
+
+.cc-leaflet-pin:hover .cc-leaflet-pin-dot {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 9px rgba(239, 68, 68, 0.28), 0 6px 16px rgba(0, 0, 0, 0.42);
+}
+
+.cc-leaflet-pin:active .cc-leaflet-pin-dot {
+  transform: scale(1.15);
+}
+
+.cc-leaflet-pin-core {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #ffffff;
 }
 
 .geo-form-actions {

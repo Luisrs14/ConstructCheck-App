@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { addDoc, collection, doc, setDoc, Timestamp } from 'firebase/firestore';
@@ -10,6 +10,8 @@ import {
   LocateFixed,
   Maximize2,
   Minimize2,
+  Minus,
+  Plus,
   Satellite,
   Search,
   ShieldCheck,
@@ -36,11 +38,11 @@ const DEFAULT_COORDS = {
 
 const PIN_ICON = L.divIcon({
   className: 'cc-leaflet-pin',
-  html: `<div style="width:28px;height:28px;border-radius:999px;background:#ef4444;border:3px solid #ffffff;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;">
-    <div style="width:8px;height:8px;border-radius:999px;background:#ffffff;"></div>
+  html: `<div class="cc-leaflet-pin-dot">
+    <div class="cc-leaflet-pin-core"></div>
   </div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
+  iconSize: [36, 36],
+  iconAnchor: [18, 18],
 });
 
 export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewProps) {
@@ -53,9 +55,9 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
     () => obras.find((o) => o.id === selectedObraId) ?? obras[0] ?? null,
     [obras, selectedObraId],
   );
+  const obraNombre = selectedObra?.nombre ?? '';
 
   // Editable form state
-  const [nombre, setNombre] = useState(selectedObra?.nombre ?? 'Residencial El Marqués');
   const [lat, setLat] = useState<number>(selectedObra?.latitud ?? DEFAULT_COORDS.lat);
   const [lng, setLng] = useState<number>(selectedObra?.longitud ?? DEFAULT_COORDS.lng);
   const [radioMetros, setRadioMetros] = useState<number>(selectedObra?.radioMetros ?? 100);
@@ -88,7 +90,6 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
   useEffect(() => {
     if (!selectedObra) return;
     setSelectedObraId(selectedObra.id);
-    setNombre(selectedObra.nombre);
     setLat(selectedObra.latitud);
     setLng(selectedObra.longitud);
     setRadioMetros(selectedObra.radioMetros);
@@ -273,21 +274,20 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
   };
 
   const hasChanges = useMemo(() => {
-    if (!selectedObra) return true;
+    if (!selectedObra) return false;
     return (
-      nombre.trim() !== selectedObra.nombre ||
       Math.abs(lat - selectedObra.latitud) > 0.000005 ||
       Math.abs(lng - selectedObra.longitud) > 0.000005 ||
       Math.round(radioMetros) !== Math.round(selectedObra.radioMetros) ||
       horaEntrada !== selectedObra.horaEntrada ||
       horaSalida !== selectedObra.horaSalida
     );
-  }, [selectedObra, nombre, lat, lng, radioMetros, horaEntrada, horaSalida]);
+  }, [selectedObra, lat, lng, radioMetros, horaEntrada, horaSalida]);
 
   const handleOpenConfirm = () => {
     setFeedback(null);
-    if (!nombre.trim()) {
-      setFeedback({ kind: 'error', text: 'Ingresa un nombre válido para la obra.' });
+    if (!selectedObra) {
+      setFeedback({ kind: 'error', text: 'Selecciona una obra válida.' });
       return;
     }
     if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
@@ -312,7 +312,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
           doc(db, 'obras', selectedObra.id),
           {
             id: selectedObra.id,
-            nombre: nombre.trim(),
+            nombre: selectedObra.nombre,
             latitud: Number(lat.toFixed(6)),
             longitud: Number(lng.toFixed(6)),
             radioMetros: safeRadius,
@@ -324,7 +324,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
         setShowConfirmModal(false);
         setFeedback({
           kind: 'success',
-          text: `Ubicación de Check-In y geocerca de "${nombre.trim()}" actualizadas de inmediato.`,
+          text: `Ubicación de Check-In y geocerca de "${selectedObra.nombre}" actualizadas de inmediato.`,
         });
       } else {
         await addDoc(collection(db, 'solicitudes_cambio'), {
@@ -341,7 +341,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
             horaSalida: selectedObra.horaSalida,
           },
           datosPropuestos: {
-            nombre: nombre.trim(),
+            nombre: selectedObra.nombre,
             latitud: Number(lat.toFixed(6)),
             longitud: Number(lng.toFixed(6)),
             radioMetros: safeRadius,
@@ -371,6 +371,8 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
   };
 
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  const clampedRadio = Math.min(500, Math.max(30, Math.round(radioMetros)));
+  const radioProgress = ((clampedRadio - 30) / (500 - 30)) * 100;
 
   return (
     <div className="geo-page">
@@ -440,13 +442,13 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
 
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-outline"
                 onClick={() => setIsFullscreen((prev) => !prev)}
                 title={isFullscreen ? 'Salir de pantalla completa' : 'Ver mapa en pantalla completa'}
               >
                 {isFullscreen ? (
                   <>
-                    <Minimize2 size={15} aria-hidden="true" /> Cerrar pantalla completa
+                    <Minimize2 size={15} aria-hidden="true" /> Salir
                   </>
                 ) : (
                   <>
@@ -514,51 +516,70 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
 
         {/* Side Parameters Form */}
         <div className="card geo-form-card">
-          <div className="geo-header-row">
-            <h3>Parámetros de Check-In</h3>
-            {obras.length > 1 && (
-              <select
-                id="geo-obra-select"
-                aria-label="Obra activa"
-                className="input input-auto"
-                value={selectedObra?.id ?? ''}
-                onChange={(e) => setSelectedObraId(e.target.value)}
-              >
-                {obras.map((o) => (
+          <h3>Parámetros de Check-In</h3>
+
+          <div className="form-group">
+            <label htmlFor="geo-obra-select">Obra</label>
+            <select
+              id="geo-obra-select"
+              className="input"
+              value={selectedObra?.id ?? ''}
+              onChange={(e) => setSelectedObraId(e.target.value)}
+              disabled={obras.length === 0}
+            >
+              {obras.length === 0 ? (
+                <option value="">Sin obras registradas</option>
+              ) : (
+                obras.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.nombre}
                   </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="geo-nombre">Nombre de la obra</label>
-            <input
-              id="geo-nombre"
-              type="text"
-              className="input"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-            />
+                ))
+              )}
+            </select>
           </div>
 
           <div className="form-group">
             <div className="geo-slider-head">
               <label htmlFor="geo-radio">Radio de geocerca</label>
-              <span className="badge badge-blue num">{Math.round(radioMetros)} metros</span>
+              <span className="badge badge-blue num">{clampedRadio} m</span>
             </div>
-            <input
-              id="geo-radio"
-              type="range"
-              min={30}
-              max={500}
-              step={10}
-              value={Math.min(500, Math.max(30, radioMetros))}
-              onChange={(e) => setRadioMetros(Number(e.target.value))}
-              className="geo-range"
-            />
+            <div className="geo-slider-control">
+              <button
+                type="button"
+                className="geo-step-btn"
+                aria-label="Reducir radio 10 metros"
+                disabled={clampedRadio <= 30}
+                onClick={() => setRadioMetros(Math.max(30, clampedRadio - 10))}
+              >
+                <Minus size={15} aria-hidden="true" />
+              </button>
+              <input
+                id="geo-radio"
+                type="range"
+                min={30}
+                max={500}
+                step={10}
+                value={clampedRadio}
+                onChange={(e) => setRadioMetros(Number(e.target.value))}
+                className="geo-range"
+                style={{ '--range-progress': `${radioProgress}%` } as CSSProperties}
+              />
+              <button
+                type="button"
+                className="geo-step-btn"
+                aria-label="Aumentar radio 10 metros"
+                disabled={clampedRadio >= 500}
+                onClick={() => setRadioMetros(Math.min(500, clampedRadio + 10))}
+              >
+                <Plus size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="geo-slider-ticks" aria-hidden="true">
+              <span>30 m</span>
+              <span>250 m</span>
+              <span>500 m</span>
+            </div>
           </div>
 
           <div className="form-row-2">
@@ -658,7 +679,6 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                 type="button"
                 className="btn btn-outline btn-full"
                 onClick={() => {
-                  setNombre(selectedObra.nombre);
                   setLat(selectedObra.latitud);
                   setLng(selectedObra.longitud);
                   setRadioMetros(selectedObra.radioMetros);
@@ -717,7 +737,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
             <div className="geo-diff-box">
               <div className="geo-diff-row">
                 <span className="cell-muted">Obra</span>
-                <strong>{nombre.trim()}</strong>
+                <strong>{obraNombre}</strong>
               </div>
               <div className="geo-diff-row">
                 <span className="cell-muted">Coordenadas actuales</span>
