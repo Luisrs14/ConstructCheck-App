@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../models/user_role.dart';
 import 'local_cache_service.dart';
 
@@ -63,7 +64,10 @@ class AuthService {
   }
 
   /// Ensures an anonymous Firebase Auth session is active for kiosk operations.
+  /// On Web (embedded Dev Android Emulator), this is a strict no-op so we NEVER
+  /// overwrite the parent Web Dashboard's Firebase Auth session in shared IndexedDB.
   Future<void> ensureAnonymousSession() async {
+    if (kIsWeb) return;
     try {
       if (_auth.currentUser == null) {
         await _auth.signInAnonymously().timeout(const Duration(seconds: 6));
@@ -75,6 +79,7 @@ class AuthService {
 
   /// Resolves the initial role from current FirebaseAuth user (if non-anonymous).
   UserRole resolveRoleFromCurrentUser() {
+    if (kIsWeb) return UserRole.kiosco;
     final user = _auth.currentUser;
     if (user == null || user.isAnonymous) {
       return UserRole.kiosco;
@@ -84,6 +89,14 @@ class AuthService {
 
   /// Authenticates exclusively as Supervisor using the local obra PIN (SHA-256).
   Future<AuthResult> signInWithPin(String pin) async {
+    if (kIsWeb) {
+      return const AuthResult(
+        success: true,
+        role: UserRole.supervisor,
+        displayIdentity: 'Supervisor (Emulador)',
+      );
+    }
+
     final cleanPin = pin.trim();
     if (cleanPin.length < 4) {
       return const AuthResult(
@@ -117,6 +130,17 @@ class AuthService {
     required String password,
     UserRole? expectedRole,
   }) async {
+    if (kIsWeb) {
+      final role = expectedRole ?? resolveRoleForEmail(email) ?? UserRole.supervisor;
+      return AuthResult(
+        success: true,
+        role: role,
+        displayIdentity: role == UserRole.admin
+            ? 'Admin (Emulador)'
+            : 'Supervisor (Emulador)',
+      );
+    }
+
     final normalizedEmail = email.trim().toLowerCase();
     if (normalizedEmail.isEmpty || password.isEmpty) {
       return const AuthResult(
@@ -220,7 +244,10 @@ class AuthService {
   }
 
   /// Signs out privileged session and restores kiosk anonymous session.
+  /// On Web (embedded Dev Android Emulator), this is a strict no-op so we NEVER
+  /// sign out the parent Web Dashboard user.
   Future<void> signOutToKiosco() async {
+    if (kIsWeb) return;
     try {
       if (_auth.currentUser != null && !_auth.currentUser!.isAnonymous) {
         await _auth.signOut();

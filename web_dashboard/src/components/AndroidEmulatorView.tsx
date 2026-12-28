@@ -45,7 +45,6 @@ const DEVICE_PRESETS: DevicePreset[] = [
 const QUICK_ROUTES: { label: string; route: string }[] = [
   { label: 'Inicio', route: '/' },
   { label: 'Quiosco', route: '/kiosco' },
-  { label: 'Login', route: '/login' },
   { label: 'Supervisor', route: '/supervisor' },
   { label: 'Admin Hub', route: '/admin' },
   { label: 'Gasto', route: '/gastos/nuevo' },
@@ -394,10 +393,9 @@ export function AndroidEmulatorView() {
         <div className="emu-panel-card">
           <div className="emu-panel-title">Qué puedes probar aquí</div>
           <p className="emu-panel-note">
-            Esta vista ejecuta tu app Flutter real conectada a Firebase: diseño del index,
-            panel lateral, cambio Cosmic Light / Dusk, sesiones, módulos de Supervisor y Admin, y
-            comportamiento con teclado. El escáner biométrico 3D (cámara ML Kit) sigue
-            requiriendo un Android físico.
+            Esta vista ejecuta tu app Flutter real con acceso en 1 toque a Trabajador,
+            Supervisor y Admin sin tocar tu sesión de Firebase del Dashboard Web. El escáner
+            biométrico 3D (cámara ML Kit) sigue requiriendo un Android físico.
           </p>
         </div>
       </aside>

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,16 +58,33 @@ class AppRouter {
         final role = appProvider.currentRole;
 
         if (location == '/capataz') {
-          return role == UserRole.supervisor ? '/supervisor' : '/';
+          if (kIsWeb || role == UserRole.supervisor) return '/supervisor';
+          return '/';
         }
 
         if (location.startsWith('/admin')) {
+          if (kIsWeb) {
+            if (role != UserRole.admin) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                appProvider.enterEmulatorRole(UserRole.admin);
+              });
+            }
+            return null;
+          }
           if (role != UserRole.admin) {
             return '/';
           }
         }
 
         if (location.startsWith('/supervisor')) {
+          if (kIsWeb) {
+            if (role != UserRole.supervisor) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                appProvider.enterEmulatorRole(UserRole.supervisor);
+              });
+            }
+            return null;
+          }
           if (role != UserRole.supervisor) {
             return '/';
           }

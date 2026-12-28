@@ -241,13 +241,19 @@ class AppProvider extends ChangeNotifier {
       }
     });
 
-    // 3. Always start in logged-out login index state (Requirement: closing/restarting app logs out)
-    await authService.signOutToKiosco();
+    // 3. Always start in logged-out login index state on mobile.
+    // On Web (embedded Dev Android Emulator), NEVER call FirebaseAuth signOut/signIn
+    // because the iframe shares IndexedDB with the parent Web Dashboard!
+    if (!kIsWeb) {
+      await authService.signOutToKiosco();
+    }
     _currentRole = UserRole.kiosco;
     _currentIdentity = 'Trabajador';
 
-    // 4. Seed initial obra/workers if empty in Firestore
-    await firestoreService.seedInitialDataIfNeeded();
+    // 4. Seed initial obra/workers if empty in Firestore (mobile only)
+    if (!kIsWeb) {
+      await firestoreService.seedInitialDataIfNeeded();
+    }
 
     // 5. Subscribe to real-time Firestore streams (backed by offline persistence)
     _obrasSub = firestoreService.watchObras().listen(
@@ -457,8 +463,24 @@ class AppProvider extends ChangeNotifier {
     }
   }
 
+  /// Local-only role switch used exclusively inside the Web Dev Android Emulator
+  /// so testing Supervisor / Admin screens never touches FirebaseAuth or signs out
+  /// the parent Web Dashboard.
+  void enterEmulatorRole(UserRole role) {
+    if (!kIsWeb) return;
+    _currentRole = role;
+    _currentIdentity = switch (role) {
+      UserRole.admin => 'Admin (Emulador)',
+      UserRole.supervisor => 'Supervisor (Emulador)',
+      UserRole.kiosco => 'Trabajador',
+    };
+    notifyListeners();
+  }
+
   Future<void> logoutToKiosco() async {
-    await authService.signOutToKiosco();
+    if (!kIsWeb) {
+      await authService.signOutToKiosco();
+    }
     _currentRole = UserRole.kiosco;
     _currentIdentity = 'Trabajador';
     notifyListeners();

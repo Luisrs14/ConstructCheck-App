@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -544,7 +545,86 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _buildEmulatorQuickRoleCard({
+    required IconData icon,
+    required String title,
+    required String buttonLabel,
+    required VoidCallback onEnter,
+  }) {
+    return BsCard(
+      bodyPadding: const EdgeInsets.all(20),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.bsAccentSoft,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(icon, color: AppTheme.bsAccent, size: 23),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Acceso directo en emulador (sin afectar tu sesión web)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.bsAccent,
+              foregroundColor: AppTheme.bsAccentInk,
+              minimumSize: const Size(double.infinity, 52),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+            onPressed: onEnter,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+            label: Text(buttonLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSupervisorCard(AppProvider provider) {
+    if (kIsWeb) {
+      return _buildEmulatorQuickRoleCard(
+        icon: Icons.engineering_outlined,
+        title: 'Panel de Supervisor',
+        buttonLabel: 'Entrar como Supervisor',
+        onEnter: () {
+          provider.enterEmulatorRole(UserRole.supervisor);
+          context.go('/supervisor');
+        },
+      );
+    }
+
     final supervisorPass =
         provider.demoPasswords['supervisor@constructcheck.mx'] ??
             provider.demoPasswords['capataz@constructcheck.mx'];
@@ -681,6 +761,18 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildAdminCard(AppProvider provider) {
+    if (kIsWeb) {
+      return _buildEmulatorQuickRoleCard(
+        icon: Icons.admin_panel_settings_outlined,
+        title: 'Panel de Administrador',
+        buttonLabel: 'Entrar como Administrador',
+        onEnter: () {
+          provider.enterEmulatorRole(UserRole.admin);
+          context.go('/admin');
+        },
+      );
+    }
+
     final adminPass = provider.demoPasswords['admin@constructcheck.mx'];
 
     return Column(
