@@ -38,11 +38,19 @@ const DEFAULT_COORDS = {
 
 const PIN_ICON = L.divIcon({
   className: 'cc-leaflet-pin',
-  html: `<div class="cc-leaflet-pin-dot">
-    <div class="cc-leaflet-pin-core"></div>
+  html: `<div class="cc-map-teardrop-pin" aria-hidden="true">
+    <svg viewBox="0 0 36 44" width="36" height="44" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="ccPinShadow" x="-25%" y="-15%" width="150%" height="150%">
+          <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.38" />
+        </filter>
+      </defs>
+      <path d="M18 2C9.716 2 3 8.716 3 17c0 10.65 13.06 23.22 14.23 24.31a1.12 1.12 0 0 0 1.54 0C19.94 40.22 33 27.65 33 17 33 8.716 26.284 2 18 2z" fill="#ea4335" stroke="#ffffff" stroke-width="2.2" filter="url(#ccPinShadow)" />
+      <circle cx="18" cy="16.5" r="5.5" fill="#ffffff" />
+    </svg>
   </div>`,
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
+  iconSize: [36, 44],
+  iconAnchor: [18, 42],
 });
 
 export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewProps) {

@@ -458,12 +458,20 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                   markers: [
                     Marker(
                       point: center,
-                      width: 40,
-                      height: 40,
+                      width: 42,
+                      height: 42,
+                      alignment: Alignment.topCenter,
                       child: Icon(
                         Icons.location_on_rounded,
-                        color: AppTheme.bsDanger,
-                        size: 36,
+                        color: const Color(0xFFEA4335),
+                        size: 40,
+                        shadows: const [
+                          Shadow(
+                            color: Color(0x55000000),
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
                       ),
                     ),
                   ],

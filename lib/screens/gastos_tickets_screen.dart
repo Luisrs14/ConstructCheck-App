@@ -5,13 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/gasto_ticket_model.dart';
+import '../models/user_role.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/quick_photo_sheet.dart';
 
 /// Módulo C: Gastos y Tickets de Compra (facturación y reembolsos)
-/// - `isAdminView == false`: flujo rápido para que trabajadores/supervisor envíen tickets
+/// - `isAdminView == false`: flujo rápido para personal autorizado (comisión/supervisor)
 /// - `isAdminView == true`: bandeja del Admin para aprobar, reembolsar o rechazar
 class GastosTicketsScreen extends StatefulWidget {
   final bool isAdminView;
@@ -33,6 +34,15 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
   ];
 
   bool _seeding = false;
+
+  bool _canSubmitGasto(AppProvider provider) {
+    if (widget.isAdminView) return true;
+    if (provider.currentRole == UserRole.admin ||
+        provider.currentRole == UserRole.supervisor) {
+      return true;
+    }
+    return provider.empleadosAutorizadosGastos.isNotEmpty;
+  }
 
   Future<void> _cargarDemo() async {
     if (_seeding) return;
@@ -66,15 +76,26 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
 
   Future<void> _openNewTicketSheet(BuildContext context) async {
     final provider = context.read<AppProvider>();
-    final empleados = provider.empleados;
+    if (!_canSubmitGasto(provider)) return;
+
+    final authorized = provider.empleadosAutorizadosGastos;
     final obras = provider.obras;
+    final bool includeSupervisorOption =
+        provider.currentRole == UserRole.supervisor || widget.isAdminView;
+
+    final List<({String id, String label})> submitterOpts = [
+      if (widget.isAdminView) (id: 'admin', label: 'Administración'),
+      if (includeSupervisorOption) (id: 'supervisor', label: 'Supervisor de Obra'),
+      ...authorized.map((e) => (id: e.id, label: '${e.nombre} (Comisión)')),
+    ];
+
+    if (submitterOpts.isEmpty) return;
 
     final conceptoCtrl = TextEditingController();
     final montoCtrl = TextEditingController();
     final rfcCtrl = TextEditingController();
 
-    String selectedEmpleadoId =
-        empleados.isNotEmpty ? empleados.first.id : 'trabajador_campo';
+    String selectedSubmitterId = submitterOpts.first.id;
     String selectedObraId =
         obras.isNotEmpty ? obras.first.id : provider.activeObra.id;
     String categoria = _categorias.first;
@@ -111,19 +132,27 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (empleados.isNotEmpty) ...[
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedEmpleadoId,
-                    decoration: const InputDecoration(labelText: 'Trabajador'),
-                    items: empleados
-                        .map((e) => DropdownMenuItem(value: e.id, child: Text(e.nombre)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => selectedEmpleadoId = v);
-                    },
+                DropdownButtonFormField<String>(
+                  initialValue: selectedSubmitterId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Personal autorizado',
                   ),
-                  const SizedBox(height: 10),
-                ],
+                  items: submitterOpts
+                      .map(
+                        (opt) => DropdownMenuItem(
+                          value: opt.id,
+                          child: Text(opt.label, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setModalState(() => selectedSubmitterId = v);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: selectedObraId,
                   decoration: const InputDecoration(labelText: 'Obra'),
@@ -223,12 +252,16 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                           final monto = double.tryParse(montoCtrl.text.trim()) ?? 0;
                           if (conceptoCtrl.text.trim().isEmpty || monto <= 0) return;
                           setModalState(() => saving = true);
-                          final emp = provider.getEmpleadoById(selectedEmpleadoId);
+                          final emp = provider.getEmpleadoById(selectedSubmitterId);
+                          final nombre = emp?.nombre ??
+                              (selectedSubmitterId == 'supervisor'
+                                  ? 'Supervisor de Obra'
+                                  : 'Administración');
                           await provider.crearGastoTicket(
                             GastoTicketModel(
                               id: '',
-                              empleadoId: selectedEmpleadoId,
-                              empleadoNombre: emp?.nombre ?? 'Trabajador',
+                              empleadoId: selectedSubmitterId,
+                              empleadoNombre: nombre,
                               obraId: selectedObraId,
                               concepto: conceptoCtrl.text.trim(),
                               categoria: categoria,
@@ -262,6 +295,7 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
     final provider = context.watch<AppProvider>();
     final tickets = provider.gastosTickets;
     final dateFmt = DateFormat('dd/MM/yy HH:mm');
+    final canAdd = _canSubmitGasto(provider);
 
     return Scaffold(
       appBar: AppBar(
@@ -296,11 +330,12 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                   : const Icon(Icons.auto_awesome_outlined),
               onPressed: _seeding ? null : _cargarDemo,
             ),
-          IconButton(
-            tooltip: 'Nuevo ticket de gasto',
-            icon: const Icon(Icons.add_rounded),
-            onPressed: () => _openNewTicketSheet(context),
-          ),
+          if (canAdd)
+            IconButton(
+              tooltip: 'Nuevo ticket de gasto',
+              icon: const Icon(Icons.add_rounded),
+              onPressed: () => _openNewTicketSheet(context),
+            ),
         ],
       ),
       body: tickets.isEmpty
@@ -311,7 +346,10 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'No hay tickets de compra registrados aún.',
+                      canAdd
+                          ? 'No hay tickets de compra registrados aún.'
+                          : 'Solo personal autorizado de comisión o Supervisor puede registrar gastos.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(color: AppTheme.textSecondary),
                     ),
                     const SizedBox(height: 12),
@@ -327,11 +365,12 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    OutlinedButton.icon(
-                      onPressed: () => _openNewTicketSheet(context),
-                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                      label: const Text('Nuevo ticket'),
-                    ),
+                    if (canAdd)
+                      OutlinedButton.icon(
+                        onPressed: () => _openNewTicketSheet(context),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const Text('Nuevo ticket'),
+                      ),
                   ],
                 ),
               ),

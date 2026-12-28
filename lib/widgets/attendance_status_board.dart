@@ -260,7 +260,7 @@ class AttendanceStatusBoard extends StatelessWidget {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                '${rec.distanciaMetros.toStringAsFixed(0)} m · ${rec.confianzaFacial.toStringAsFixed(0)}%',
+                                '${rec.distanciaMetros.toStringAsFixed(0)} m de obra',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textSecondary,

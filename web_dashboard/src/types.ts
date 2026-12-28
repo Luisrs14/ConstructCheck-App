@@ -35,6 +35,101 @@ export interface Empleado {
   permisosResumen?: string;
   contactoEmergenciaNombre?: string;
   contactoEmergenciaTelefono?: string;
+  salarioDiario?: number;
+  pagoSemanal?: number;
+  diasLaborablesSemana?: number;
+  puedeRegistrarGastos?: boolean;
+}
+
+export interface MedicionCombustible {
+  id: string;
+  fechaIso: string;
+  empleadoId?: string;
+  empleadoNombre: string;
+  nivelAnteriorPct: number;
+  nivelNuevoPct: number;
+  kmAnterior: number;
+  kmNuevo: number;
+  consumoPorcentaje: number;
+  litrosEstimados: number;
+  anomalia: boolean;
+  motivoAnomalia?: string;
+}
+
+export interface FuelEvaluation {
+  consumoPorcentaje: number;
+  deltaKm: number;
+  litrosEstimados: number;
+  litrosPor100Km?: number;
+  anomalia: boolean;
+  tipoAlerta?: 'COMBUSTIBLE_ANOMALO' | 'KILOMETRAJE_ANOMALO';
+  motivo?: string;
+}
+
+export function evaluateFuelReading(params: {
+  nivelAnteriorPct: number;
+  nivelNuevoPct: number;
+  kmAnterior: number;
+  kmNuevo: number;
+  capacidadLitros?: number;
+  consumoEsperadoPor100Km?: number;
+}): FuelEvaluation {
+  const prevPct = Math.min(100, Math.max(0, params.nivelAnteriorPct));
+  const nextPct = Math.min(100, Math.max(0, params.nivelNuevoPct));
+  const cap = params.capacidadLitros && params.capacidadLitros > 0 ? params.capacidadLitros : 65;
+  const expected =
+    params.consumoEsperadoPor100Km && params.consumoEsperadoPor100Km > 0
+      ? params.consumoEsperadoPor100Km
+      : 14;
+  const deltaKm = params.kmNuevo - params.kmAnterior;
+  const consumoPct = prevPct > nextPct ? prevPct - nextPct : 0;
+  const litros = (consumoPct / 100) * cap;
+
+  if (deltaKm < 0) {
+    return {
+      consumoPorcentaje: Number(consumoPct.toFixed(1)),
+      deltaKm: Number(deltaKm.toFixed(1)),
+      litrosEstimados: Number(litros.toFixed(1)),
+      anomalia: true,
+      tipoAlerta: 'KILOMETRAJE_ANOMALO',
+      motivo: `Kilometraje menor al registro previo (${Math.round(params.kmNuevo)} vs ${Math.round(params.kmAnterior)} km).`,
+    };
+  }
+
+  if (consumoPct >= 15 && deltaKm <= 5) {
+    return {
+      consumoPorcentaje: Number(consumoPct.toFixed(1)),
+      deltaKm: Number(deltaKm.toFixed(1)),
+      litrosEstimados: Number(litros.toFixed(1)),
+      anomalia: true,
+      tipoAlerta: 'COMBUSTIBLE_ANOMALO',
+      motivo: `Caída de ${Math.round(consumoPct)}% del tanque (~${litros.toFixed(1)} L) con solo ${deltaKm.toFixed(1)} km recorridos.`,
+    };
+  }
+
+  let lPer100: number | undefined;
+  if (deltaKm > 5 && litros > 0) {
+    lPer100 = (litros / deltaKm) * 100;
+    if (lPer100 > expected * 1.5) {
+      return {
+        consumoPorcentaje: Number(consumoPct.toFixed(1)),
+        deltaKm: Number(deltaKm.toFixed(1)),
+        litrosEstimados: Number(litros.toFixed(1)),
+        litrosPor100Km: Number(lPer100.toFixed(1)),
+        anomalia: true,
+        tipoAlerta: 'COMBUSTIBLE_ANOMALO',
+        motivo: `Consumo excesivo: ${lPer100.toFixed(1)} L/100km (${Math.round(consumoPct)}% del tanque en ${Math.round(deltaKm)} km; esperado ≤ ${Math.round(expected * 1.5)} L/100km).`,
+      };
+    }
+  }
+
+  return {
+    consumoPorcentaje: Number(consumoPct.toFixed(1)),
+    deltaKm: Number(deltaKm.toFixed(1)),
+    litrosEstimados: Number(litros.toFixed(1)),
+    litrosPor100Km: lPer100 !== undefined ? Number(lPer100.toFixed(1)) : undefined,
+    anomalia: false,
+  };
 }
 
 export interface Activo {
@@ -51,6 +146,31 @@ export interface Activo {
   refaccionesPendientes?: string;
   fotoBase64?: string;
   actualizadoEn: Date;
+  nivelTanquePorcentaje?: number;
+  capacidadTanqueLitros?: number;
+  consumoEsperadoPor100Km?: number;
+  ultimoConsumoPorcentaje?: number;
+  alertaAnomalia?: boolean;
+  motivoAnomalia?: string;
+  ultimaMedicionFecha?: Date;
+  historialCombustible?: MedicionCombustible[];
+}
+
+export interface AlertaAdmin {
+  id: string;
+  tipo: 'COMBUSTIBLE_ANOMALO' | 'KILOMETRAJE_ANOMALO' | 'ACTIVO_FALLA' | 'GENERAL' | string;
+  titulo: string;
+  mensaje: string;
+  severidad: 'alta' | 'media' | 'baja' | string;
+  activoId?: string;
+  activoNombre?: string;
+  empleadoId?: string;
+  empleadoNombre?: string;
+  obraId?: string;
+  leida: boolean;
+  fecha: Date;
+  resueltaPor?: string;
+  fechaResolucion?: Date;
 }
 
 export interface GastoTicket {

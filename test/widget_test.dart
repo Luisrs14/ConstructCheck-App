@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:constructcheck/data/demo_catalog_seed.dart';
+import 'package:constructcheck/models/activo_model.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/catalogos_operacion_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
@@ -540,6 +541,65 @@ void main() {
       );
       expect(withLegacy.first, 'Cuadrilla Histórica');
       expect(withLegacy.length, roundTrip.cuadrillas.length + 1);
+    },
+  );
+
+  test(
+    'ActivoModel.evaluarMedicion detects fuel/mileage anomalies accurately',
+    () {
+      // 1. Normal usage: 10% tank (~6.5 L) over 60 km -> ~10.8 L/100km (normal)
+      final ok = ActivoModel.evaluarMedicion(
+        nivelAnteriorPct: 80,
+        nivelNuevoPct: 70,
+        kmAnterior: 1000,
+        kmNuevo: 1060,
+        capacidadLitros: 65,
+        consumoEsperadoPor100Km: 14,
+      );
+      expect(ok.anomalia, isFalse);
+      expect(ok.consumoPorcentaje, 10.0);
+
+      // 2. Sudden fuel drop with almost no mileage -> anomaly
+      final leak = ActivoModel.evaluarMedicion(
+        nivelAnteriorPct: 80,
+        nivelNuevoPct: 50,
+        kmAnterior: 1060,
+        kmNuevo: 1062,
+        capacidadLitros: 65,
+      );
+      expect(leak.anomalia, isTrue);
+      expect(leak.tipoAlerta, 'COMBUSTIBLE_ANOMALO');
+
+      // 3. Regressive odometer -> anomaly
+      final backKm = ActivoModel.evaluarMedicion(
+        nivelAnteriorPct: 70,
+        nivelNuevoPct: 70,
+        kmAnterior: 1060,
+        kmNuevo: 1010,
+      );
+      expect(backKm.anomalia, isTrue);
+      expect(backKm.tipoAlerta, 'KILOMETRAJE_ANOMALO');
+    },
+  );
+
+  test(
+    'EmpleadoModel serializes payroll and puedeRegistrarGastos permission cleanly',
+    () {
+      const emp = EmpleadoModel(
+        id: 'emp_test',
+        nombre: 'Carlos Comisión',
+        puesto: 'Supervisor',
+        cuadrilla: 'Cuadrilla A',
+        obraId: 'obra_01',
+        salarioDiario: 500,
+        diasLaborablesSemana: 6,
+        puedeRegistrarGastos: true,
+      );
+      expect(emp.pagoSemanalEfectivo, 3000);
+      final restored = EmpleadoModel.fromMap('emp_test', emp.toMap());
+      expect(restored.salarioDiario, 500);
+      expect(restored.diasLaborablesSemana, 6);
+      expect(restored.puedeRegistrarGastos, isTrue);
     },
   );
 }

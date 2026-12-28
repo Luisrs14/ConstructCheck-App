@@ -24,8 +24,18 @@ export function exportReportToExcel(params: {
   byObra: GroupSummary[];
   filters: FilterState;
   exportedBy: string;
+  includeBiometry?: boolean;
 }): void {
-  const { records, metrics, byCuadrilla, byAgent, byObra, filters, exportedBy } = params;
+  const {
+    records,
+    metrics,
+    byCuadrilla,
+    byAgent,
+    byObra,
+    filters,
+    exportedBy,
+    includeBiometry = false,
+  } = params;
 
   const wb = XLSX.utils.book_new();
 
@@ -51,7 +61,9 @@ export function exportReportToExcel(params: {
     ['Agentes / Trabajadores Únicos', metrics.agentesActivos],
     ['Porcentaje de Puntualidad (%)', `${metrics.puntualidadPct}%`],
     ['Total Retardos (>10 min)', metrics.totalRetardos],
-    ['Confianza Biométrica Promedio (%)', `${metrics.confianzaPromedio}%`],
+    ...(includeBiometry
+      ? [['Confianza Biométrica Promedio (%)', `${metrics.confianzaPromedio}%`]]
+      : []),
     ['Distancia GPS Promedio (m)', `${metrics.distanciaPromedio} m`],
     ['Registros Editados (Auditoría)', metrics.editadosAuditoria],
   ];
@@ -75,7 +87,7 @@ export function exportReportToExcel(params: {
           ? `RETARDO (+${r.minutosRetardo} min)`
           : 'A TIEMPO',
     'Distancia GPS (m)': r.distanciaMetros,
-    'Confianza Facial (%)': r.confianzaFacial,
+    ...(includeBiometry ? { 'Confianza Facial (%)': r.confianzaFacial } : {}),
     'Estado Sync': r.estadoSync,
     'Revisión Excepcional': r.requiereAuditoria
       ? (r.estadoAuditoria ?? 'PENDIENTE_AUDITORIA')
@@ -98,7 +110,7 @@ export function exportReportToExcel(params: {
     { wch: 11 },
     { wch: 18 },
     { wch: 16 },
-    { wch: 18 },
+    ...(includeBiometry ? [{ wch: 18 }] : []),
     { wch: 15 },
     { wch: 24 },
     { wch: 32 },
@@ -113,7 +125,7 @@ export function exportReportToExcel(params: {
     Retardos: c.retardos,
     'Total Checadas': c.total,
     'Puntualidad (%)': `${c.puntualidadPct}%`,
-    'Confianza Facial Prom (%)': `${c.confianzaPromedio}%`,
+    ...(includeBiometry ? { 'Confianza Facial Prom (%)': `${c.confianzaPromedio}%` } : {}),
   }));
   const wsCuadrilla = XLSX.utils.json_to_sheet(
     cuadrillaRows.length > 0 ? cuadrillaRows : [{ Mensaje: 'Sin datos' }],
@@ -125,7 +137,7 @@ export function exportReportToExcel(params: {
     { wch: 12 },
     { wch: 15 },
     { wch: 16 },
-    { wch: 24 },
+    ...(includeBiometry ? [{ wch: 24 }] : []),
   ];
   XLSX.utils.book_append_sheet(wb, wsCuadrilla, 'Por_Cuadrilla');
 
@@ -137,7 +149,7 @@ export function exportReportToExcel(params: {
     Retardos: a.retardos,
     'Total Checadas': a.total,
     'Puntualidad (%)': `${a.puntualidadPct}%`,
-    'Confianza Facial Prom (%)': `${a.confianzaPromedio}%`,
+    ...(includeBiometry ? { 'Confianza Facial Prom (%)': `${a.confianzaPromedio}%` } : {}),
   }));
   const wsAgent = XLSX.utils.json_to_sheet(
     agentRows.length > 0 ? agentRows : [{ Mensaje: 'Sin datos' }],
@@ -149,7 +161,7 @@ export function exportReportToExcel(params: {
     { wch: 12 },
     { wch: 15 },
     { wch: 16 },
-    { wch: 24 },
+    ...(includeBiometry ? [{ wch: 24 }] : []),
   ];
   XLSX.utils.book_append_sheet(wb, wsAgent, 'Por_Agente');
 
@@ -161,7 +173,7 @@ export function exportReportToExcel(params: {
     Retardos: o.retardos,
     'Total Checadas': o.total,
     'Puntualidad (%)': `${o.puntualidadPct}%`,
-    'Confianza Facial Prom (%)': `${o.confianzaPromedio}%`,
+    ...(includeBiometry ? { 'Confianza Facial Prom (%)': `${o.confianzaPromedio}%` } : {}),
   }));
   const wsObra = XLSX.utils.json_to_sheet(
     obraRows.length > 0 ? obraRows : [{ Mensaje: 'Sin datos' }],

@@ -344,10 +344,221 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
     refaccionesCtrl.dispose();
   }
 
+  Future<void> _openFuelMeasurementSheet(
+    BuildContext context,
+    ActivoModel activo,
+  ) async {
+    final provider = context.read<AppProvider>();
+    final empleados = provider.empleados;
+
+    String? selectedEmpId =
+        empleados.any((e) => e.id == activo.responsableId)
+            ? activo.responsableId
+            : null;
+    double tankPct = activo.nivelTanquePorcentaje;
+    final kmCtrl = TextEditingController(
+      text: activo.kilometrajeActual.toStringAsFixed(0),
+    );
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final parsedKm =
+              double.tryParse(kmCtrl.text.trim()) ?? activo.kilometrajeActual;
+          final eval = ActivoModel.evaluarMedicion(
+            nivelAnteriorPct: activo.nivelTanquePorcentaje,
+            nivelNuevoPct: tankPct,
+            kmAnterior: activo.kilometrajeActual,
+            kmNuevo: parsedKm,
+            capacidadLitros: activo.capacidadTanqueLitros,
+            consumoEsperadoPor100Km: activo.consumoEsperadoPor100Km,
+          );
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Combustible y Km · ${activo.nombre}',
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Previo: ${activo.nivelTanquePorcentaje.round()}% tanque · ${activo.kilometrajeActual.toStringAsFixed(0)} km',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    initialValue: selectedEmpId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Trabajador asignado',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Sin asignar'),
+                      ),
+                      ...empleados.map(
+                        (e) => DropdownMenuItem<String?>(
+                          value: e.id,
+                          child: Text(e.nombre, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setModalState(() => selectedEmpId = v),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Nivel del tanque',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      BsBadge(
+                        text: '${tankPct.round()}%',
+                        variant: tankPct <= 20
+                            ? BsVariant.danger
+                            : BsVariant.info,
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: tankPct,
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    activeColor: AppTheme.bsAccent,
+                    onChanged: (v) => setModalState(() => tankPct = v),
+                  ),
+                  TextField(
+                    controller: kmCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Kilometraje actual',
+                    ),
+                    onChanged: (_) => setModalState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: eval.anomalia
+                          ? AppTheme.bsDangerSoft
+                          : AppTheme.wellBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: eval.anomalia
+                            ? AppTheme.bsDangerBorder
+                            : AppTheme.borderSubtle,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Consumo: ${eval.consumoPorcentaje}% (~${eval.litrosEstimados} L) · Avance: ${eval.deltaKm} km',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        if (eval.anomalia && eval.motivo != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Anomalía: ${eval.motivo} Se notificará al Administrador.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.bsDangerText,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            setModalState(() => saving = true);
+                            final emp = selectedEmpId == null
+                                ? null
+                                : provider.getEmpleadoById(selectedEmpId!);
+                            final res =
+                                await provider.registrarMedicionCombustible(
+                              activo: activo,
+                              nivelNuevoPct: tankPct,
+                              kmNuevo: parsedKm,
+                              responsableId: emp?.id,
+                              responsableNombre: emp?.nombre,
+                            );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (mounted) {
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: res.anomalia
+                                      ? AppTheme.bsDanger
+                                      : AppTheme.bsSuccess,
+                                  content: Text(
+                                    res.anomalia
+                                        ? 'Anomalía registrada: notificación enviada al Administrador.'
+                                        : 'Medición guardada (${tankPct.round()}% tanque, consumo ${res.consumoPorcentaje}%).',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                    child: Text(
+                      saving ? 'Guardando…' : 'Registrar medición',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    kmCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final activos = provider.activos;
+    final unreadAlerts =
+        provider.alertasAdmin.where((al) => !al.leida).toList();
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceBg,
@@ -431,121 +642,225 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                 ),
               ),
             )
-          : ListView.separated(
+          : ListView(
               padding: const EdgeInsets.all(16),
-              itemCount: activos.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final a = activos[index];
-                final obra = provider.getObraById(a.obraId);
-                final statusVariant = a.estado == 'Operativo'
-                    ? BsVariant.success
-                    : a.estado == 'En Mantenimiento'
-                        ? BsVariant.warning
-                        : BsVariant.danger;
-
-                return BsCard(
-                  bodyPadding: const EdgeInsets.all(14),
-                  body: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (a.fotoBase64 != null &&
-                              a.fotoBase64!.isNotEmpty) ...[
-                            GestureDetector(
-                              onTap: () => _verFoto(context, a),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(11),
-                                child: Image.memory(
-                                  base64Decode(a.fotoBase64!),
-                                  width: 62,
-                                  height: 62,
-                                  fit: BoxFit.cover,
+              children: [
+                if (unreadAlerts.isNotEmpty) ...[
+                  BsCard(
+                    bodyPadding: const EdgeInsets.all(12),
+                    body: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: AppTheme.bsDangerText,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${unreadAlerts.length} alerta(s) de consumo / km',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.bsDangerText,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 12),
                           ],
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  a.nombre,
+                        ),
+                        const SizedBox(height: 8),
+                        for (final al in unreadAlerts.take(3)) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${al.titulo}: ${al.mensaje}',
                                   style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
-                                Text(
-                                  '${a.categoria} · ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    provider.marcarAlertaLeida(al.id),
+                                child: const Text('Atendida'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                for (int index = 0; index < activos.length; index++) ...[
+                  if (index > 0) const SizedBox(height: 10),
+                  Builder(
+                    builder: (context) {
+                      final a = activos[index];
+                      final obra = provider.getObraById(a.obraId);
+                      final statusVariant = a.estado == 'Operativo'
+                          ? BsVariant.success
+                          : a.estado == 'En Mantenimiento'
+                              ? BsVariant.warning
+                              : BsVariant.danger;
+
+                      return BsCard(
+                        bodyPadding: const EdgeInsets.all(14),
+                        body: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (a.fotoBase64 != null &&
+                                    a.fotoBase64!.isNotEmpty) ...[
+                                  GestureDetector(
+                                    onTap: () => _verFoto(context, a),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(11),
+                                      child: Image.memory(
+                                        base64Decode(a.fotoBase64!),
+                                        width: 62,
+                                        height: 62,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                ],
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        a.nombre,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${a.categoria} · ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          BsBadge(
+                                            text: a.estado,
+                                            variant: statusVariant,
+                                          ),
+                                          if (a.alertaAnomalia)
+                                            BsBadge(
+                                              text:
+                                                  'Anomalía (${a.ultimoConsumoPorcentaje.toStringAsFixed(0)}%)',
+                                              variant: BsVariant.danger,
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                BsBadge(text: a.estado, variant: statusVariant),
+                                IconButton(
+                                  tooltip: 'Gasolina y kilometraje',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.local_gas_station_outlined,
+                                    size: 19,
+                                  ),
+                                  onPressed: () =>
+                                      _openFuelMeasurementSheet(context, a),
+                                ),
+                                IconButton(
+                                  tooltip: 'Editar activo',
+                                  visualDensity: VisualDensity.compact,
+                                  icon:
+                                      const Icon(Icons.edit_outlined, size: 18),
+                                  onPressed: () =>
+                                      _openActivoEditor(context, existing: a),
+                                ),
                               ],
                             ),
-                          ),
-                          IconButton(
-                            tooltip: 'Editar activo',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () =>
-                                _openActivoEditor(context, existing: a),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          BsBadge(
-                            text: '${a.kilometrajeActual.toStringAsFixed(0)} km/hrs',
-                            variant: BsVariant.secondary,
-                          ),
-                          BsBadge(
-                            text: obra?.nombre ?? a.obraId,
-                            variant: BsVariant.info,
-                          ),
-                          if ((a.responsableNombre ?? '').isNotEmpty)
-                            BsBadge(
-                              text: a.responsableNombre!,
-                              variant: BsVariant.secondary,
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                BsBadge(
+                                  text:
+                                      'Tanque ${a.nivelTanquePorcentaje.round()}%',
+                                  variant: a.nivelTanquePorcentaje <= 20
+                                      ? BsVariant.danger
+                                      : BsVariant.info,
+                                ),
+                                BsBadge(
+                                  text:
+                                      '${a.kilometrajeActual.toStringAsFixed(0)} km/hrs',
+                                  variant: BsVariant.secondary,
+                                ),
+                                BsBadge(
+                                  text: obra?.nombre ?? a.obraId,
+                                  variant: BsVariant.info,
+                                ),
+                                if ((a.responsableNombre ?? '').isNotEmpty)
+                                  BsBadge(
+                                    text: a.responsableNombre!,
+                                    variant: BsVariant.secondary,
+                                  ),
+                              ],
                             ),
-                        ],
-                      ),
-                      if ((a.fallasActuales ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Falla: ${a.fallasActuales}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.bsDangerText,
-                            fontWeight: FontWeight.w600,
-                          ),
+                            if (a.alertaAnomalia &&
+                                (a.motivoAnomalia ?? '').isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                'Alerta: ${a.motivoAnomalia}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.bsDangerText,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                            if ((a.fallasActuales ?? '').isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                'Falla: ${a.fallasActuales}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.bsDangerText,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            if ((a.refaccionesPendientes ?? '').isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Refacciones: ${a.refaccionesPendientes}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                      ],
-                      if ((a.refaccionesPendientes ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Refacciones: ${a.refaccionesPendientes}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
+                ],
+              ],
             ),
     );
   }

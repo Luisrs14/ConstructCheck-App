@@ -42,6 +42,10 @@ rules_version = '2';
 //    - permisosResumen: string (optional, <= 1000)
 //    - contactoEmergenciaNombre: string (optional, <= 150)
 //    - contactoEmergenciaTelefono: string (optional, <= 40)
+//    - salarioDiario: number (optional, 0..1000000)
+//    - pagoSemanal: number (optional, 0..10000000)
+//    - diasLaborablesSemana: number (optional, 1..7)
+//    - puedeRegistrarGastos: bool (optional)
 //    - id: string (optional, <= 100)
 //
 // 3. Collection: asistencias/{asistenciaId}
@@ -88,6 +92,14 @@ rules_version = '2';
 //    - refaccionesPendientes: string (optional, <= 1000)
 //    - fotoBase64: string (optional, <= 750000)
 //    - historial: list (optional, <= 200)
+//    - nivelTanquePorcentaje: number (optional, 0..100)
+//    - capacidadTanqueLitros: number (optional, 1..5000)
+//    - consumoEsperadoPor100Km: number (optional, 0.5..500)
+//    - ultimoConsumoPorcentaje: number (optional, 0..100)
+//    - alertaAnomalia: bool (optional)
+//    - motivoAnomalia: string (optional, <= 500)
+//    - ultimaMedicionFecha: timestamp | ISO string (optional)
+//    - historialCombustible: list (optional, <= 100)
 //    - actualizadoEn: timestamp | ISO string (required)
 //    - id: string (optional, <= 100)
 //
@@ -150,6 +162,22 @@ rules_version = '2';
 //    - turnos: list (required, 1..40)
 //    - actualizadoEn: timestamp | ISO string (optional)
 //    - actualizadoPor: string (optional, <= 150)
+//
+// 11. Collection: alertas_admin/{alertaId}
+//    - tipo: string (required, immutable, 'COMBUSTIBLE_ANOMALO' | 'KILOMETRAJE_ANOMALO' | 'ACTIVO_FALLA' | 'GENERAL')
+//    - titulo: string (required, 1..200)
+//    - mensaje: string (required, 1..1000)
+//    - severidad: string (required, 'alta' | 'media' | 'baja')
+//    - activoId: string (optional, <= 100)
+//    - activoNombre: string (optional, <= 150)
+//    - empleadoId: string (optional, <= 100)
+//    - empleadoNombre: string (optional, <= 150)
+//    - obraId: string (optional, <= 100)
+//    - leida: bool (required)
+//    - fecha: timestamp | ISO string (required, immutable)
+//    - resueltaPor: string (optional, <= 150)
+//    - fechaResolucion: timestamp | ISO string (optional)
+//    - id: string (optional, <= 100)
 //
 // ===============================================================
 
@@ -278,7 +306,9 @@ service cloud.firestore {
           'perfilFacialRegistrado', 'fotoBase64', 'faceDescriptor',
           'faceTemplatesMap', 'fechaAlta', 'direccion', 'telefono',
           'jornada', 'numeroImss', 'vacacionesDisponibles', 'permisosResumen',
-          'contactoEmergenciaNombre', 'contactoEmergenciaTelefono'
+          'contactoEmergenciaNombre', 'contactoEmergenciaTelefono',
+          'salarioDiario', 'pagoSemanal', 'diasLaborablesSemana',
+          'puedeRegistrarGastos'
         ])
         && hasRequiredFields(data, ['nombre', 'puesto', 'cuadrilla', 'obraId'])
         && isOptionalString(data, 'id', 100)
@@ -299,7 +329,11 @@ service cloud.firestore {
         && isOptionalNumberInRange(data, 'vacacionesDisponibles', 0, 365)
         && isOptionalString(data, 'permisosResumen', 1000)
         && isOptionalString(data, 'contactoEmergenciaNombre', 150)
-        && isOptionalString(data, 'contactoEmergenciaTelefono', 40);
+        && isOptionalString(data, 'contactoEmergenciaTelefono', 40)
+        && isOptionalNumberInRange(data, 'salarioDiario', 0, 1000000)
+        && isOptionalNumberInRange(data, 'pagoSemanal', 0, 10000000)
+        && isOptionalNumberInRange(data, 'diasLaborablesSemana', 1, 7)
+        && isOptionalBool(data, 'puedeRegistrarGastos');
     }
 
     function isValidAsistencia(data) {
@@ -369,7 +403,11 @@ service cloud.firestore {
           'id', 'nombre', 'categoria', 'placasSerie', 'obraId',
           'responsableId', 'responsableNombre', 'kilometrajeActual',
           'estado', 'fallasActuales', 'refaccionesPendientes',
-          'fotoBase64', 'historial', 'actualizadoEn'
+          'fotoBase64', 'historial', 'actualizadoEn',
+          'nivelTanquePorcentaje', 'capacidadTanqueLitros',
+          'consumoEsperadoPor100Km', 'ultimoConsumoPorcentaje',
+          'alertaAnomalia', 'motivoAnomalia', 'ultimaMedicionFecha',
+          'historialCombustible'
         ])
         && hasRequiredFields(data, [
           'nombre', 'categoria', 'obraId', 'kilometrajeActual', 'estado', 'actualizadoEn'
@@ -387,7 +425,15 @@ service cloud.firestore {
         && isOptionalString(data, 'refaccionesPendientes', 1000)
         && isOptionalString(data, 'fotoBase64', 750000)
         && isOptionalList(data, 'historial', 200)
-        && isValidDateField(data, 'actualizadoEn');
+        && isValidDateField(data, 'actualizadoEn')
+        && isOptionalNumberInRange(data, 'nivelTanquePorcentaje', 0, 100)
+        && isOptionalNumberInRange(data, 'capacidadTanqueLitros', 1, 5000)
+        && isOptionalNumberInRange(data, 'consumoEsperadoPor100Km', 0.5, 500)
+        && isOptionalNumberInRange(data, 'ultimoConsumoPorcentaje', 0, 100)
+        && isOptionalBool(data, 'alertaAnomalia')
+        && isOptionalString(data, 'motivoAnomalia', 500)
+        && isOptionalDateField(data, 'ultimaMedicionFecha')
+        && isOptionalList(data, 'historialCombustible', 100);
     }
 
     function isValidGastoTicket(data) {
@@ -493,6 +539,31 @@ service cloud.firestore {
         && data.turnos is list && data.turnos.size() >= 1 && data.turnos.size() <= 40
         && isOptionalDateField(data, 'actualizadoEn')
         && isOptionalString(data, 'actualizadoPor', 150);
+    }
+
+    function isValidAlertaAdmin(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'tipo', 'titulo', 'mensaje', 'severidad', 'activoId',
+          'activoNombre', 'empleadoId', 'empleadoNombre', 'obraId',
+          'leida', 'fecha', 'resueltaPor', 'fechaResolucion'
+        ])
+        && hasRequiredFields(data, [
+          'tipo', 'titulo', 'mensaje', 'severidad', 'leida', 'fecha'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && data.tipo in ['COMBUSTIBLE_ANOMALO', 'KILOMETRAJE_ANOMALO', 'ACTIVO_FALLA', 'GENERAL']
+        && isRequiredString(data, 'titulo', 1, 200)
+        && isRequiredString(data, 'mensaje', 1, 1000)
+        && data.severidad in ['alta', 'media', 'baja']
+        && isOptionalString(data, 'activoId', 100)
+        && isOptionalString(data, 'activoNombre', 150)
+        && isOptionalString(data, 'empleadoId', 100)
+        && isOptionalString(data, 'empleadoNombre', 150)
+        && isOptionalString(data, 'obraId', 100)
+        && data.leida is bool
+        && isValidDateField(data, 'fecha')
+        && isOptionalString(data, 'resueltaPor', 150)
+        && isOptionalDateField(data, 'fechaResolucion');
     }
 
     // ===============================================================
@@ -618,7 +689,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 11. Default Deny Fallback
+    // 11. Alertas Automáticas para Admin (anomalías de combustible, kilometraje y activos) - Admin & Dev only
+    match /alertas_admin/{alertaId} {
+      allow read: if isAdminOrDev();
+      allow create: if isAdminOrDev() && isValidAlertaAdmin(request.resource.data);
+      allow update: if isAdminOrDev()
+        && isValidAlertaAdmin(request.resource.data)
+        && areImmutableFieldsUnchanged(['tipo', 'fecha']);
+      allow delete: if isAdminOrDev();
+    }
+
+    // 12. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

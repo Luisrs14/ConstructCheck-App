@@ -52,6 +52,16 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
     final vacCtrl = TextEditingController(
       text: '${existing?.vacacionesDisponibles ?? 12}',
     );
+    final salarioDiarioCtrl = TextEditingController(
+      text: existing?.salarioDiario != null
+          ? existing!.salarioDiario!.toStringAsFixed(0)
+          : '',
+    );
+    final pagoSemanalCtrl = TextEditingController(
+      text: existing?.pagoSemanal != null
+          ? existing!.pagoSemanal!.toStringAsFixed(0)
+          : '',
+    );
     final permisosCtrl = TextEditingController(
       text: existing?.permisosResumen ?? '',
     );
@@ -79,6 +89,8 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
             ? turnoOpts.first
             : CatalogosOperacionModel.defaults.turnos.first.etiqueta);
 
+    int diasSemana = existing?.diasLaborablesSemana ?? 6;
+    bool puedeRegistrarGastos = existing?.puedeRegistrarGastos ?? false;
     String? fotoBase64 = existing?.fotoBase64;
     bool saving = false;
 
@@ -181,8 +193,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                     DropdownButtonFormField<String>(
                       initialValue: selectedPuesto,
                       isExpanded: true,
-                      decoration:
-                          const InputDecoration(labelText: 'Puesto (catálogo)'),
+                      decoration: const InputDecoration(labelText: 'Puesto'),
                       items: puestoOpts
                           .map(
                             (p) => DropdownMenuItem(
@@ -256,7 +267,7 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                       initialValue: selectedTurno,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Turno / Jornada oficial',
+                        labelText: 'Turno',
                       ),
                       items: turnoOpts
                           .map(
@@ -271,6 +282,52 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                       },
                     ),
                     const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: salarioDiarioCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Sueldo diario',
+                            ),
+                            onChanged: (val) {
+                              final d = double.tryParse(val.trim());
+                              if (d != null && d > 0) {
+                                pagoSemanalCtrl.text =
+                                    (d * diasSemana).round().toString();
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: pagoSemanalCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Nómina semanal',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Autorizado para registrar gastos (comisión)',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      value: puedeRegistrarGastos,
+                      activeTrackColor: AppTheme.bsAccent,
+                      onChanged: (v) =>
+                          setModalState(() => puedeRegistrarGastos = v),
+                    ),
+                    const SizedBox(height: 6),
                     TextField(
                       controller: direccionCtrl,
                       decoration: const InputDecoration(
@@ -356,6 +413,12 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                               setModalState(() => saving = true);
                               final vac =
                                   int.tryParse(vacCtrl.text.trim()) ?? 12;
+                              final salDia = double.tryParse(
+                                salarioDiarioCtrl.text.trim(),
+                              );
+                              final pagSem = double.tryParse(
+                                pagoSemanalCtrl.text.trim(),
+                              );
                               try {
                                 if (existing == null) {
                                   final created = await provider.crearEmpleado(
@@ -378,6 +441,11 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                           emergNombreCtrl.text.trim(),
                                       contactoEmergenciaTelefono:
                                           emergTelCtrl.text.trim(),
+                                      salarioDiario: salDia,
+                                      pagoSemanal: pagSem,
+                                      diasLaborablesSemana: diasSemana,
+                                      puedeRegistrarGastos:
+                                          puedeRegistrarGastos,
                                     ),
                                   );
                                 } else {
@@ -399,6 +467,11 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                           emergNombreCtrl.text.trim(),
                                       contactoEmergenciaTelefono:
                                           emergTelCtrl.text.trim(),
+                                      salarioDiario: salDia,
+                                      pagoSemanal: pagSem,
+                                      diasLaborablesSemana: diasSemana,
+                                      puedeRegistrarGastos:
+                                          puedeRegistrarGastos,
                                     ),
                                   );
                                 }
@@ -426,9 +499,71 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
     telefonoCtrl.dispose();
     imssCtrl.dispose();
     vacCtrl.dispose();
+    salarioDiarioCtrl.dispose();
+    pagoSemanalCtrl.dispose();
     permisosCtrl.dispose();
     emergNombreCtrl.dispose();
     emergTelCtrl.dispose();
+  }
+
+  Future<void> _openQuickReassignObra(
+    BuildContext context,
+    EmpleadoModel emp,
+  ) async {
+    final provider = context.read<AppProvider>();
+    final obras = provider.obras;
+    if (obras.isEmpty) return;
+
+    String targetObraId = obras.any((o) => o.id == emp.obraId)
+        ? emp.obraId
+        : obras.first.id;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            'Cambiar obra · ${emp.nombre}',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          content: DropdownButtonFormField<String>(
+            initialValue: targetObraId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Obra asignada'),
+            items: obras
+                .map(
+                  (o) => DropdownMenuItem(
+                    value: o.id,
+                    child: Text(o.nombre, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setDialogState(() => targetObraId = v);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() => saving = true);
+                      await provider.actualizarEmpleado(
+                        emp.copyWith(obraId: targetObraId),
+                      );
+                      if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                    },
+              child: Text(saving ? 'Guardando…' : 'Cambiar'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // -------------------- CRUD: CATÁLOGOS DE OPERACIÓN --------------------
@@ -911,7 +1046,15 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                           ),
                         ),
                         IconButton(
+                          tooltip: 'Cambiar obra',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 19),
+                          onPressed: () =>
+                              _openQuickReassignObra(context, emp),
+                        ),
+                        IconButton(
                           tooltip: 'Editar expediente RH',
+                          visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.edit_outlined, size: 19),
                           onPressed: () =>
                               _openRhEditor(context, existing: emp),
@@ -923,20 +1066,25 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        BsBadge(
-                          text:
-                              'IMSS: ${(emp.numeroImss ?? '').isEmpty ? 'Pendiente' : emp.numeroImss}',
-                          variant: (emp.numeroImss ?? '').isEmpty
-                              ? BsVariant.warning
-                              : BsVariant.success,
-                        ),
-                        BsBadge(
-                          text: 'Vacaciones: ${emp.vacacionesDisponibles} d',
-                          variant: BsVariant.info,
-                        ),
+                        if (emp.pagoSemanalEfectivo > 0)
+                          BsBadge(
+                            text:
+                                '\$${emp.pagoSemanalEfectivo.toStringAsFixed(0)}/sem',
+                            variant: BsVariant.success,
+                          ),
+                        if (emp.puedeRegistrarGastos)
+                          const BsBadge(
+                            text: 'Comisión gastos',
+                            variant: BsVariant.info,
+                          ),
                         if ((emp.jornada ?? '').isNotEmpty)
                           BsBadge(
                             text: emp.jornada!,
+                            variant: BsVariant.secondary,
+                          ),
+                        if ((emp.numeroImss ?? '').isNotEmpty)
+                          BsBadge(
+                            text: 'IMSS: ${emp.numeroImss}',
                             variant: BsVariant.secondary,
                           ),
                       ],

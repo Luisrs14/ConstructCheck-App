@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import {
   addDoc,
   collection,
@@ -9,7 +9,9 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   ArrowRight,
+  ArrowRightLeft,
   BarChart3,
   Camera,
   Check,
@@ -19,11 +21,13 @@ import {
   Database,
   Eye,
   FolderKanban,
+  Fuel,
   MapPin,
   MoreHorizontal,
   Pencil,
   Plus,
   Receipt,
+  Settings2,
   Smartphone,
   Sparkles,
   Trash2,
@@ -36,12 +40,16 @@ import { db } from '../firebase';
 import { DEMO_ACTIVOS_SEED, DEMO_GASTOS_SEED } from '../data/demoCatalogSeed';
 import { CatalogosOperacionPanel } from './CatalogosOperacionPanel';
 import {
+  evaluateFuelReading,
   formatTurnoLabel,
   type Activo,
+  type AlertaAdmin,
+  type Asistencia,
   type AvanceObra,
   type CatalogosOperacion,
   type Empleado,
   type GastoTicket,
+  type MedicionCombustible,
   type Obra,
   type WebUser,
 } from '../types';
@@ -351,7 +359,45 @@ interface RhModuleProps {
   empleados: Empleado[];
   obras: Obra[];
   catalogos: CatalogosOperacion;
+  asistencias: Asistencia[];
 }
+
+type RhColKey =
+  | 'asistenciaSem'
+  | 'nominaSem'
+  | 'salarioDiario'
+  | 'jornada'
+  | 'cuadrilla'
+  | 'gastos'
+  | 'imss'
+  | 'vacaciones'
+  | 'emergencia';
+
+const DEFAULT_RH_COLS: Record<RhColKey, boolean> = {
+  asistenciaSem: true,
+  nominaSem: true,
+  jornada: true,
+  salarioDiario: false,
+  cuadrilla: false,
+  gastos: false,
+  imss: false,
+  vacaciones: false,
+  emergencia: false,
+};
+
+const RH_COL_STORAGE_KEY = 'cc_rh_cols_v1';
+
+const RH_COL_LABELS: { key: RhColKey; label: string }[] = [
+  { key: 'asistenciaSem', label: 'Asistencia semanal (E/S)' },
+  { key: 'nominaSem', label: 'Nómina semanal' },
+  { key: 'salarioDiario', label: 'Sueldo diario' },
+  { key: 'jornada', label: 'Jornada / Turno' },
+  { key: 'cuadrilla', label: 'Cuadrilla' },
+  { key: 'gastos', label: 'Comisión de gastos' },
+  { key: 'imss', label: 'IMSS' },
+  { key: 'vacaciones', label: 'Vacaciones' },
+  { key: 'emergencia', label: 'Contacto de emergencia' },
+];
 
 function ensureWithCurrent(options: string[], current: string): string[] {
   const clean = options.filter((o) => o.trim().length > 0);
@@ -361,20 +407,94 @@ function ensureWithCurrent(options: string[], current: string): string[] {
   return clean;
 }
 
-export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProps) {
+function getStartOfCurrentWeek(): Date {
+  const now = new Date();
+  const day = now.getDay(); // 0=Sun..6=Sat
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+  start.setHours(0, 0, 0, 0);
+  return start;
+}
+
+export function RhModuleView({
+  user,
+  empleados,
+  obras,
+  catalogos,
+  asistencias,
+}: RhModuleProps) {
   const [rhView, setRhView] = useState<'expedientes' | 'catalogos'>('expedientes');
   const [search, setSearch] = useState('');
   const [obraFilter, setObraFilter] = useState('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<Empleado | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<Empleado | null>(null);
+  const [reassignObraId, setReassignObraId] = useState('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [visibleCols, setVisibleCols] = useState<Record<RhColKey, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(RH_COL_STORAGE_KEY);
+      if (saved) {
+        return {
+          ...DEFAULT_RH_COLS,
+          ...(JSON.parse(saved) as Partial<Record<RhColKey, boolean>>),
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_RH_COLS;
+  });
+
+  const toggleCol = (key: RhColKey) => {
+    setVisibleCols((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(RH_COL_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const turnoLabels = useMemo(
     () => catalogos.turnos.map((t) => formatTurnoLabel(t)),
     [catalogos.turnos],
   );
+
+  // Weekly attendance summary per employee (complete Check-In + Check-Out days in current week)
+  const weeklyStatsByEmp = useMemo(() => {
+    const weekStart = getStartOfCurrentWeek();
+    const map = new Map<string, Map<string, { hasIn: boolean; hasOut: boolean }>>();
+
+    for (const a of asistencias) {
+      if (a.timestamp < weekStart) continue;
+      const dayKey = `${a.timestamp.getFullYear()}-${a.timestamp.getMonth()}-${a.timestamp.getDate()}`;
+      let empDays = map.get(a.empleadoId);
+      if (!empDays) {
+        empDays = new Map();
+        map.set(a.empleadoId, empDays);
+      }
+      const cur = empDays.get(dayKey) ?? { hasIn: false, hasOut: false };
+      if (a.tipo === 'ENTRADA') cur.hasIn = true;
+      else cur.hasOut = true;
+      empDays.set(dayKey, cur);
+    }
+
+    const result = new Map<string, { completeDays: number; activeDays: number }>();
+    for (const [empId, days] of map.entries()) {
+      let completeDays = 0;
+      for (const status of days.values()) {
+        if (status.hasIn && status.hasOut) completeDays++;
+      }
+      result.set(empId, { completeDays, activeDays: days.size });
+    }
+    return result;
+  }, [asistencias]);
 
   // Form states (strictly backed by Admin catalogs)
   const [nombre, setNombre] = useState('');
@@ -384,6 +504,10 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
   const [telefono, setTelefono] = useState('');
   const [direccion, setDireccion] = useState('');
   const [jornada, setJornada] = useState(turnoLabels[0] ?? 'Matutino · Lunes a Sábado 08:00–17:00');
+  const [salarioDiario, setSalarioDiario] = useState('');
+  const [pagoSemanal, setPagoSemanal] = useState('');
+  const [diasSemana, setDiasSemana] = useState('6');
+  const [puedeRegistrarGastos, setPuedeRegistrarGastos] = useState(false);
   const [numeroImss, setNumeroImss] = useState('');
   const [vacaciones, setVacaciones] = useState('12');
   const [permisos, setPermisos] = useState('');
@@ -419,6 +543,10 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
     setTelefono(emp?.telefono ?? '');
     setDireccion(emp?.direccion ?? '');
     setJornada(emp?.jornada || turnoLabels[0] || 'Matutino · Lunes a Sábado 08:00–17:00');
+    setSalarioDiario(emp?.salarioDiario ? String(emp.salarioDiario) : '');
+    setPagoSemanal(emp?.pagoSemanal ? String(emp.pagoSemanal) : '');
+    setDiasSemana(String(emp?.diasLaborablesSemana ?? 6));
+    setPuedeRegistrarGastos(Boolean(emp?.puedeRegistrarGastos));
     setNumeroImss(emp?.numeroImss ?? '');
     setVacaciones(String(emp?.vacacionesDisponibles ?? 12));
     setPermisos(emp?.permisosResumen ?? '');
@@ -426,6 +554,25 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
     setEmergTel(emp?.contactoEmergenciaTelefono ?? '');
     setFotoBase64(emp?.fotoBase64);
     setDrawerOpen(true);
+  };
+
+  const handleQuickReassignObra = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reassignTarget || !reassignObraId) return;
+    setSaving(true);
+    try {
+      await updateDoc(doc(db, 'empleados', reassignTarget.id), {
+        obraId: reassignObraId,
+      });
+      setFeedback(
+        `${reassignTarget.nombre} reasignado a "${obraNames.get(reassignObraId) ?? reassignObraId}".`,
+      );
+      setReassignTarget(null);
+    } catch {
+      setFeedback('Error al reasignar obra en Firestore.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -444,7 +591,18 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
     if (!nombre.trim()) return;
     setSaving(true);
     try {
-      const payload = {
+      const parsedDays = Math.min(7, Math.max(1, Math.round(Number(diasSemana) || 6)));
+      const parsedDaily = Number(salarioDiario);
+      const parsedWeekly = Number(pagoSemanal);
+      const safeDaily = Number.isFinite(parsedDaily) && parsedDaily > 0 ? parsedDaily : undefined;
+      const safeWeekly =
+        Number.isFinite(parsedWeekly) && parsedWeekly > 0
+          ? parsedWeekly
+          : safeDaily
+            ? Number((safeDaily * parsedDays).toFixed(2))
+            : undefined;
+
+      const payload: Record<string, unknown> = {
         nombre: nombre.trim(),
         puesto: puesto.trim() || catalogos.puestos[0] || 'Oficial Albañil',
         cuadrilla: cuadrilla.trim() || catalogos.cuadrillas[0] || 'Cuadrilla A',
@@ -458,18 +616,22 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
         permisosResumen: permisos.trim(),
         contactoEmergenciaNombre: emergNombre.trim(),
         contactoEmergenciaTelefono: emergTel.trim(),
+        diasLaborablesSemana: parsedDays,
+        puedeRegistrarGastos,
+        ...(safeDaily !== undefined ? { salarioDiario: safeDaily } : {}),
+        ...(safeWeekly !== undefined ? { pagoSemanal: safeWeekly } : {}),
         ...(fotoBase64 ? { fotoBase64 } : {}),
       };
 
       if (editing) {
         await updateDoc(doc(db, 'empleados', editing.id), payload);
-        setFeedback(`Expediente RH de ${payload.nombre} actualizado.`);
+        setFeedback(`Expediente RH de ${nombre.trim()} actualizado.`);
       } else {
         await addDoc(collection(db, 'empleados'), {
           ...payload,
           perfilFacialRegistrado: false,
         });
-        setFeedback(`Colaborador ${payload.nombre} registrado en RH.`);
+        setFeedback(`Colaborador ${nombre.trim()} registrado en RH.`);
       }
       setDrawerOpen(false);
     } catch {
@@ -491,6 +653,10 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
     () => ensureWithCurrent(turnoLabels, jornada),
     [turnoLabels, jornada],
   );
+
+  const visibleColCount =
+    3 +
+    Object.values(visibleCols).filter(Boolean).length;
 
   return (
     <div>
@@ -530,132 +696,310 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
       {rhView === 'catalogos' ? (
         <CatalogosOperacionPanel user={user} catalogos={catalogos} obras={obras} />
       ) : (
-      <div className="card filter-panel">
-        <div className="preset-row">
-          <div className="action-group">
-            <input
-              type="text"
-              className="input input-auto"
-              placeholder="Buscar por nombre, puesto, cuadrilla o IMSS…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <select
-              className="input input-auto"
-              value={obraFilter}
-              onChange={(e) => setObraFilter(e.target.value)}
-              aria-label="Filtrar por obra"
-            >
-              <option value="ALL">Todas las obras</option>
-              {obras.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <div className="card filter-panel">
+          <div className="preset-row">
+            <div className="action-group">
+              <input
+                type="text"
+                className="input input-auto"
+                placeholder="Buscar por nombre, puesto o cuadrilla…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <select
+                className="input input-auto"
+                value={obraFilter}
+                onChange={(e) => setObraFilter(e.target.value)}
+                aria-label="Filtrar por obra"
+              >
+                <option value="ALL">Todas las obras</option>
+                {obras.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Colaborador</th>
-                <th>Obra y Puesto</th>
-                <th>IMSS</th>
-                <th>Jornada</th>
-                <th>Vacaciones</th>
-                <th>Contacto Emergencia</th>
-                <th className="col-actions">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 ? (
+            <div className="col-picker-wrap">
+              <button
+                type="button"
+                className={`btn btn-outline col-picker-btn ${colMenuOpen ? 'is-open' : ''}`}
+                onClick={() => setColMenuOpen((prev) => !prev)}
+                aria-expanded={colMenuOpen}
+                title="Mostrar u ocultar columnas de RH"
+              >
+                <Settings2 size={15} aria-hidden="true" />
+                <span>Columnas</span>
+              </button>
+              {colMenuOpen && (
+                <div className="col-picker-popover" role="menu" aria-label="Columnas de RH">
+                  <div className="col-picker-title">Columnas visibles</div>
+                  {RH_COL_LABELS.map(({ key, label }) => (
+                    <label key={key} className="col-picker-option">
+                      <input
+                        type="checkbox"
+                        checked={visibleCols[key]}
+                        onChange={() => toggleCol(key)}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={7} className="cell-empty">
-                    Sin colaboradores que coincidan con el filtro.
-                  </td>
+                  <th>Colaborador</th>
+                  <th>Obra y Puesto</th>
+                  {visibleCols.asistenciaSem && <th>Asistencia sem.</th>}
+                  {visibleCols.nominaSem && <th>Nómina semanal</th>}
+                  {visibleCols.salarioDiario && <th>Sueldo diario</th>}
+                  {visibleCols.jornada && <th>Jornada</th>}
+                  {visibleCols.cuadrilla && <th>Cuadrilla</th>}
+                  {visibleCols.gastos && <th>Gastos</th>}
+                  {visibleCols.imss && <th>IMSS</th>}
+                  {visibleCols.vacaciones && <th>Vacaciones</th>}
+                  {visibleCols.emergencia && <th>Contacto Emergencia</th>}
+                  <th className="col-actions">Acciones</th>
                 </tr>
-              ) : (
-                filtered.map((emp) => {
-                  const imgSrc = toImgSrc(emp.fotoBase64);
-                  return (
-                    <tr key={emp.id} className="row-clickable" onClick={() => openEditor(emp)}>
-                      <td>
-                        <div className="row-person">
-                          {imgSrc ? (
-                            <img src={imgSrc} alt={emp.nombre} className="avatar-thumb" />
-                          ) : (
-                            <div className="avatar-fallback">
-                              {emp.nombre.slice(0, 2).toUpperCase()}
+              </thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={visibleColCount} className="cell-empty">
+                      Sin colaboradores que coincidan con el filtro.
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((emp) => {
+                    const imgSrc = toImgSrc(emp.fotoBase64);
+                    const weekStat = weeklyStatsByEmp.get(emp.id) ?? {
+                      completeDays: 0,
+                      activeDays: 0,
+                    };
+                    const targetDays = emp.diasLaborablesSemana ?? 6;
+                    const weeklyPay =
+                      emp.pagoSemanal && emp.pagoSemanal > 0
+                        ? emp.pagoSemanal
+                        : emp.salarioDiario && emp.salarioDiario > 0
+                          ? emp.salarioDiario * targetDays
+                          : 0;
+                    const dailyPay =
+                      emp.salarioDiario && emp.salarioDiario > 0
+                        ? emp.salarioDiario
+                        : weeklyPay > 0
+                          ? weeklyPay / targetDays
+                          : 0;
+
+                    return (
+                      <tr key={emp.id} className="row-clickable" onClick={() => openEditor(emp)}>
+                        <td>
+                          <div className="row-person">
+                            {imgSrc ? (
+                              <img src={imgSrc} alt={emp.nombre} className="avatar-thumb" />
+                            ) : (
+                              <div className="avatar-fallback">
+                                {emp.nombre.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                            <div>
+                              <div className="cell-strong">{emp.nombre}</div>
+                              <div className="cell-muted">{emp.telefono || ''}</div>
                             </div>
-                          )}
-                          <div>
-                            <div className="cell-strong">{emp.nombre}</div>
-                            <div className="cell-muted">{emp.telefono || ''}</div>
                           </div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cell-strong">{emp.puesto}</div>
-                        <div className="cell-muted">
-                          {obraNames.get(emp.obraId) ?? emp.obraId}
-                        </div>
-                      </td>
-                      <td className="cell-nowrap">
-                        {emp.numeroImss ? (
-                          <span className="mono-code">{emp.numeroImss}</span>
-                        ) : (
-                          <span className="badge badge-orange">Sin IMSS</span>
+                        </td>
+                        <td>
+                          <div className="cell-strong">{emp.puesto}</div>
+                          <div className="cell-muted">
+                            {obraNames.get(emp.obraId) ?? emp.obraId}
+                          </div>
+                        </td>
+                        {visibleCols.asistenciaSem && (
+                          <td className="cell-nowrap">
+                            <div className="cell-strong num">
+                              {weekStat.completeDays} / {targetDays} días
+                            </div>
+                            <div className="cell-muted" style={{ fontSize: 11.5 }}>
+                              {weekStat.activeDays > weekStat.completeDays
+                                ? `${weekStat.activeDays - weekStat.completeDays} sin salida`
+                                : 'E/S completos'}
+                            </div>
+                          </td>
                         )}
-                      </td>
-                      <td>
-                        <span className="cell-muted">{emp.jornada || 'Estándar'}</span>
-                      </td>
-                      <td className="cell-nowrap num">
-                        {emp.vacacionesDisponibles ?? 12} d
-                      </td>
-                      <td>
-                        <div className="cell-strong">
-                          {emp.contactoEmergenciaNombre || 'Sin definir'}
-                        </div>
-                        <div className="cell-muted">{emp.contactoEmergenciaTelefono || ''}</div>
-                      </td>
-                      <td
-                        className="cell-nowrap col-actions"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="row-actions">
-                          {imgSrc && (
+                        {visibleCols.nominaSem && (
+                          <td className="cell-nowrap">
+                            {weeklyPay > 0 ? (
+                              <>
+                                <div className="cell-strong num">
+                                  ${weeklyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}
+                                </div>
+                                <div className="cell-muted num" style={{ fontSize: 11.5 }}>
+                                  ${dailyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}/día
+                                </div>
+                              </>
+                            ) : (
+                              <span className="cell-muted">Sin definir</span>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.salarioDiario && (
+                          <td className="cell-nowrap num">
+                            {dailyPay > 0
+                              ? `$${dailyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}`
+                              : '—'}
+                          </td>
+                        )}
+                        {visibleCols.jornada && (
+                          <td>
+                            <span className="cell-muted">{emp.jornada || 'Estándar'}</span>
+                          </td>
+                        )}
+                        {visibleCols.cuadrilla && (
+                          <td className="cell-nowrap">{emp.cuadrilla}</td>
+                        )}
+                        {visibleCols.gastos && (
+                          <td className="cell-nowrap">
+                            {emp.puedeRegistrarGastos ? (
+                              <span className="badge badge-green">Comisión</span>
+                            ) : (
+                              <span className="cell-muted">No</span>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.imss && (
+                          <td className="cell-nowrap">
+                            {emp.numeroImss ? (
+                              <span className="mono-code">{emp.numeroImss}</span>
+                            ) : (
+                              <span className="badge badge-orange">Sin IMSS</span>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.vacaciones && (
+                          <td className="cell-nowrap num">
+                            {emp.vacacionesDisponibles ?? 12} d
+                          </td>
+                        )}
+                        {visibleCols.emergencia && (
+                          <td>
+                            <div className="cell-strong">
+                              {emp.contactoEmergenciaNombre || 'Sin definir'}
+                            </div>
+                            <div className="cell-muted">{emp.contactoEmergenciaTelefono || ''}</div>
+                          </td>
+                        )}
+                        <td
+                          className="cell-nowrap col-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="row-actions">
                             <button
                               type="button"
                               className="icon-btn"
-                              data-tooltip="Ver foto"
-                              aria-label="Ver foto"
-                              onClick={() => setPhotoPreview(imgSrc)}
+                              data-tooltip="Cambiar obra"
+                              aria-label="Cambiar obra asignada"
+                              onClick={() => {
+                                setReassignTarget(emp);
+                                setReassignObraId(emp.obraId);
+                              }}
                             >
-                              <Eye size={16} aria-hidden="true" />
+                              <ArrowRightLeft size={15} aria-hidden="true" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            data-tooltip="Editar"
-                            aria-label="Editar expediente RH"
-                            onClick={() => openEditor(emp)}
-                          >
-                            <Pencil size={16} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            {imgSrc && (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                data-tooltip="Ver foto"
+                                aria-label="Ver foto"
+                                onClick={() => setPhotoPreview(imgSrc)}
+                              >
+                                <Eye size={16} aria-hidden="true" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              data-tooltip="Editar"
+                              aria-label="Editar expediente RH"
+                              onClick={() => openEditor(emp)}
+                            >
+                              <Pencil size={16} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Quick Reassign Obra Modal */}
+      {reassignTarget && (
+        <div className="geo-modal-backdrop" onClick={() => !saving && setReassignTarget(null)}>
+          <div
+            className="geo-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reasignar trabajador de obra"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="geo-confirm-head">
+              <div>
+                <h3>Cambiar obra de {reassignTarget.nombre}</h3>
+                <p className="cell-muted">
+                  Obra actual: {obraNames.get(reassignTarget.obraId) ?? reassignTarget.obraId}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar"
+                onClick={() => !saving && setReassignTarget(null)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleQuickReassignObra(e)}>
+              <div className="form-group">
+                <label htmlFor="rh-reassign-obra">Nueva obra asignada</label>
+                <select
+                  id="rh-reassign-obra"
+                  className="input"
+                  value={reassignObraId}
+                  onChange={(e) => setReassignObraId(e.target.value)}
+                >
+                  {obras.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="geo-confirm-actions">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={saving}
+                  onClick={() => setReassignTarget(null)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Guardando…' : 'Aplicar cambio'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* RH Editor Drawer */}
@@ -764,6 +1108,82 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
                   </select>
                 </div>
               </div>
+
+              <div className="form-row-3">
+                <div className="form-group">
+                  <label htmlFor="rh-sal-dia">Sueldo diario (MXN)</label>
+                  <input
+                    id="rh-sal-dia"
+                    type="number"
+                    min={0}
+                    step="10"
+                    className="input num"
+                    placeholder="Ej. 450"
+                    value={salarioDiario}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSalarioDiario(val);
+                      const num = Number(val);
+                      const d = Math.min(7, Math.max(1, Number(diasSemana) || 6));
+                      if (Number.isFinite(num) && num > 0) {
+                        setPagoSemanal(String(Math.round(num * d)));
+                      }
+                    }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="rh-pago-sem">Nómina semanal (MXN)</label>
+                  <input
+                    id="rh-pago-sem"
+                    type="number"
+                    min={0}
+                    step="50"
+                    className="input num"
+                    placeholder="Ej. 2700"
+                    value={pagoSemanal}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPagoSemanal(val);
+                      const num = Number(val);
+                      const d = Math.min(7, Math.max(1, Number(diasSemana) || 6));
+                      if (Number.isFinite(num) && num > 0) {
+                        setSalarioDiario(String(Math.round(num / d)));
+                      }
+                    }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="rh-dias-sem">Días / semana</label>
+                  <select
+                    id="rh-dias-sem"
+                    className="input"
+                    value={diasSemana}
+                    onChange={(e) => {
+                      const d = Number(e.target.value) || 6;
+                      setDiasSemana(e.target.value);
+                      const daily = Number(salarioDiario);
+                      if (Number.isFinite(daily) && daily > 0) {
+                        setPagoSemanal(String(Math.round(daily * d)));
+                      }
+                    }}
+                  >
+                    {[5, 6, 7].map((d) => (
+                      <option key={d} value={String(d)}>
+                        {d} días
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <label className="checkbox-row" style={{ marginBottom: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={puedeRegistrarGastos}
+                  onChange={(e) => setPuedeRegistrarGastos(e.target.checked)}
+                />
+                <span>Autorizado para registrar gastos (comisión / compras de obra)</span>
+              </label>
 
               <div className="form-row-2">
                 <div className="form-group">
@@ -890,40 +1310,68 @@ const ASSET_CATEGORIES = ['Camioneta', 'Maquinaria', 'Herramienta'];
 const ASSET_STATUSES = ['Operativo', 'En Mantenimiento', 'Con Falla'];
 
 interface ActivosModuleProps {
+  user: WebUser;
   activos: Activo[];
   obras: Obra[];
   empleados: Empleado[];
+  alertas: AlertaAdmin[];
+  onMarkAlertRead: (alertaId: string) => Promise<void>;
   missingPermission: boolean;
 }
 
 export function ActivosModuleView({
+  user,
   activos,
   obras,
   empleados,
+  alertas,
+  onMarkAlertRead,
   missingPermission,
 }: ActivosModuleProps) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<Activo | null>(null);
+  const [fuelTarget, setFuelTarget] = useState<Activo | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
   const [seeding, setSeeding] = useState(false);
+  const [savingFuel, setSavingFuel] = useState(false);
 
+  // Asset editor state
   const [nombre, setNombre] = useState('');
   const [categoria, setCategoria] = useState(ASSET_CATEGORIES[0]);
   const [placasSerie, setPlacasSerie] = useState('');
   const [obraId, setObraId] = useState(obras[0]?.id ?? 'obra_01');
   const [responsableId, setResponsableId] = useState('');
   const [km, setKm] = useState('0');
+  const [tankPct, setTankPct] = useState('100');
+  const [tankCap, setTankCap] = useState('65');
+  const [expectedL100, setExpectedL100] = useState('14');
   const [estado, setEstado] = useState(ASSET_STATUSES[0]);
   const [fallas, setFallas] = useState('');
   const [refacciones, setRefacciones] = useState('');
   const [fotoBase64, setFotoBase64] = useState<string | undefined>(undefined);
 
+  // Fuel & mileage reading modal state
+  const [fuelEmpId, setFuelEmpId] = useState('');
+  const [fuelTankNew, setFuelTankNew] = useState<number>(80);
+  const [fuelKmNew, setFuelKmNew] = useState<string>('0');
+
   const obraNames = useMemo(() => new Map(obras.map((o) => [o.id, o.nombre])), [obras]);
+  const unreadAlerts = useMemo(
+    () => alertas.filter((a) => !a.leida),
+    [alertas],
+  );
 
   const filtered = useMemo(
-    () => activos.filter((a) => statusFilter === 'ALL' || a.estado === statusFilter),
+    () =>
+      activos.filter((a) => {
+        if (statusFilter === 'ALL') return true;
+        if (statusFilter === 'ANOMALIA') return Boolean(a.alertaAnomalia);
+        return a.estado === statusFilter;
+      }),
     [activos, statusFilter],
   );
 
@@ -935,12 +1383,114 @@ export function ActivosModuleView({
     setObraId(item?.obraId ?? obras[0]?.id ?? 'obra_01');
     setResponsableId(item?.responsableId ?? '');
     setKm(String(item?.kilometrajeActual ?? 0));
+    setTankPct(String(Math.round(item?.nivelTanquePorcentaje ?? 100)));
+    setTankCap(String(Math.round(item?.capacidadTanqueLitros ?? 65)));
+    setExpectedL100(String(item?.consumoEsperadoPor100Km ?? 14));
     setEstado(item?.estado ?? ASSET_STATUSES[0]);
     setFallas(item?.fallasActuales ?? '');
     setRefacciones(item?.refaccionesPendientes ?? '');
     setFotoBase64(item?.fotoBase64);
     setOpenMenuId(null);
     setDrawerOpen(true);
+  };
+
+  const openFuelModal = (item: Activo) => {
+    setFuelTarget(item);
+    setFuelEmpId(item.responsableId ?? '');
+    setFuelTankNew(Math.round(item.nivelTanquePorcentaje ?? 100));
+    setFuelKmNew(String(Math.round(item.kilometrajeActual ?? 0)));
+    setOpenMenuId(null);
+  };
+
+  const liveFuelEval = useMemo(() => {
+    if (!fuelTarget) return null;
+    const parsedKm = Number(fuelKmNew);
+    return evaluateFuelReading({
+      nivelAnteriorPct: fuelTarget.nivelTanquePorcentaje ?? 100,
+      nivelNuevoPct: fuelTankNew,
+      kmAnterior: fuelTarget.kilometrajeActual,
+      kmNuevo: Number.isFinite(parsedKm) ? parsedKm : fuelTarget.kilometrajeActual,
+      capacidadLitros: fuelTarget.capacidadTanqueLitros ?? 65,
+      consumoEsperadoPor100Km: fuelTarget.consumoEsperadoPor100Km ?? 14,
+    });
+  }, [fuelTarget, fuelTankNew, fuelKmNew]);
+
+  const handleSaveFuelReading = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!fuelTarget || !liveFuelEval) return;
+    setSavingFuel(true);
+    setFeedback(null);
+
+    const parsedKm = Number(fuelKmNew);
+    const nextKm = Number.isFinite(parsedKm) && parsedKm >= 0 ? parsedKm : fuelTarget.kilometrajeActual;
+    const assignedEmp = empleados.find((emp) => emp.id === fuelEmpId);
+    const empName = assignedEmp?.nombre ?? fuelTarget.responsableNombre ?? 'Sin asignar';
+    const now = Timestamp.now();
+
+    const reading: MedicionCombustible = {
+      id: `med_${Date.now()}`,
+      fechaIso: new Date().toISOString(),
+      ...(assignedEmp?.id ? { empleadoId: assignedEmp.id } : {}),
+      empleadoNombre: empName,
+      nivelAnteriorPct: Math.round(fuelTarget.nivelTanquePorcentaje ?? 100),
+      nivelNuevoPct: Math.round(fuelTankNew),
+      kmAnterior: fuelTarget.kilometrajeActual,
+      kmNuevo: nextKm,
+      consumoPorcentaje: liveFuelEval.consumoPorcentaje,
+      litrosEstimados: liveFuelEval.litrosEstimados,
+      anomalia: liveFuelEval.anomalia,
+      ...(liveFuelEval.motivo ? { motivoAnomalia: liveFuelEval.motivo } : {}),
+    };
+
+    const nextHistory = [reading, ...(fuelTarget.historialCombustible ?? [])].slice(0, 50);
+
+    try {
+      await updateDoc(doc(db, 'activos', fuelTarget.id), {
+        responsableId: assignedEmp?.id ?? fuelTarget.responsableId ?? '',
+        responsableNombre: empName,
+        kilometrajeActual: nextKm,
+        nivelTanquePorcentaje: Math.round(fuelTankNew),
+        ultimoConsumoPorcentaje: liveFuelEval.consumoPorcentaje,
+        alertaAnomalia: liveFuelEval.anomalia,
+        motivoAnomalia: liveFuelEval.motivo ?? '',
+        ultimaMedicionFecha: now,
+        historialCombustible: nextHistory,
+        actualizadoEn: now,
+      });
+
+      if (liveFuelEval.anomalia) {
+        await addDoc(collection(db, 'alertas_admin'), {
+          tipo: liveFuelEval.tipoAlerta ?? 'COMBUSTIBLE_ANOMALO',
+          titulo: `Anomalía en ${fuelTarget.nombre}`,
+          mensaje: `${liveFuelEval.motivo ?? 'Consumo fuera de rango'} Operador: ${empName}. Registrado por ${user.displayName}.`,
+          severidad: 'alta',
+          activoId: fuelTarget.id,
+          activoNombre: fuelTarget.nombre,
+          ...(assignedEmp?.id ? { empleadoId: assignedEmp.id } : {}),
+          empleadoNombre: empName,
+          obraId: fuelTarget.obraId,
+          leida: false,
+          fecha: now,
+        });
+        setFeedback({
+          kind: 'error',
+          text: `Anomalía detectada en ${fuelTarget.nombre}: se envió notificación automática al Administrador.`,
+        });
+      } else {
+        setFeedback({
+          kind: 'success',
+          text: `Medición registrada en ${fuelTarget.nombre} (tanque ${fuelTankNew}%, consumo ${liveFuelEval.consumoPorcentaje}%).`,
+        });
+      }
+      setFuelTarget(null);
+    } catch {
+      setFeedback({
+        kind: 'error',
+        text: 'No se pudo guardar la medición de combustible en Firestore.',
+      });
+    } finally {
+      setSavingFuel(false);
+    }
   };
 
   const handleUploadAssetPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -950,7 +1500,7 @@ export function ActivosModuleView({
       const b64 = await compressImageFileToBase64(file, 640, 0.72);
       setFotoBase64(b64);
     } catch {
-      setFeedback('No se pudo procesar la fotografía del activo.');
+      setFeedback({ kind: 'error', text: 'No se pudo procesar la fotografía del activo.' });
     }
   };
 
@@ -969,22 +1519,33 @@ export function ActivosModuleView({
           obraId: targetObra,
           responsableNombre: item.responsableNombre,
           kilometrajeActual: item.kilometrajeActual,
+          nivelTanquePorcentaje: 80,
+          capacidadTanqueLitros: 65,
+          consumoEsperadoPor100Km: 14,
+          ultimoConsumoPorcentaje: 0,
+          alertaAnomalia: false,
           estado: item.estado,
           fallasActuales: item.fallasActuales,
           refaccionesPendientes: item.refaccionesPendientes,
           fotoBase64: item.fotoBase64,
           historial: [],
+          historialCombustible: [],
           actualizadoEn: Timestamp.now(),
         });
         created++;
       }
-      setFeedback(
-        created > 0
-          ? `Se cargaron ${created} activos de prueba con ilustraciones técnicas.`
-          : 'Los 7 activos de prueba ya estaban cargados.',
-      );
+      setFeedback({
+        kind: 'success',
+        text:
+          created > 0
+            ? `Se cargaron ${created} activos de prueba con ilustraciones técnicas.`
+            : 'Los 7 activos de prueba ya estaban cargados.',
+      });
     } catch {
-      setFeedback('Error de permisos en Firestore al cargar activos de prueba.');
+      setFeedback({
+        kind: 'error',
+        text: 'Error de permisos en Firestore al cargar activos de prueba.',
+      });
     } finally {
       setSeeding(false);
     }
@@ -1002,6 +1563,9 @@ export function ActivosModuleView({
       responsableId: respEmp?.id ?? '',
       responsableNombre: respEmp?.nombre ?? '',
       kilometrajeActual: Math.max(0, Number(km) || 0),
+      nivelTanquePorcentaje: Math.min(100, Math.max(0, Number(tankPct) || 0)),
+      capacidadTanqueLitros: Math.min(5000, Math.max(1, Number(tankCap) || 65)),
+      consumoEsperadoPor100Km: Math.min(500, Math.max(0.5, Number(expectedL100) || 14)),
       estado,
       fallasActuales: fallas.trim(),
       refaccionesPendientes: refacciones.trim(),
@@ -1011,14 +1575,20 @@ export function ActivosModuleView({
     try {
       if (editing) {
         await updateDoc(doc(db, 'activos', editing.id), payload);
-        setFeedback(`Activo ${payload.nombre} actualizado.`);
+        setFeedback({ kind: 'success', text: `Activo ${payload.nombre} actualizado.` });
       } else {
-        await addDoc(collection(db, 'activos'), payload);
-        setFeedback(`Activo ${payload.nombre} registrado.`);
+        await addDoc(collection(db, 'activos'), {
+          ...payload,
+          ultimoConsumoPorcentaje: 0,
+          alertaAnomalia: false,
+          historial: [],
+          historialCombustible: [],
+        });
+        setFeedback({ kind: 'success', text: `Activo ${payload.nombre} registrado.` });
       }
       setDrawerOpen(false);
     } catch {
-      setFeedback('Error de permisos en Firestore para activos.');
+      setFeedback({ kind: 'error', text: 'Error de permisos en Firestore para activos.' });
     }
   };
 
@@ -1029,9 +1599,9 @@ export function ActivosModuleView({
         estado: nextStatus,
         actualizadoEn: Timestamp.now(),
       });
-      setFeedback(`${item.nombre} marcado como ${nextStatus}.`);
+      setFeedback({ kind: 'success', text: `${item.nombre} marcado como ${nextStatus}.` });
     } catch {
-      setFeedback('Error al actualizar estado.');
+      setFeedback({ kind: 'error', text: 'Error al actualizar estado.' });
     }
   };
 
@@ -1040,9 +1610,9 @@ export function ActivosModuleView({
     if (!window.confirm(`¿Eliminar el activo ${item.nombre}?`)) return;
     try {
       await deleteDoc(doc(db, 'activos', item.id));
-      setFeedback(`Activo ${item.nombre} eliminado.`);
+      setFeedback({ kind: 'success', text: `Activo ${item.nombre} eliminado.` });
     } catch {
-      setFeedback('Error al eliminar activo.');
+      setFeedback({ kind: 'error', text: 'Error al eliminar activo.' });
     }
   };
 
@@ -1052,22 +1622,65 @@ export function ActivosModuleView({
     return 'badge-red';
   };
 
+  const anomalyCount = useMemo(
+    () => activos.filter((a) => a.alertaAnomalia).length,
+    [activos],
+  );
+
   return (
     <div>
       <PermissionsBanner missingPermission={missingPermission} />
-      {feedback && <div className="alert-success">{feedback}</div>}
+      {feedback && (
+        <div className={feedback.kind === 'error' ? 'alert-error' : 'alert-success'}>
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Unread Anomaly Notifications Banner for Admin */}
+      {unreadAlerts.length > 0 && (
+        <div className="card anomaly-banner-card">
+          <div className="anomaly-banner-head">
+            <span className="anomaly-banner-title">
+              <AlertTriangle size={16} aria-hidden="true" />
+              {unreadAlerts.length} alerta(s) de consumo / kilometraje por revisar
+            </span>
+          </div>
+          <div className="anomaly-banner-list">
+            {unreadAlerts.slice(0, 4).map((al) => (
+              <div key={al.id} className="anomaly-banner-row">
+                <div>
+                  <strong>{al.titulo}</strong>
+                  <span className="cell-muted"> · {al.mensaje}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => void onMarkAlertRead(al.id)}
+                >
+                  Atendida
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="card filter-panel">
         <div className="preset-row">
           <div className="preset-group">
-            {['ALL', ...ASSET_STATUSES].map((st) => (
+            {['ALL', ...ASSET_STATUSES, ...(anomalyCount > 0 ? ['ANOMALIA'] : [])].map((st) => (
               <button
                 key={st}
                 type="button"
                 className={`preset-tab ${statusFilter === st ? 'active' : ''}`}
                 onClick={() => setStatusFilter(st)}
               >
-                {st === 'ALL' ? `Todos (${activos.length})` : st}
+                {st === 'ALL'
+                  ? `Todos (${activos.length})`
+                  : st === 'ANOMALIA'
+                    ? `Anomalías (${anomalyCount})`
+                    : st}
               </button>
             ))}
           </div>
@@ -1094,135 +1707,160 @@ export function ActivosModuleView({
             <thead>
               <tr>
                 <th>Unidad / Equipo</th>
-                <th>Placas / Serie</th>
-                <th>Obra y Responsable</th>
-                <th>Km / Hrs</th>
+                <th>Obra y Operador</th>
+                <th>Tanque y Km</th>
+                <th>Consumo</th>
                 <th>Estado</th>
-                <th>Fallas y Refacciones</th>
                 <th className="col-actions">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="cell-empty">
+                  <td colSpan={6} className="cell-empty">
                     Sin activos registrados. Usa “Cargar 7 ejemplos con fotos” o “Nuevo Activo”.
                   </td>
                 </tr>
               ) : (
                 filtered.map((a) => {
                   const thumb = toImgSrc(a.fotoBase64);
+                  const tankLevel = Math.round(a.nivelTanquePorcentaje ?? 100);
                   return (
-                  <tr key={a.id} className="row-clickable" onClick={() => openEditor(a)}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        {thumb ? (
-                          <img
-                            src={thumb}
-                            alt={a.nombre}
-                            style={{
-                              width: 46,
-                              height: 46,
-                              borderRadius: 10,
-                              objectFit: 'cover',
-                              border: '1px solid var(--border-subtle)',
-                              background: '#F8F9FA',
-                              flexShrink: 0,
-                            }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              width: 46,
-                              height: 46,
-                              borderRadius: 10,
-                              display: 'grid',
-                              placeItems: 'center',
-                              background: 'var(--well-bg)',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Truck size={18} aria-hidden="true" />
+                    <tr key={a.id} className="row-clickable" onClick={() => openEditor(a)}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={a.nombre}
+                              style={{
+                                width: 46,
+                                height: 46,
+                                borderRadius: 10,
+                                objectFit: 'cover',
+                                border: '1px solid var(--border-subtle)',
+                                background: '#F8F9FA',
+                                flexShrink: 0,
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: 46,
+                                height: 46,
+                                borderRadius: 10,
+                                display: 'grid',
+                                placeItems: 'center',
+                                background: 'var(--well-bg)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Truck size={18} aria-hidden="true" />
+                            </div>
+                          )}
+                          <div>
+                            <div className="cell-strong">{a.nombre}</div>
+                            <div className="cell-muted">
+                              {a.categoria} · {a.placasSerie || 'S/N'}
+                            </div>
                           </div>
-                        )}
-                        <div>
-                          <div className="cell-strong">{a.nombre}</div>
-                          <div className="cell-muted">{a.categoria}</div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="cell-nowrap">
-                      <span className="mono-code">{a.placasSerie || 'S/N'}</span>
-                    </td>
-                    <td>
-                      <div className="cell-strong">{obraNames.get(a.obraId) ?? a.obraId}</div>
-                      <div className="cell-muted">{a.responsableNombre || 'Sin asignar'}</div>
-                    </td>
-                    <td className="cell-nowrap num cell-strong">
-                      {a.kilometrajeActual.toLocaleString('es-MX')}
-                    </td>
-                    <td className="cell-nowrap">
-                      {a.estado === 'Operativo' ? (
-                        <span className="cell-muted">Operativo</span>
-                      ) : (
-                        <span className={`badge ${badgeForStatus(a.estado)}`}>{a.estado}</span>
-                      )}
-                    </td>
-                    <td>
-                      <div className="cell-muted">
-                        {a.fallasActuales || a.refaccionesPendientes || ''}
-                      </div>
-                    </td>
-                    <td
-                      className="cell-nowrap col-actions"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="row-actions">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          data-tooltip="Editar activo"
-                          aria-label="Editar activo"
-                          onClick={() => openEditor(a)}
-                        >
-                          <Pencil size={16} aria-hidden="true" />
-                        </button>
-                        <div className="overflow-wrap">
+                      </td>
+                      <td>
+                        <div className="cell-strong">{obraNames.get(a.obraId) ?? a.obraId}</div>
+                        <div className="cell-muted">{a.responsableNombre || 'Sin asignar'}</div>
+                      </td>
+                      <td className="cell-nowrap">
+                        <div className="fuel-cell-row">
+                          <span className="num cell-strong">{tankLevel}%</span>
+                          <div className="fuel-bar-track" aria-hidden="true">
+                            <div
+                              className={`fuel-bar-fill ${tankLevel <= 20 ? 'low' : ''}`}
+                              style={{ width: `${tankLevel}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="cell-muted num" style={{ fontSize: 11.5 }}>
+                          {a.kilometrajeActual.toLocaleString('es-MX')} km
+                        </div>
+                      </td>
+                      <td className="cell-nowrap">
+                        {a.alertaAnomalia ? (
+                          <span className="badge badge-red" title={a.motivoAnomalia}>
+                            Anomalía ({a.ultimoConsumoPorcentaje ?? 0}%)
+                          </span>
+                        ) : (a.ultimoConsumoPorcentaje ?? 0) > 0 ? (
+                          <span className="num cell-muted">-{a.ultimoConsumoPorcentaje}%</span>
+                        ) : (
+                          <span className="cell-muted">Normal</span>
+                        )}
+                      </td>
+                      <td className="cell-nowrap">
+                        {a.estado === 'Operativo' ? (
+                          <span className="cell-muted">Operativo</span>
+                        ) : (
+                          <span className={`badge ${badgeForStatus(a.estado)}`}>{a.estado}</span>
+                        )}
+                      </td>
+                      <td
+                        className="cell-nowrap col-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="row-actions">
                           <button
                             type="button"
                             className="icon-btn"
-                            data-tooltip="Más acciones"
-                            aria-label="Más acciones"
-                            onClick={() => setOpenMenuId(openMenuId === a.id ? null : a.id)}
+                            data-tooltip="Registrar gasolina y km"
+                            aria-label="Registrar gasolina y kilometraje"
+                            onClick={() => openFuelModal(a)}
                           >
-                            <MoreHorizontal size={16} aria-hidden="true" />
+                            <Fuel size={16} aria-hidden="true" />
                           </button>
-                          {openMenuId === a.id && (
-                            <div className="overflow-menu" role="menu">
-                              {ASSET_STATUSES.map((st) => (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            data-tooltip="Editar activo"
+                            aria-label="Editar activo"
+                            onClick={() => openEditor(a)}
+                          >
+                            <Pencil size={16} aria-hidden="true" />
+                          </button>
+                          <div className="overflow-wrap">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              data-tooltip="Más acciones"
+                              aria-label="Más acciones"
+                              onClick={() => setOpenMenuId(openMenuId === a.id ? null : a.id)}
+                            >
+                              <MoreHorizontal size={16} aria-hidden="true" />
+                            </button>
+                            {openMenuId === a.id && (
+                              <div className="overflow-menu" role="menu">
+                                {ASSET_STATUSES.map((st) => (
+                                  <button
+                                    key={st}
+                                    type="button"
+                                    className="overflow-item"
+                                    onClick={() => void handleQuickStatus(a, st)}
+                                  >
+                                    <span>Marcar {st}</span>
+                                  </button>
+                                ))}
                                 <button
-                                  key={st}
                                   type="button"
-                                  className="overflow-item"
-                                  onClick={() => void handleQuickStatus(a, st)}
+                                  className="overflow-item overflow-item-danger"
+                                  onClick={() => void handleDelete(a)}
                                 >
-                                  <span>Marcar {st}</span>
+                                  <Trash2 size={15} aria-hidden="true" />
+                                  <span>Eliminar activo</span>
                                 </button>
-                              ))}
-                              <button
-                                type="button"
-                                className="overflow-item overflow-item-danger"
-                                onClick={() => void handleDelete(a)}
-                              >
-                                <Trash2 size={15} aria-hidden="true" />
-                                <span>Eliminar activo</span>
-                              </button>
-                            </div>
-                          )}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
                   );
                 })
               )}
@@ -1230,6 +1868,128 @@ export function ActivosModuleView({
           </table>
         </div>
       </div>
+
+      {/* Fuel & Mileage Measurement + Worker Assignment Modal */}
+      {fuelTarget && liveFuelEval && (
+        <div className="geo-modal-backdrop" onClick={() => !savingFuel && setFuelTarget(null)}>
+          <div
+            className="geo-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Control de combustible y kilometraje"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="geo-confirm-head">
+              <div>
+                <h3>Combustible y Km · {fuelTarget.nombre}</h3>
+                <p className="cell-muted">
+                  Previo: {Math.round(fuelTarget.nivelTanquePorcentaje ?? 100)}% tanque ·{' '}
+                  {fuelTarget.kilometrajeActual.toLocaleString('es-MX')} km
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar"
+                onClick={() => !savingFuel && setFuelTarget(null)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveFuelReading(e)}>
+              <div className="form-group">
+                <label htmlFor="fuel-emp">Trabajador asignado</label>
+                <select
+                  id="fuel-emp"
+                  className="input"
+                  value={fuelEmpId}
+                  onChange={(e) => setFuelEmpId(e.target.value)}
+                >
+                  <option value="">Sin asignar</option>
+                  {empleados.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <div className="geo-slider-head">
+                  <label htmlFor="fuel-tank">Nivel actual del tanque</label>
+                  <span className="badge badge-blue num">{fuelTankNew}%</span>
+                </div>
+                <input
+                  id="fuel-tank"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={fuelTankNew}
+                  onChange={(e) => setFuelTankNew(Number(e.target.value))}
+                  className="geo-range"
+                  style={{ '--range-progress': `${fuelTankNew}%` } as CSSProperties}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="fuel-km">Kilometraje actual</label>
+                <input
+                  id="fuel-km"
+                  type="number"
+                  min={0}
+                  step="1"
+                  className="input num"
+                  value={fuelKmNew}
+                  onChange={(e) => setFuelKmNew(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="geo-diff-box">
+                <div className="geo-diff-row">
+                  <span className="cell-muted">Consumo del tanque</span>
+                  <strong className="num">
+                    {liveFuelEval.consumoPorcentaje}% (~{liveFuelEval.litrosEstimados} L)
+                  </strong>
+                </div>
+                <div className="geo-diff-row">
+                  <span className="cell-muted">Distancia recorrida</span>
+                  <strong className="num">{liveFuelEval.deltaKm} km</strong>
+                </div>
+                {liveFuelEval.litrosPor100Km !== undefined && (
+                  <div className="geo-diff-row">
+                    <span className="cell-muted">Rendimiento estimado</span>
+                    <strong className="num">{liveFuelEval.litrosPor100Km} L / 100 km</strong>
+                  </div>
+                )}
+              </div>
+
+              {liveFuelEval.anomalia && (
+                <div className="alert-error" style={{ marginTop: 12, marginBottom: 0 }}>
+                  <strong>Anomalía detectada:</strong> {liveFuelEval.motivo} Al guardar se enviará
+                  notificación al Administrador.
+                </div>
+              )}
+
+              <div className="geo-confirm-actions" style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={savingFuel}
+                  onClick={() => setFuelTarget(null)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingFuel}>
+                  {savingFuel ? 'Guardando…' : 'Registrar medición'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {drawerOpen && (
         <div className="slide-overlay" onClick={() => setDrawerOpen(false)}>
@@ -1363,6 +2123,46 @@ export function ActivosModuleView({
                 </div>
               </div>
 
+              <div className="form-row-3">
+                <div className="form-group">
+                  <label htmlFor="ac-tank">Tanque (%)</label>
+                  <input
+                    id="ac-tank"
+                    type="number"
+                    min={0}
+                    max={100}
+                    className="input num"
+                    value={tankPct}
+                    onChange={(e) => setTankPct(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="ac-cap">Capacidad (L)</label>
+                  <input
+                    id="ac-cap"
+                    type="number"
+                    min={1}
+                    max={5000}
+                    className="input num"
+                    value={tankCap}
+                    onChange={(e) => setTankCap(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="ac-exp">L/100km esp.</label>
+                  <input
+                    id="ac-exp"
+                    type="number"
+                    min={1}
+                    max={500}
+                    step="0.5"
+                    className="input num"
+                    value={expectedL100}
+                    onChange={(e) => setExpectedL100(e.target.value)}
+                  />
+                </div>
+              </div>
+
               <div className="form-row-2">
                 <div className="form-group">
                   <label htmlFor="ac-ob">Obra asignada</label>
@@ -1380,7 +2180,7 @@ export function ActivosModuleView({
                   </select>
                 </div>
                 <div className="form-group">
-                  <label htmlFor="ac-resp">Responsable</label>
+                  <label htmlFor="ac-resp">Trabajador asignado</label>
                   <select
                     id="ac-resp"
                     className="input"
@@ -1436,6 +2236,7 @@ const GASTO_CATEGORIES = ['Materiales', 'Combustible', 'Herramienta', 'Viáticos
 const GASTO_STATUSES = ['Pendiente', 'Aprobado', 'Reembolsado', 'Rechazado'];
 
 interface GastosModuleProps {
+  user: WebUser;
   gastos: GastoTicket[];
   obras: Obra[];
   empleados: Empleado[];
@@ -1443,6 +2244,7 @@ interface GastosModuleProps {
 }
 
 export function GastosModuleView({
+  user,
   gastos,
   obras,
   empleados,
@@ -1456,8 +2258,14 @@ export function GastosModuleView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
 
+  const authorizedWorkers = useMemo(
+    () => empleados.filter((e) => e.activo && e.puedeRegistrarGastos),
+    [empleados],
+  );
+  const canAddExpense = user.role === 'admin' || authorizedWorkers.length > 0;
+
   // New ticket fields
-  const [empId, setEmpId] = useState(empleados[0]?.id ?? '');
+  const [empId, setEmpId] = useState('');
   const [obraId, setObraId] = useState(obras[0]?.id ?? 'obra_01');
   const [concepto, setConcepto] = useState('');
   const [categoria, setCategoria] = useState(GASTO_CATEGORIES[0]);
@@ -1561,11 +2369,14 @@ export function GastosModuleView({
     e.preventDefault();
     const numMonto = Number(monto);
     if (!concepto.trim() || !numMonto || numMonto <= 0) return;
-    const emp = empleados.find((x) => x.id === empId);
+    const emp = authorizedWorkers.find((x) => x.id === empId);
+    const resolvedId = emp?.id ?? (empId === 'supervisor' ? 'supervisor' : 'admin');
+    const resolvedName =
+      emp?.nombre ?? (empId === 'supervisor' ? 'Supervisor de Obra' : 'Administración');
     try {
       await addDoc(collection(db, 'gastos_tickets'), {
-        empleadoId: emp?.id ?? 'admin',
-        empleadoNombre: emp?.nombre ?? 'Administración',
+        empleadoId: resolvedId,
+        empleadoNombre: resolvedName,
         obraId,
         concepto: concepto.trim(),
         categoria,
@@ -1639,7 +2450,10 @@ export function GastosModuleView({
               </button>
             ))}
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="cell-muted" style={{ fontSize: 12 }}>
+              {authorizedWorkers.length} comisionado(s) en RH
+            </span>
             {gastos.length < 7 && (
               <button
                 type="button"
@@ -1651,13 +2465,15 @@ export function GastosModuleView({
                 {seeding ? 'Cargando…' : 'Cargar 7 ejemplos con tickets'}
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setNewDrawerOpen(true)}
-            >
-              <Plus size={15} aria-hidden="true" /> Registrar Ticket
-            </button>
+            {canAddExpense && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setNewDrawerOpen(true)}
+              >
+                <Plus size={15} aria-hidden="true" /> Registrar Ticket
+              </button>
+            )}
           </div>
         </div>
 
@@ -1916,7 +2732,7 @@ export function GastosModuleView({
             <form className="slide-body" onSubmit={handleCreate}>
               <div className="form-row-2">
                 <div className="form-group">
-                  <label htmlFor="nt-emp">Colaborador</label>
+                  <label htmlFor="nt-emp">Personal autorizado</label>
                   <select
                     id="nt-emp"
                     className="input"
@@ -1924,9 +2740,10 @@ export function GastosModuleView({
                     onChange={(e) => setEmpId(e.target.value)}
                   >
                     <option value="">Administración</option>
-                    {empleados.map((emp) => (
+                    <option value="supervisor">Supervisor de Obra</option>
+                    {authorizedWorkers.map((emp) => (
                       <option key={emp.id} value={emp.id}>
-                        {emp.nombre}
+                        {emp.nombre} (Comisión)
                       </option>
                     ))}
                   </select>

@@ -23,6 +23,12 @@ class EmpleadoModel {
   final String? contactoEmergenciaNombre;
   final String? contactoEmergenciaTelefono;
 
+  // Payroll & Expense Authorization
+  final double? salarioDiario;
+  final double? pagoSemanal;
+  final int diasLaborablesSemana;
+  final bool puedeRegistrarGastos;
+
   const EmpleadoModel({
     required this.id,
     required this.nombre,
@@ -43,7 +49,19 @@ class EmpleadoModel {
     this.permisosResumen,
     this.contactoEmergenciaNombre,
     this.contactoEmergenciaTelefono,
+    this.salarioDiario,
+    this.pagoSemanal,
+    this.diasLaborablesSemana = 6,
+    this.puedeRegistrarGastos = false,
   });
+
+  double get pagoSemanalEfectivo {
+    if (pagoSemanal != null && pagoSemanal! > 0) return pagoSemanal!;
+    if (salarioDiario != null && salarioDiario! > 0) {
+      return salarioDiario! * diasLaborablesSemana;
+    }
+    return 0;
+  }
 
   /// Returns all valid v2 structural templates (length == 128).
   List<List<double>> get validV2Templates {
@@ -143,6 +161,11 @@ class EmpleadoModel {
       permisosResumen: map['permisosResumen'] as String?,
       contactoEmergenciaNombre: map['contactoEmergenciaNombre'] as String?,
       contactoEmergenciaTelefono: map['contactoEmergenciaTelefono'] as String?,
+      salarioDiario: (map['salarioDiario'] as num?)?.toDouble(),
+      pagoSemanal: (map['pagoSemanal'] as num?)?.toDouble(),
+      diasLaborablesSemana:
+          ((map['diasLaborablesSemana'] as num?)?.toInt() ?? 6).clamp(1, 7),
+      puedeRegistrarGastos: (map['puedeRegistrarGastos'] as bool?) ?? false,
     );
   }
 
@@ -173,6 +196,10 @@ class EmpleadoModel {
       'permisosResumen': ?permisosResumen,
       'contactoEmergenciaNombre': ?contactoEmergenciaNombre,
       'contactoEmergenciaTelefono': ?contactoEmergenciaTelefono,
+      'salarioDiario': ?salarioDiario,
+      'pagoSemanal': ?pagoSemanal,
+      'diasLaborablesSemana': diasLaborablesSemana,
+      'puedeRegistrarGastos': puedeRegistrarGastos,
     };
   }
 
@@ -210,6 +237,10 @@ class EmpleadoModel {
     String? permisosResumen,
     String? contactoEmergenciaNombre,
     String? contactoEmergenciaTelefono,
+    double? salarioDiario,
+    double? pagoSemanal,
+    int? diasLaborablesSemana,
+    bool? puedeRegistrarGastos,
   }) {
     return EmpleadoModel(
       id: id ?? this.id,
@@ -235,6 +266,10 @@ class EmpleadoModel {
           contactoEmergenciaNombre ?? this.contactoEmergenciaNombre,
       contactoEmergenciaTelefono:
           contactoEmergenciaTelefono ?? this.contactoEmergenciaTelefono,
+      salarioDiario: salarioDiario ?? this.salarioDiario,
+      pagoSemanal: pagoSemanal ?? this.pagoSemanal,
+      diasLaborablesSemana: diasLaborablesSemana ?? this.diasLaborablesSemana,
+      puedeRegistrarGastos: puedeRegistrarGastos ?? this.puedeRegistrarGastos,
     );
   }
 }

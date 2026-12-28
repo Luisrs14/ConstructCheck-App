@@ -184,8 +184,9 @@ class _ComprobanteScreenState extends State<ComprobanteScreen> {
                         _AuditRow(
                           icon: Icons.face_retouching_natural_rounded,
                           label: 'Verificación',
-                          value:
-                              '${record.confianzaFacial.toStringAsFixed(1)}% (${record.metodoVerificacion})',
+                          value: record.requiereAuditoria
+                              ? 'Contingencia auditada'
+                              : 'Verificación facial válida',
                         ),
                         if (record.requiereAuditoria) ...[
                           const Divider(),

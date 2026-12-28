@@ -309,6 +309,7 @@ export function generateSmartInsights(
   byCuadrilla: GroupSummary[],
   byAgent: GroupSummary[],
   byObra: GroupSummary[],
+  options?: { includeBiometry?: boolean },
 ): string[] {
   if (metrics.totalRegistros === 0) {
     return [
@@ -317,6 +318,7 @@ export function generateSmartInsights(
   }
 
   const insights: string[] = [];
+  const includeBiometry = Boolean(options?.includeBiometry);
 
   if (byCuadrilla.length > 0) {
     const topCuadrilla = [...byCuadrilla].sort(
@@ -330,7 +332,9 @@ export function generateSmartInsights(
   if (byAgent.length > 0) {
     const topAgent = byAgent[0];
     insights.push(
-      `Mayor actividad registrada: ${topAgent.name} con ${topAgent.total} checadas y ${topAgent.confianzaPromedio}% de confianza facial promedio.`,
+      includeBiometry
+        ? `Mayor actividad registrada: ${topAgent.name} con ${topAgent.total} checadas y ${topAgent.confianzaPromedio}% de confianza facial promedio.`
+        : `Mayor actividad registrada: ${topAgent.name} con ${topAgent.total} checadas.`,
     );
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/activo_model.dart';
+import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
@@ -29,6 +30,8 @@ class FirestoreService {
       _db.collection('solicitudes_cambio');
   CollectionReference<Map<String, dynamic>> get _catalogosRef =>
       _db.collection('catalogos');
+  CollectionReference<Map<String, dynamic>> get _alertasRef =>
+      _db.collection('alertas_admin');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -486,5 +489,41 @@ class FirestoreService {
 
   Future<void> deleteObra(String obraId) async {
     await _offlineSafeWrite(_obrasRef.doc(obraId).delete());
+  }
+
+  // -------------------- ALERTAS ADMIN (ANOMALÍAS DE COMBUSTIBLE / ACTIVOS) --------------------
+
+  Stream<List<AlertaAdminModel>> watchAlertasAdmin() {
+    return _alertasRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => AlertaAdminModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => b.fecha.compareTo(a.fecha));
+      return list;
+    });
+  }
+
+  Future<AlertaAdminModel> createAlertaAdmin(AlertaAdminModel alerta) async {
+    final docRef =
+        alerta.id.isEmpty ? _alertasRef.doc() : _alertasRef.doc(alerta.id);
+    final saved = alerta.copyWith(id: docRef.id);
+    await _offlineSafeWrite(docRef.set(saved.toMap()));
+    return saved;
+  }
+
+  Future<void> marcarAlertaLeida(
+    String alertaId, {
+    required String resueltaPor,
+  }) async {
+    await _offlineSafeWrite(
+      _alertasRef.doc(alertaId).set(
+        {
+          'leida': true,
+          'resueltaPor': resueltaPor,
+          'fechaResolucion': DateTime.now().toIso8601String(),
+        },
+        SetOptions(merge: true),
+      ),
+    );
   }
 }

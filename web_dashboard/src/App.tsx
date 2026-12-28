@@ -7,9 +7,12 @@ import {
   orderBy,
   query,
   Timestamp,
+  updateDoc,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   BarChart3,
+  Bell,
   CheckCircle2,
   Construction,
   FolderKanban,
@@ -31,12 +34,14 @@ import { auth, db, resolveWebRole } from './firebase';
 import {
   DEFAULT_CATALOGOS_OPERACION,
   type Activo,
+  type AlertaAdmin,
   type Asistencia,
   type AvanceObra,
   type CatalogosOperacion,
   type DevTicket,
   type Empleado,
   type GastoTicket,
+  type MedicionCombustible,
   type Obra,
   type SolicitudCambio,
   type TicketComment,
@@ -118,6 +123,8 @@ export default function App() {
   const [gastos, setGastos] = useState<GastoTicket[]>([]);
   const [avances, setAvances] = useState<AvanceObra[]>([]);
   const [solicitudes, setSolicitudes] = useState<SolicitudCambio[]>([]);
+  const [alertas, setAlertas] = useState<AlertaAdmin[]>([]);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const [catalogos, setCatalogos] = useState<CatalogosOperacion>(DEFAULT_CATALOGOS_OPERACION);
   const [modulesPermissionMissing, setModulesPermissionMissing] = useState(false);
 
@@ -199,6 +206,15 @@ export default function App() {
               typeof data.contactoEmergenciaTelefono === 'string'
                 ? data.contactoEmergenciaTelefono
                 : undefined,
+            salarioDiario:
+              typeof data.salarioDiario === 'number' ? data.salarioDiario : undefined,
+            pagoSemanal:
+              typeof data.pagoSemanal === 'number' ? data.pagoSemanal : undefined,
+            diasLaborablesSemana:
+              typeof data.diasLaborablesSemana === 'number'
+                ? data.diasLaborablesSemana
+                : 6,
+            puedeRegistrarGastos: Boolean(data.puedeRegistrarGastos ?? false),
           };
         })
         .sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -279,6 +295,26 @@ export default function App() {
         const list: Activo[] = snap.docs
           .map((d) => {
             const data = d.data();
+            const rawFuel = Array.isArray(data.historialCombustible)
+              ? data.historialCombustible
+              : [];
+            const historialCombustible: MedicionCombustible[] = rawFuel
+              .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+              .map((m, idx) => ({
+                id: String(m.id ?? `med_${idx}`),
+                fechaIso: String(m.fechaIso ?? new Date().toISOString()),
+                empleadoId: typeof m.empleadoId === 'string' ? m.empleadoId : undefined,
+                empleadoNombre: String(m.empleadoNombre ?? 'Sin asignar'),
+                nivelAnteriorPct: Number(m.nivelAnteriorPct ?? 100),
+                nivelNuevoPct: Number(m.nivelNuevoPct ?? 100),
+                kmAnterior: Number(m.kmAnterior ?? 0),
+                kmNuevo: Number(m.kmNuevo ?? 0),
+                consumoPorcentaje: Number(m.consumoPorcentaje ?? 0),
+                litrosEstimados: Number(m.litrosEstimados ?? 0),
+                anomalia: Boolean(m.anomalia ?? false),
+                motivoAnomalia:
+                  typeof m.motivoAnomalia === 'string' ? m.motivoAnomalia : undefined,
+              }));
             return {
               id: d.id,
               nombre: String(data.nombre ?? 'Activo'),
@@ -300,6 +336,29 @@ export default function App() {
               fotoBase64:
                 typeof data.fotoBase64 === 'string' ? data.fotoBase64 : undefined,
               actualizadoEn: parseFirestoreDate(data.actualizadoEn),
+              nivelTanquePorcentaje:
+                typeof data.nivelTanquePorcentaje === 'number'
+                  ? data.nivelTanquePorcentaje
+                  : 100,
+              capacidadTanqueLitros:
+                typeof data.capacidadTanqueLitros === 'number'
+                  ? data.capacidadTanqueLitros
+                  : 65,
+              consumoEsperadoPor100Km:
+                typeof data.consumoEsperadoPor100Km === 'number'
+                  ? data.consumoEsperadoPor100Km
+                  : 14,
+              ultimoConsumoPorcentaje:
+                typeof data.ultimoConsumoPorcentaje === 'number'
+                  ? data.ultimoConsumoPorcentaje
+                  : 0,
+              alertaAnomalia: Boolean(data.alertaAnomalia ?? false),
+              motivoAnomalia:
+                typeof data.motivoAnomalia === 'string' ? data.motivoAnomalia : undefined,
+              ultimaMedicionFecha: data.ultimaMedicionFecha
+                ? parseFirestoreDate(data.ultimaMedicionFecha)
+                : undefined,
+              historialCombustible,
             };
           })
           .sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -409,6 +468,43 @@ export default function App() {
       },
     );
 
+    const unsubAlertas = onSnapshot(
+      collection(db, 'alertas_admin'),
+      (snap) => {
+        const list: AlertaAdmin[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              tipo: String(data.tipo ?? 'COMBUSTIBLE_ANOMALO'),
+              titulo: String(data.titulo ?? 'Alerta operativa'),
+              mensaje: String(data.mensaje ?? ''),
+              severidad: String(data.severidad ?? 'alta'),
+              activoId: typeof data.activoId === 'string' ? data.activoId : undefined,
+              activoNombre:
+                typeof data.activoNombre === 'string' ? data.activoNombre : undefined,
+              empleadoId:
+                typeof data.empleadoId === 'string' ? data.empleadoId : undefined,
+              empleadoNombre:
+                typeof data.empleadoNombre === 'string' ? data.empleadoNombre : undefined,
+              obraId: typeof data.obraId === 'string' ? data.obraId : undefined,
+              leida: Boolean(data.leida ?? false),
+              fecha: parseFirestoreDate(data.fecha),
+              resueltaPor:
+                typeof data.resueltaPor === 'string' ? data.resueltaPor : undefined,
+              fechaResolucion: data.fechaResolucion
+                ? parseFirestoreDate(data.fechaResolucion)
+                : undefined,
+            };
+          })
+          .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+        setAlertas(list);
+      },
+      () => {
+        setAlertas([]);
+      },
+    );
+
     const unsubCatalogos = onSnapshot(
       doc(db, 'catalogos', 'operacion'),
       (snap) => {
@@ -455,6 +551,7 @@ export default function App() {
       unsubGastos();
       unsubAvances();
       unsubSolicitudes();
+      unsubAlertas();
       unsubCatalogos();
     };
   }, [user]);
@@ -478,6 +575,23 @@ export default function App() {
     () => solicitudes.filter((s) => s.estado === 'PENDIENTE').length,
     [solicitudes],
   );
+
+  const unreadAlertsCount = useMemo(
+    () => alertas.filter((a) => !a.leida).length,
+    [alertas],
+  );
+
+  const markAlertRead = async (alertaId: string) => {
+    try {
+      await updateDoc(doc(db, 'alertas_admin', alertaId), {
+        leida: true,
+        resueltaPor: user?.displayName ?? 'Administrador',
+        fechaResolucion: Timestamp.now(),
+      });
+    } catch {
+      // Ignore transient permission error
+    }
+  };
 
   if (!authReady) {
     return (
@@ -593,6 +707,7 @@ export default function App() {
           >
             <Truck size={18} aria-hidden="true" />
             <span>Activos y Maquinaria</span>
+            {unreadAlertsCount > 0 && <span className="nav-badge">{unreadAlertsCount}</span>}
           </button>
 
           <button
@@ -676,6 +791,80 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
+            <div className="alerts-popover-wrap">
+              <button
+                type="button"
+                className={`theme-toggle-btn ${unreadAlertsCount > 0 ? 'alerts-bell-active' : ''}`}
+                onClick={() => setAlertsOpen((prev) => !prev)}
+                aria-label="Notificaciones de anomalías"
+              >
+                <Bell size={14} aria-hidden="true" />
+                {unreadAlertsCount > 0 && (
+                  <span className="alerts-bell-count">{unreadAlertsCount}</span>
+                )}
+              </button>
+              {alertsOpen && (
+                <div className="alerts-popover" role="dialog" aria-label="Alertas operativas">
+                  <div className="alerts-popover-head">
+                    <strong>Alertas operativas</strong>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="Cerrar alertas"
+                      onClick={() => setAlertsOpen(false)}
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {alertas.length === 0 ? (
+                    <div className="alerts-popover-empty cell-muted">
+                      Sin anomalías registradas.
+                    </div>
+                  ) : (
+                    <div className="alerts-popover-list">
+                      {alertas.slice(0, 8).map((al) => (
+                        <div
+                          key={al.id}
+                          className={`alert-feed-item ${al.leida ? 'is-read' : 'is-unread'}`}
+                        >
+                          <div className="alert-feed-top">
+                            <span className="alert-feed-title">
+                              <AlertTriangle size={13} aria-hidden="true" /> {al.titulo}
+                            </span>
+                            <span className="cell-muted num" style={{ fontSize: 11 }}>
+                              {al.fecha.toLocaleDateString('es-MX')}
+                            </span>
+                          </div>
+                          <p className="alert-feed-msg">{al.mensaje}</p>
+                          <div className="alert-feed-actions">
+                            <button
+                              type="button"
+                              className="btn-link-subtle"
+                              onClick={() => {
+                                setAlertsOpen(false);
+                                selectTab('activos');
+                              }}
+                            >
+                              Ver en Activos
+                            </button>
+                            {!al.leida && (
+                              <button
+                                type="button"
+                                className="btn-link-subtle"
+                                onClick={() => void markAlertRead(al.id)}
+                              >
+                                Marcar atendida
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               className="theme-toggle-btn"
@@ -730,16 +919,21 @@ export default function App() {
               empleados={empleados}
               obras={obras}
               catalogos={catalogos}
+              asistencias={asistencias}
             />
           ) : activeTab === 'activos' ? (
             <ActivosModuleView
+              user={user}
               activos={activos}
               obras={obras}
               empleados={empleados}
+              alertas={alertas}
+              onMarkAlertRead={markAlertRead}
               missingPermission={modulesPermissionMissing}
             />
           ) : activeTab === 'gastos' ? (
             <GastosModuleView
+              user={user}
               gastos={gastos}
               obras={obras}
               empleados={empleados}

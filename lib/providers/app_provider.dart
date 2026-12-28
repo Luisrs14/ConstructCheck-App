@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/demo_catalog_seed.dart';
 import '../models/activo_model.dart';
+import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
@@ -51,6 +52,7 @@ class AppProvider extends ChangeNotifier {
   List<GastoTicketModel> _gastosTickets = [];
   List<AvanceObraModel> _avancesObra = [];
   List<SolicitudCambioModel> _solicitudesCambio = [];
+  List<AlertaAdminModel> _alertasAdmin = [];
   CatalogosOperacionModel _catalogos = CatalogosOperacionModel.defaults;
   Map<String, String> _demoPasswords = {};
   LocationSnapshot _location = const LocationSnapshot();
@@ -64,6 +66,7 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<GastoTicketModel>>? _gastosSub;
   StreamSubscription<List<AvanceObraModel>>? _avancesSub;
   StreamSubscription<List<SolicitudCambioModel>>? _solicitudesSub;
+  StreamSubscription<List<AlertaAdminModel>>? _alertasSub;
   StreamSubscription<CatalogosOperacionModel>? _catalogosSub;
 
   // -------------------- GETTERS --------------------
@@ -87,6 +90,10 @@ class AppProvider extends ChangeNotifier {
   List<AvanceObraModel> get avancesObra => List.unmodifiable(_avancesObra);
   List<SolicitudCambioModel> get solicitudesCambio =>
       List.unmodifiable(_solicitudesCambio);
+  List<AlertaAdminModel> get alertasAdmin => List.unmodifiable(_alertasAdmin);
+  int get alertasSinLeerCount => _alertasAdmin.where((a) => !a.leida).length;
+  List<EmpleadoModel> get empleadosAutorizadosGastos =>
+      _empleados.where((e) => e.activo && e.puedeRegistrarGastos).toList();
   CatalogosOperacionModel get catalogos => _catalogos;
   List<SolicitudCambioModel> get solicitudesPendientes =>
       _solicitudesCambio.where((s) => s.isPendiente).toList();
@@ -97,7 +104,7 @@ class AppProvider extends ChangeNotifier {
   int get gastosPendientesCount =>
       _gastosTickets.where((g) => g.estado == 'Pendiente').length;
   int get activosConFallaCount =>
-      _activos.where((a) => a.estado != 'Operativo').length;
+      _activos.where((a) => a.estado != 'Operativo' || a.alertaAnomalia).length;
   Map<String, String> get demoPasswords => Map.unmodifiable(_demoPasswords);
   LocationSnapshot get location => _location;
   AsistenciaModel? get lastComprobante => _lastComprobante;
@@ -329,6 +336,14 @@ class AppProvider extends ChangeNotifier {
     _catalogosSub = firestoreService.watchCatalogosOperacion().listen(
       (cat) {
         _catalogos = cat;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _alertasSub = firestoreService.watchAlertasAdmin().listen(
+      (list) {
+        _alertasAdmin = list;
         notifyListeners();
       },
       onError: (_) {},
@@ -736,6 +751,101 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Records a machinery fuel tank & mileage reading, calculates consumption %,
+  /// and automatically sends an Admin notification when an anomaly is detected.
+  Future<EvaluacionConsumoCombustible> registrarMedicionCombustible({
+    required ActivoModel activo,
+    required double nivelNuevoPct,
+    required double kmNuevo,
+    String? responsableId,
+    String? responsableNombre,
+  }) async {
+    final eval = ActivoModel.evaluarMedicion(
+      nivelAnteriorPct: activo.nivelTanquePorcentaje,
+      nivelNuevoPct: nivelNuevoPct,
+      kmAnterior: activo.kilometrajeActual,
+      kmNuevo: kmNuevo,
+      capacidadLitros: activo.capacidadTanqueLitros,
+      consumoEsperadoPor100Km: activo.consumoEsperadoPor100Km,
+    );
+
+    final now = DateTime.now();
+    final medicion = MedicionCombustible(
+      id: 'med_${now.millisecondsSinceEpoch}',
+      fechaIso: now.toIso8601String(),
+      empleadoId: responsableId ?? activo.responsableId,
+      empleadoNombre:
+          responsableNombre ?? activo.responsableNombre ?? 'Sin asignar',
+      nivelAnteriorPct: activo.nivelTanquePorcentaje,
+      nivelNuevoPct: nivelNuevoPct.clamp(0.0, 100.0),
+      kmAnterior: activo.kilometrajeActual,
+      kmNuevo: kmNuevo,
+      consumoPorcentaje: eval.consumoPorcentaje,
+      litrosEstimados: eval.litrosEstimados,
+      anomalia: eval.anomalia,
+      motivoAnomalia: eval.motivo,
+    );
+
+    final updated = activo.copyWith(
+      responsableId: responsableId ?? activo.responsableId,
+      responsableNombre: responsableNombre ?? activo.responsableNombre,
+      kilometrajeActual: kmNuevo >= 0 ? kmNuevo : activo.kilometrajeActual,
+      nivelTanquePorcentaje: nivelNuevoPct.clamp(0.0, 100.0),
+      ultimoConsumoPorcentaje: eval.consumoPorcentaje,
+      alertaAnomalia: eval.anomalia,
+      motivoAnomalia: eval.motivo,
+      ultimaMedicionFecha: now,
+      historialCombustible: [medicion, ...activo.historialCombustible].take(50).toList(),
+      actualizadoEn: now,
+    );
+
+    await guardarActivo(updated);
+
+    if (eval.anomalia) {
+      final alerta = AlertaAdminModel(
+        id: '',
+        tipo: eval.tipoAlerta ?? 'COMBUSTIBLE_ANOMALO',
+        titulo: 'Anomalía en ${activo.nombre}',
+        mensaje:
+            '${eval.motivo ?? 'Consumo fuera de rango'} Operador: ${medicion.empleadoNombre}.',
+        severidad: 'alta',
+        activoId: activo.id,
+        activoNombre: activo.nombre,
+        empleadoId: medicion.empleadoId,
+        empleadoNombre: medicion.empleadoNombre,
+        obraId: activo.obraId,
+        leida: false,
+        fecha: now,
+      );
+      final savedAlert = await firestoreService.createAlertaAdmin(alerta);
+      if (!_alertasAdmin.any((a) => a.id == savedAlert.id)) {
+        _alertasAdmin = [savedAlert, ..._alertasAdmin];
+        notifyListeners();
+      }
+    }
+
+    return eval;
+  }
+
+  Future<void> marcarAlertaLeida(String alertaId) async {
+    await firestoreService.marcarAlertaLeida(
+      alertaId,
+      resueltaPor: _currentIdentity,
+    );
+    _alertasAdmin = _alertasAdmin
+        .map(
+          (a) => a.id == alertaId
+              ? a.copyWith(
+                  leida: true,
+                  resueltaPor: _currentIdentity,
+                  fechaResolucion: DateTime.now(),
+                )
+              : a,
+        )
+        .toList();
+    notifyListeners();
+  }
+
   /// Populates 7 sample construction assets with clean non-comic editorial illustrations.
   Future<int> cargarActivosDemo() async {
     final samples = buildDemoActivosSeed(obraId: activeObra.id);
@@ -1045,6 +1155,7 @@ class AppProvider extends ChangeNotifier {
     _gastosSub?.cancel();
     _avancesSub?.cancel();
     _solicitudesSub?.cancel();
+    _alertasSub?.cancel();
     _catalogosSub?.cancel();
     super.dispose();
   }

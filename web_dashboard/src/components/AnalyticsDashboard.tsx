@@ -24,11 +24,10 @@ import {
   ChevronRight,
   Clock,
   FileSpreadsheet,
-  Filter,
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
-  ScanFace,
+  Settings2,
   SlidersHorizontal,
   Sparkles,
   Users,
@@ -61,6 +60,19 @@ interface AnalyticsDashboardProps {
 const PIE_COLORS = ['#141414', '#0e7c73', '#4b5563', '#0f766e', '#9a6b1f', '#737373'];
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 
+type AsistenciaColKey = 'cuadrilla' | 'obra' | 'tipo' | 'puntualidad' | 'gps' | 'biometria';
+
+const DEFAULT_ASISTENCIA_COLS: Record<AsistenciaColKey, boolean> = {
+  cuadrilla: true,
+  obra: true,
+  tipo: true,
+  puntualidad: true,
+  gps: false,
+  biometria: false,
+};
+
+const ASISTENCIA_COL_STORAGE_KEY = 'cc_asistencias_cols_v1';
+
 const PRESET_LABELS: Record<DatePreset, string> = {
   today: 'Hoy',
   week: 'Última Semana',
@@ -75,6 +87,8 @@ export function AnalyticsDashboard({
   empleados,
   enrichedAsistencias,
 }: AnalyticsDashboardProps) {
+  const isDev = user.role === 'dev';
+
   const [filters, setFilters] = useState<FilterState>(() => {
     const { startDate, endDate } = getPresetRange('month');
     return {
@@ -94,6 +108,30 @@ export function AnalyticsDashboard({
   const [showInsightsPanel, setShowInsightsPanel] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1220 : true,
   );
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [visibleCols, setVisibleCols] = useState<Record<AsistenciaColKey, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(ASISTENCIA_COL_STORAGE_KEY);
+      if (saved) {
+        return { ...DEFAULT_ASISTENCIA_COLS, ...(JSON.parse(saved) as Partial<Record<AsistenciaColKey, boolean>>) };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_ASISTENCIA_COLS;
+  });
+
+  const toggleCol = (key: AsistenciaColKey) => {
+    setVisibleCols((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(ASISTENCIA_COL_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Pagination state for Asistencias table (10, 20, 50, 100, or all = 0)
   const [pageSize, setPageSize] = useState<number>(20);
@@ -133,8 +171,11 @@ export function AnalyticsDashboard({
     [filteredRecords],
   );
   const insights = useMemo(
-    () => generateSmartInsights(metrics, byCuadrilla, byAgent, byObra),
-    [metrics, byCuadrilla, byAgent, byObra],
+    () =>
+      generateSmartInsights(metrics, byCuadrilla, byAgent, byObra, {
+        includeBiometry: isDev,
+      }),
+    [metrics, byCuadrilla, byAgent, byObra, isDev],
   );
 
   const activeEntityFilterCount = useMemo(() => {
@@ -203,6 +244,7 @@ export function AnalyticsDashboard({
       byObra,
       filters,
       exportedBy: `${user.email} (${user.role.toUpperCase()})`,
+      includeBiometry: isDev,
     });
   };
 
@@ -464,19 +506,8 @@ export function AnalyticsDashboard({
       {/* Main Workspace + Smooth Collapsible Right Side Panel (Resumen Inteligente) */}
       <div className={`analytics-workspace ${showInsightsPanel ? 'with-aside' : 'aside-collapsed'}`}>
         <div className="analytics-main">
-          {/* Clean 5-Card KPI Strip */}
-          <div className="analytics-kpi-strip">
-            <div className="kpi-card">
-              <div className="kpi-header">
-                <span>Registros</span>
-                <Filter size={16} aria-hidden="true" />
-              </div>
-              <div className="kpi-value">{metrics.totalRegistros}</div>
-              <div className="kpi-sub">
-                {metrics.totalEntradas} ent · {metrics.totalSalidas} sal
-              </div>
-            </div>
-
+          {/* Clean 3-Card KPI Strip (Registros & Biometría removed per UX audit) */}
+          <div className="analytics-kpi-strip analytics-kpi-strip-3">
             <div className="kpi-card">
               <div className="kpi-header">
                 <span>Puntualidad</span>
@@ -493,15 +524,6 @@ export function AnalyticsDashboard({
               </div>
               <div className="kpi-value">{metrics.agentesActivos}</div>
               <div className="kpi-sub">de {empleados.length} en obra</div>
-            </div>
-
-            <div className="kpi-card">
-              <div className="kpi-header">
-                <span>Biometría</span>
-                <ScanFace size={16} aria-hidden="true" />
-              </div>
-              <div className="kpi-value">{metrics.confianzaPromedio}%</div>
-              <div className="kpi-sub">GPS prom: {metrics.distanciaPromedio} m</div>
             </div>
 
             <div className="kpi-card">
@@ -690,32 +712,80 @@ export function AnalyticsDashboard({
             </div>
           </div>
 
-          {/* Detailed Audit Table + Smooth Page-Size Selector & Pagination */}
+          {/* Detailed Audit Table + Smooth Page-Size Selector, Column Customizer & Green/Orange Audit Dots */}
           <div className="card">
             <div className="chart-card-head">
               <div>
                 <h3>Asistencias ({filteredRecords.length})</h3>
-                <p>Mostrando {visibleRangeLabel}</p>
+                <p className="audit-legend-line">
+                  <span>Mostrando {visibleRangeLabel}</span>
+                  <span className="audit-legend-sep">·</span>
+                  <span className="audit-legend-item">
+                    <span className="audit-dot audit-dot-ok" aria-hidden="true" /> Original
+                  </span>
+                  <span className="audit-legend-item">
+                    <span className="audit-dot audit-dot-edited" aria-hidden="true" /> Auditado
+                  </span>
+                </p>
               </div>
-              <div className="page-size-bar" role="group" aria-label="Resultados por página">
-                <span className="page-size-label">Ver:</span>
-                {PAGE_SIZE_OPTIONS.map((size) => (
+              <div className="table-head-controls">
+                <div className="col-picker-wrap">
                   <button
-                    key={size}
                     type="button"
-                    className={`page-size-chip ${pageSize === size ? 'active' : ''}`}
-                    onClick={() => setPageSize(size)}
+                    className={`btn btn-outline col-picker-btn ${colMenuOpen ? 'is-open' : ''}`}
+                    onClick={() => setColMenuOpen((prev) => !prev)}
+                    aria-expanded={colMenuOpen}
+                    title="Configurar columnas visibles"
                   >
-                    {size}
+                    <Settings2 size={15} aria-hidden="true" />
+                    <span>Columnas</span>
                   </button>
-                ))}
-                <button
-                  type="button"
-                  className={`page-size-chip ${pageSize === 0 ? 'active' : ''}`}
-                  onClick={() => setPageSize(0)}
-                >
-                  Todos
-                </button>
+                  {colMenuOpen && (
+                    <div className="col-picker-popover" role="menu" aria-label="Columnas de asistencias">
+                      <div className="col-picker-title">Mostrar columnas</div>
+                      {(
+                        [
+                          ['cuadrilla', 'Cuadrilla y Puesto'],
+                          ['obra', 'Obra'],
+                          ['tipo', 'Tipo'],
+                          ['puntualidad', 'Puntualidad'],
+                          ['gps', 'Distancia GPS'],
+                          ...(isDev ? ([['biometria', 'Biometría (Dev)']] as [AsistenciaColKey, string][]) : []),
+                        ] as [AsistenciaColKey, string][]
+                      ).map(([colKey, label]) => (
+                        <label key={colKey} className="col-picker-option">
+                          <input
+                            type="checkbox"
+                            checked={visibleCols[colKey]}
+                            onChange={() => toggleCol(colKey)}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="page-size-bar" role="group" aria-label="Resultados por página">
+                  <span className="page-size-label">Ver:</span>
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      className={`page-size-chip ${pageSize === size ? 'active' : ''}`}
+                      onClick={() => setPageSize(size)}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`page-size-chip ${pageSize === 0 ? 'active' : ''}`}
+                    onClick={() => setPageSize(0)}
+                  >
+                    Todos
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -725,73 +795,89 @@ export function AnalyticsDashboard({
                   <tr>
                     <th>Fecha y Hora</th>
                     <th>Trabajador</th>
-                    <th>Cuadrilla y Puesto</th>
-                    <th>Obra</th>
-                    <th>Tipo</th>
-                    <th>Puntualidad</th>
-                    <th>Biometría y GPS</th>
-                    <th>Auditoría</th>
+                    {visibleCols.cuadrilla && <th>Cuadrilla y Puesto</th>}
+                    {visibleCols.obra && <th>Obra</th>}
+                    {visibleCols.tipo && <th>Tipo</th>}
+                    {visibleCols.puntualidad && <th>Puntualidad</th>}
+                    {visibleCols.gps && <th>GPS</th>}
+                    {isDev && visibleCols.biometria && <th>Biometría</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {paginatedRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="cell-empty">
+                      <td
+                        colSpan={
+                          2 +
+                          (visibleCols.cuadrilla ? 1 : 0) +
+                          (visibleCols.obra ? 1 : 0) +
+                          (visibleCols.tipo ? 1 : 0) +
+                          (visibleCols.puntualidad ? 1 : 0) +
+                          (visibleCols.gps ? 1 : 0) +
+                          (isDev && visibleCols.biometria ? 1 : 0)
+                        }
+                        className="cell-empty"
+                      >
                         Sin registros para los filtros seleccionados.
                       </td>
                     </tr>
                   ) : (
-                    paginatedRecords.map((r) => (
-                      <tr key={r.id}>
-                        <td className="cell-nowrap cell-strong num">
-                          {r.timestamp.toLocaleDateString('es-MX')}{' '}
-                          <span className="cell-muted">
-                            {r.timestamp.toLocaleTimeString('es-MX', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        </td>
-                        <td className="cell-strong">{r.empleadoNombre}</td>
-                        <td>
-                          <div className="cell-strong">{r.cuadrilla}</div>
-                          <div className="cell-muted">{r.puesto}</div>
-                        </td>
-                        <td>{r.obraNombre}</td>
-                        <td className="cell-nowrap cell-strong">{r.tipo}</td>
-                        <td>
-                          {r.tipo === 'SALIDA' ? (
-                            <span className="cell-muted">N/A</span>
-                          ) : r.esRetardo ? (
-                            <span className="badge badge-red">+{r.minutosRetardo} min</span>
-                          ) : (
-                            <span className="cell-muted">A tiempo</span>
+                    paginatedRecords.map((r) => {
+                      const wasAudited = Boolean(r.editadoPor || r.requiereAuditoria);
+                      const auditTooltip = r.requiereAuditoria
+                        ? `Auditado (${r.estadoAuditoria ?? 'Pendiente'}): ${r.motivoAuditoria ?? r.motivoExcepcion ?? 'Contingencia'}`
+                        : r.editadoPor
+                          ? `Editado en auditoría por ${r.editadoPor}${r.motivoAuditoria ? ` · ${r.motivoAuditoria}` : ''}`
+                          : 'Registro original OK';
+                      return (
+                        <tr key={r.id}>
+                          <td className="cell-nowrap cell-strong num">
+                            <span
+                              className={`audit-dot ${wasAudited ? 'audit-dot-edited' : 'audit-dot-ok'}`}
+                              title={auditTooltip}
+                              aria-label={wasAudited ? 'Auditado' : 'Original'}
+                            />
+                            {r.timestamp.toLocaleDateString('es-MX')}{' '}
+                            <span className="cell-muted">
+                              {r.timestamp.toLocaleTimeString('es-MX', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </td>
+                          <td className="cell-strong">{r.empleadoNombre}</td>
+                          {visibleCols.cuadrilla && (
+                            <td>
+                              <div className="cell-strong">{r.cuadrilla}</div>
+                              <div className="cell-muted">{r.puesto}</div>
+                            </td>
                           )}
-                        </td>
-                        <td className="cell-nowrap num">
-                          <strong>{r.confianzaFacial.toFixed(1)}%</strong>{' '}
-                          <span className="cell-muted">({r.distanciaMetros.toFixed(1)} m)</span>
-                        </td>
-                        <td>
-                          {r.requiereAuditoria &&
-                          (!r.estadoAuditoria || r.estadoAuditoria === 'PENDIENTE_AUDITORIA') ? (
-                            <span className="badge badge-red" title={r.motivoExcepcion}>
-                              Auditar (60s)
-                            </span>
-                          ) : r.requiereAuditoria && r.estadoAuditoria === 'RECHAZADO' ? (
-                            <span className="badge badge-red" title={r.motivoAuditoria}>
-                              Rechazada
-                            </span>
-                          ) : r.editadoPor ? (
-                            <span className="badge badge-amber" title={r.motivoAuditoria}>
-                              Editado
-                            </span>
-                          ) : (
-                            <span className="cell-muted">Original</span>
+                          {visibleCols.obra && <td>{r.obraNombre}</td>}
+                          {visibleCols.tipo && <td className="cell-nowrap cell-strong">{r.tipo}</td>}
+                          {visibleCols.puntualidad && (
+                            <td>
+                              {r.tipo === 'SALIDA' ? (
+                                <span className="cell-muted">N/A</span>
+                              ) : r.esRetardo ? (
+                                <span className="badge badge-red">+{r.minutosRetardo} min</span>
+                              ) : (
+                                <span className="cell-muted">A tiempo</span>
+                              )}
+                            </td>
                           )}
-                        </td>
-                      </tr>
-                    ))
+                          {visibleCols.gps && (
+                            <td className="cell-nowrap num cell-muted">
+                              {r.distanciaMetros.toFixed(1)} m
+                            </td>
+                          )}
+                          {isDev && visibleCols.biometria && (
+                            <td className="cell-nowrap num cell-strong">
+                              {r.confianzaFacial.toFixed(1)}%
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

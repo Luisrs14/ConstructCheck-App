@@ -818,6 +818,11 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
               ),
             ),
           IconButton(
+            tooltip: 'Registrar gasto de obra',
+            onPressed: () => context.push('/gastos/nuevo'),
+            icon: Icon(Icons.receipt_long_outlined, color: AppTheme.textPrimary),
+          ),
+          IconButton(
             tooltip: 'Sincronizar',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
             icon: provider.isSyncing
