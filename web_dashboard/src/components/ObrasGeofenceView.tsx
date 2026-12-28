@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Layers,
   LocateFixed,
-  MapPin,
   Maximize2,
   Minimize2,
   Satellite,
@@ -250,7 +249,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
       return;
     }
     setLocatingGps(true);
-    setMapNote('Obteniendo tu ubicación real…');
+    setMapNote(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const nextLat = Number(pos.coords.latitude.toFixed(6));
@@ -258,7 +257,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
         setLat(nextLat);
         setLng(nextLng);
         mapRef.current?.setView([nextLat, nextLng], 17, { animate: true });
-        setMapNote(`Ubicación real aplicada (${nextLat}, ${nextLng}).`);
+        setMapNote(null);
         setLocatingGps(false);
       },
       (err) => {
@@ -380,43 +379,6 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
           {feedback.text}
         </div>
       )}
-
-      {/* Role banner */}
-      <div className="card geo-header-card">
-        <div className="geo-header-row">
-          <div className="geo-header-info">
-            <div className="geo-icon-badge">
-              <MapPin size={18} aria-hidden="true" />
-            </div>
-            <div>
-              <h3>Ubicación de Check-In y Geocerca</h3>
-              <p className="cell-muted">
-                {isAdmin
-                  ? 'Como Administrador puedes modificar la ubicación de Check-In directamente (con ventana de confirmación).'
-                  : 'Desde el perfil Dev puedes ubicar la nueva geocerca y enviarla a Aprobaciones para que el Administrador la autorice.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="geo-obra-select-wrap">
-            <label htmlFor="geo-obra-select" className="cell-muted">
-              Obra activa
-            </label>
-            <select
-              id="geo-obra-select"
-              className="input input-auto"
-              value={selectedObra?.id ?? ''}
-              onChange={(e) => setSelectedObraId(e.target.value)}
-            >
-              {obras.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre} ({o.radioMetros} m)
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
 
       {/* Main Split Layout: Map + Controls */}
       <div className="geo-layout">
@@ -543,7 +505,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                   }}
                 >
                   <CheckCircle2 size={15} aria-hidden="true" />
-                  {isAdmin ? 'Guardar ubicación' : 'Enviar a aprobación'}
+                  {isAdmin ? 'Guardar' : 'Proponer cambio'}
                 </button>
               </div>
             </div>
@@ -552,10 +514,24 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
 
         {/* Side Parameters Form */}
         <div className="card geo-form-card">
-          <h3>Parámetros de Check-In</h3>
-          <p className="cell-muted">
-            Ajusta el perímetro permitido y el horario laboral de la obra seleccionada.
-          </p>
+          <div className="geo-header-row">
+            <h3>Parámetros de Check-In</h3>
+            {obras.length > 1 && (
+              <select
+                id="geo-obra-select"
+                aria-label="Obra activa"
+                className="input input-auto"
+                value={selectedObra?.id ?? ''}
+                onChange={(e) => setSelectedObraId(e.target.value)}
+              >
+                {obras.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
           <div className="form-group">
             <label htmlFor="geo-nombre">Nombre de la obra</label>
@@ -611,7 +587,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
           </div>
 
           <div className="form-group">
-            <label htmlFor="geo-turno">Turno oficial (catálogo RH)</label>
+            <label htmlFor="geo-turno">Turno</label>
             <select
               id="geo-turno"
               className="input"
@@ -674,7 +650,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
               disabled={!selectedObra || saving}
             >
               <ShieldCheck size={16} aria-hidden="true" />
-              {isAdmin ? 'Guardar ubicación de Check-In' : 'Proponer cambio al Administrador'}
+              {isAdmin ? 'Guardar' : 'Proponer cambio'}
             </button>
 
             {selectedObra && hasChanges && (
@@ -690,7 +666,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                   setHoraSalida(selectedObra.horaSalida);
                 }}
               >
-                Restaurar valores actuales
+                Restaurar
               </button>
             )}
           </div>

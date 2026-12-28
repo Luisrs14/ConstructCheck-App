@@ -223,11 +223,11 @@ export function AdminHubView({
   }[] = [
     {
       tab: 'obras',
-      title: 'Obra y Geocerca',
+      title: 'Obra',
       metric:
         obras.length > 0
           ? `${obras[0].nombre} · ${obras[0].radioMetros} m`
-          : 'Mapa y punto de Check-In',
+          : 'Mapa y Check-In',
       icon: MapPin,
     },
     {
@@ -516,7 +516,7 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
               className={`preset-tab ${rhView === 'catalogos' ? 'active' : ''}`}
               onClick={() => setRhView('catalogos')}
             >
-              Catálogos de Obra (Turnos, Puestos, Cuadrillas, Obras)
+              Catálogos
             </button>
           </div>
           {rhView === 'expedientes' && (
@@ -734,7 +734,7 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
 
               <div className="form-row-2">
                 <div className="form-group">
-                  <label htmlFor="rh-puesto">Puesto (catálogo)</label>
+                  <label htmlFor="rh-puesto">Puesto</label>
                   <select
                     id="rh-puesto"
                     className="input"
@@ -749,7 +749,7 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
                   </select>
                 </div>
                 <div className="form-group">
-                  <label htmlFor="rh-cuad">Cuadrilla (catálogo)</label>
+                  <label htmlFor="rh-cuad">Cuadrilla</label>
                   <select
                     id="rh-cuad"
                     className="input"
@@ -800,7 +800,7 @@ export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProp
                   />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="rh-jornada">Turno oficial (catálogo RH)</label>
+                  <label htmlFor="rh-jornada">Turno</label>
                   <select
                     id="rh-jornada"
                     className="input"

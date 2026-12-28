@@ -72,7 +72,7 @@ function parseFirestoreDate(raw: unknown): Date {
 
 const TAB_TITLE: Record<WebTab, string> = {
   hub: 'Inicio',
-  obras: 'Obra y Geocerca',
+  obras: 'Obra',
   aprobaciones: 'Aprobaciones',
   analytics: 'Reportes',
   rh: 'Recursos Humanos',
@@ -517,7 +517,12 @@ export default function App() {
             </div>
             <div>
               <div className="sidebar-brand-title">ConstructCheck</div>
-              <div className="sidebar-brand-sub">Portal Admin y Dev</div>
+              <span
+                className={`user-pill-role ${user.role === 'admin' ? 'role-admin' : 'role-dev'}`}
+                style={{ marginTop: 3 }}
+              >
+                {user.role === 'admin' ? 'Administrador' : 'Desarrollador'}
+              </span>
             </div>
           </div>
 
@@ -539,7 +544,7 @@ export default function App() {
             onClick={() => selectTab('hub')}
           >
             <LayoutGrid size={18} aria-hidden="true" />
-            <span>Inicio (Index)</span>
+            <span>Inicio</span>
           </button>
 
           <button
@@ -548,7 +553,7 @@ export default function App() {
             onClick={() => selectTab('obras')}
           >
             <MapPin size={18} aria-hidden="true" />
-            <span>Obra y Geocerca</span>
+            <span>Obra</span>
           </button>
 
           <button
@@ -569,7 +574,7 @@ export default function App() {
             onClick={() => selectTab('analytics')}
           >
             <BarChart3 size={18} aria-hidden="true" />
-            <span>Reportes y Gráficas</span>
+            <span>Reportes</span>
           </button>
 
           <button
@@ -616,13 +621,13 @@ export default function App() {
             onClick={() => selectTab('dev')}
           >
             <Wrench size={18} aria-hidden="true" />
-            <span>Canal Dev y Mejoras</span>
+            <span>Canal Dev</span>
             {openTicketCount > 0 && <span className="nav-badge">{openTicketCount}</span>}
           </button>
 
           {user.role === 'dev' && (
             <>
-              <div className="nav-group-label nav-group-spaced">Desarrollo (Solo Dev)</div>
+              <div className="nav-group-label nav-group-spaced">Desarrollo</div>
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'sprints' ? 'active' : ''}`}
@@ -644,13 +649,6 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <div className="user-pill">
-            <span className={`user-pill-role ${user.role === 'admin' ? 'role-admin' : 'role-dev'}`}>
-              {user.displayName}
-            </span>
-            <div className="user-pill-email">{user.email}</div>
-          </div>
-
           <button
             type="button"
             className="btn btn-sidebar-logout btn-full"
