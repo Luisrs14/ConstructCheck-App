@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
+import 'package:constructcheck/models/user_role.dart';
+import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
 import 'package:constructcheck/services/local_cache_service.dart';
 import 'package:constructcheck/theme/app_theme.dart';
@@ -274,6 +276,53 @@ void main() {
       await tester.tap(find.text('Cerrar Sesión'));
       await tester.pump();
       expect(tapped, isTrue);
+    },
+  );
+
+  test(
+    'AuthService enforces strict 1:1 profile login (Admin cannot enter Capataz and vice versa)',
+    () {
+      expect(
+        AuthService.resolveRoleForEmail('admin@constructcheck.mx'),
+        UserRole.admin,
+      );
+      expect(
+        AuthService.resolveRoleForEmail('capataz@constructcheck.mx'),
+        UserRole.capataz,
+      );
+      expect(AuthService.resolveRoleForEmail('dev@constructcheck.mx'), isNull);
+
+      // Admin trying to sign into Capataz profile -> rejected
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.admin,
+          expectedRole: UserRole.capataz,
+        ),
+        isNotNull,
+      );
+      // Capataz trying to sign into Admin profile -> rejected
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.capataz,
+          expectedRole: UserRole.admin,
+        ),
+        isNotNull,
+      );
+      // Matching profiles -> allowed
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.admin,
+          expectedRole: UserRole.admin,
+        ),
+        isNull,
+      );
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.capataz,
+          expectedRole: UserRole.capataz,
+        ),
+        isNull,
+      );
     },
   );
 }

@@ -4,15 +4,19 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../models/asistencia_model.dart';
 import '../models/empleado_model.dart';
 import '../models/obra_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_side_panel.dart';
+import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 
+/// Minimalist, uncluttered Capataz workspace aligned with Cosmic Light / Hallmark Dusk.
+/// Three clean sections: Personal (with modal enrollment), Obra (geofence & hours), Asistencias (read-only).
 class CapatazScreen extends StatefulWidget {
   const CapatazScreen({super.key});
 
@@ -20,22 +24,10 @@ class CapatazScreen extends StatefulWidget {
   State<CapatazScreen> createState() => _CapatazScreenState();
 }
 
-class _CapatazScreenState extends State<CapatazScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _CapatazScreenState extends State<CapatazScreen> {
+  int _activeSection = 0; // 0 = Personal, 1 = Obra, 2 = Asistencias
 
-  // CREATE Empleado form controllers
-  final _formKey = GlobalKey<FormState>();
-  final _nombreCtrl = TextEditingController();
-  final _puestoCtrl = TextEditingController();
-  final _cuadrillaCtrl = TextEditingController();
-  String? _capturedPhotoBase64;
-  List<double>? _capturedFaceDescriptor;
-  List<List<double>>? _capturedFaceTemplates;
-  bool _perfilFacialCapturado = false;
-  bool _isSavingEmpleado = false;
-
-  // UPDATE Obra geofence/schedule state
+  // Obra geofence / schedule state
   double _radioMetros = 100;
   final _latCtrl = TextEditingController();
   final _lngCtrl = TextEditingController();
@@ -43,12 +35,6 @@ class _CapatazScreenState extends State<CapatazScreen>
   String _horaSalida = '17:00';
   bool _obraFieldsLoaded = false;
   bool _isSavingObra = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-  }
 
   @override
   void didChangeDependencies() {
@@ -70,50 +56,16 @@ class _CapatazScreenState extends State<CapatazScreen>
 
   @override
   void dispose() {
-    _tabController.dispose();
-    _nombreCtrl.dispose();
-    _puestoCtrl.dispose();
-    _cuadrillaCtrl.dispose();
     _latCtrl.dispose();
     _lngCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _capturarPerfilFacial() async {
-    final result = await showModalBottomSheet<FaceCaptureResult>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => FaceEnrollmentSheet(
-        workerName:
-            _nombreCtrl.text.trim().isEmpty ? null : _nombreCtrl.text.trim(),
-      ),
-    );
-
-    if (result != null && mounted) {
-      setState(() {
-        _perfilFacialCapturado = true;
-        _capturedPhotoBase64 = result.photoBase64;
-        _capturedFaceDescriptor = result.faceDescriptor;
-        _capturedFaceTemplates = result.faceTemplates;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.greenSuccess,
-          content: Text(result.summary),
-        ),
-      );
-    }
   }
 
   Future<void> _enrolarRostroExistente(EmpleadoModel empleado) async {
     final result = await showModalBottomSheet<FaceCaptureResult>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.cardBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -132,7 +84,7 @@ class _CapatazScreenState extends State<CapatazScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: AppTheme.greenSuccess,
+            backgroundColor: AppTheme.bsSuccess,
             content: Text(
               'Biometría facial actualizada para ${empleado.nombre}.',
             ),
@@ -142,62 +94,216 @@ class _CapatazScreenState extends State<CapatazScreen>
     }
   }
 
-  Future<void> _guardarNuevoEmpleado() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (!_perfilFacialCapturado) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.orangeAction,
-          content: Text(
-            'Captura primero la foto/perfil facial del trabajador antes de guardar.',
-          ),
-        ),
-      );
-      return;
-    }
+  Future<void> _abrirAltaTrabajadorSheet() async {
+    final formKey = GlobalKey<FormState>();
+    final nombreCtrl = TextEditingController();
+    final puestoCtrl = TextEditingController();
+    final cuadrillaCtrl = TextEditingController();
 
-    setState(() => _isSavingEmpleado = true);
-    try {
-      final provider = context.read<AppProvider>();
-      await provider.crearEmpleado(
-        nombre: _nombreCtrl.text,
-        puesto: _puestoCtrl.text,
-        cuadrilla: _cuadrillaCtrl.text,
-        obraId: provider.activeObra.id,
-        perfilFacialRegistrado: true,
-        fotoBase64: _capturedPhotoBase64,
-        faceDescriptor: _capturedFaceDescriptor,
-        faceTemplates: _capturedFaceTemplates,
-      );
+    String? photoBase64;
+    List<double>? faceDescriptor;
+    List<List<double>>? faceTemplates;
+    bool perfilCapturado = false;
+    bool saving = false;
 
-      if (!mounted) return;
-      _nombreCtrl.clear();
-      _puestoCtrl.clear();
-      _cuadrillaCtrl.clear();
-      setState(() {
-        _perfilFacialCapturado = false;
-        _capturedPhotoBase64 = null;
-        _capturedFaceDescriptor = null;
-        _capturedFaceTemplates = null;
-        _isSavingEmpleado = false;
-      });
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(18, 16, 18, bottomInset + 20),
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Nuevo trabajador',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textPrimary,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(sheetCtx).pop(),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: nombreCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Nombre completo',
+                          prefixIcon: Icon(Icons.person_outline_rounded),
+                        ),
+                        validator: (v) => (v == null || v.trim().length < 3)
+                            ? 'Ingresa el nombre completo'
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: puestoCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Puesto (ej. Oficial Albañil)',
+                          prefixIcon: Icon(Icons.work_outline_rounded),
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Ingresa el puesto'
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: cuadrillaCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Cuadrilla (ej. Cuadrilla A)',
+                          prefixIcon: Icon(Icons.engineering_outlined),
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Ingresa la cuadrilla'
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: perfilCapturado
+                              ? AppTheme.bsSuccess
+                              : AppTheme.textPrimary,
+                          side: BorderSide(
+                            color: perfilCapturado
+                                ? AppTheme.bsSuccessBorder
+                                : AppTheme.borderSubtle,
+                          ),
+                        ),
+                        onPressed: () async {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          final capture =
+                              await showModalBottomSheet<FaceCaptureResult>(
+                            context: ctx,
+                            isScrollControlled: true,
+                            backgroundColor: AppTheme.cardBg,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(20),
+                              ),
+                            ),
+                            builder: (_) => FaceEnrollmentSheet(
+                              workerName: nombreCtrl.text.trim().isEmpty
+                                  ? null
+                                  : nombreCtrl.text.trim(),
+                            ),
+                          );
+                          if (capture != null) {
+                            setSheetState(() {
+                              perfilCapturado = true;
+                              photoBase64 = capture.photoBase64;
+                              faceDescriptor = capture.faceDescriptor;
+                              faceTemplates = capture.faceTemplates;
+                            });
+                          }
+                        },
+                        icon: Icon(
+                          perfilCapturado
+                              ? Icons.verified_rounded
+                              : Icons.face_retouching_natural_rounded,
+                          size: 19,
+                        ),
+                        label: Text(
+                          perfilCapturado
+                              ? 'Biometría facial lista (toca para repetir)'
+                              : 'Capturar 5 fotos faciales (requerido)',
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                if (!formKey.currentState!.validate()) return;
+                                if (!perfilCapturado) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: AppTheme.bsWarning,
+                                      content: const Text(
+                                        'Captura primero el perfil facial del trabajador.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setSheetState(() => saving = true);
+                                try {
+                                  final provider = context.read<AppProvider>();
+                                  await provider.crearEmpleado(
+                                    nombre: nombreCtrl.text,
+                                    puesto: puestoCtrl.text,
+                                    cuadrilla: cuadrillaCtrl.text,
+                                    obraId: provider.activeObra.id,
+                                    perfilFacialRegistrado: true,
+                                    fotoBase64: photoBase64,
+                                    faceDescriptor: faceDescriptor,
+                                    faceTemplates: faceTemplates,
+                                  );
+                                  if (sheetCtx.mounted) {
+                                    Navigator.of(sheetCtx).pop();
+                                  }
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: AppTheme.bsSuccess,
+                                        content: const Text(
+                                          'Trabajador dado de alta correctamente.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  setSheetState(() => saving = false);
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: AppTheme.bsDanger,
+                                        content: Text('Error al guardar: $e'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        child: Text(
+                          saving ? 'Guardando…' : 'Guardar trabajador',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.greenSuccess,
-          content: Text('Empleado registrado en Firestore correctamente.'),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isSavingEmpleado = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.redDanger,
-          content: Text('Error al registrar empleado: $e'),
-        ),
-      );
-    }
+    nombreCtrl.dispose();
+    puestoCtrl.dispose();
+    cuadrillaCtrl.dispose();
   }
 
   Future<void> _pickHora({required bool isEntrada}) async {
@@ -239,17 +345,17 @@ class _CapatazScreenState extends State<CapatazScreen>
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.greenSuccess,
-          content: Text('Coordenadas actualizadas con el GPS actual.'),
+          backgroundColor: AppTheme.bsSuccess,
+          content: const Text('Coordenadas actualizadas con el GPS actual.'),
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.orangeAction,
+          backgroundColor: AppTheme.bsWarning,
           content: Text(
             provider.location.error ??
-                'No se obtuvo señal GPS. Puedes editar las coordenadas manualmente.',
+                'No se obtuvo señal GPS. Puedes editarlas manualmente.',
           ),
         ),
       );
@@ -257,13 +363,14 @@ class _CapatazScreenState extends State<CapatazScreen>
   }
 
   Future<void> _guardarParametrosObra() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final lat = double.tryParse(_latCtrl.text.trim());
     final lng = double.tryParse(_lngCtrl.text.trim());
     if (lat == null || lng == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.redDanger,
-          content: Text('Ingresa coordenadas válidas de latitud y longitud.'),
+          backgroundColor: AppTheme.bsDanger,
+          content: const Text('Ingresa coordenadas válidas de latitud y longitud.'),
         ),
       );
       return;
@@ -285,8 +392,8 @@ class _CapatazScreenState extends State<CapatazScreen>
       setState(() => _isSavingObra = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.greenSuccess,
-          content: Text('Geocerca y horarios actualizados en Firestore.'),
+          backgroundColor: AppTheme.bsSuccess,
+          content: const Text('Parámetros de obra guardados.'),
         ),
       );
     } catch (e) {
@@ -294,7 +401,7 @@ class _CapatazScreenState extends State<CapatazScreen>
       setState(() => _isSavingObra = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.redDanger,
+          backgroundColor: AppTheme.bsDanger,
           content: Text('Error al actualizar obra: $e'),
         ),
       );
@@ -306,8 +413,7 @@ class _CapatazScreenState extends State<CapatazScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor:
-            res.success ? AppTheme.greenSuccess : AppTheme.orangeAction,
+        backgroundColor: res.success ? AppTheme.bsSuccess : AppTheme.bsWarning,
         content: Text(res.message),
       ),
     );
@@ -324,16 +430,22 @@ class _CapatazScreenState extends State<CapatazScreen>
     final provider = context.watch<AppProvider>();
     final obra = provider.activeObra;
     final presentes = provider.trabajadoresPresentesHoyObraActiva;
-    final totalPersonal = provider.empleadosObraActiva.length;
+    final trabajadores = provider.empleadosObraActiva;
     final asistencias = provider.asistenciasObraActiva;
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bool showOfflineException =
+        !provider.isOnline || provider.pendingSyncCount > 0;
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
       drawer: const AppSidePanel(currentRoute: '/capataz'),
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
+        shape: Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -344,6 +456,7 @@ class _CapatazScreenState extends State<CapatazScreen>
                 fontSize: 16.5,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.textPrimary,
+                letterSpacing: -0.2,
               ),
             ),
             Text(
@@ -355,15 +468,25 @@ class _CapatazScreenState extends State<CapatazScreen>
           ],
         ),
         actions: [
+          if (showOfflineException)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Center(
+                child: NetworkStatusBadge(
+                  isOnline: provider.isOnline,
+                  pendingCount: provider.pendingSyncCount,
+                ),
+              ),
+            ),
           IconButton(
-            tooltip: 'Sincronizar con Firestore ahora',
+            tooltip: 'Sincronizar ahora',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
             icon: provider.isSyncing
                 ? SizedBox(
-                    width: 19,
-                    height: 19,
+                    width: 18,
+                    height: 18,
                     child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
+                      strokeWidth: 2,
                       color: AppTheme.textPrimary,
                     ),
                   )
@@ -374,594 +497,90 @@ class _CapatazScreenState extends State<CapatazScreen>
             onPressed: _volverAKiosco,
             icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: NetworkStatusBadge(
-              isOnline: provider.isOnline,
-              pendingCount: provider.pendingSyncCount,
-            ),
-          ),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(icon: Icon(Icons.person_add_alt_1_rounded), text: 'ALTA'),
-            Tab(icon: Icon(Icons.radar_rounded), text: 'GEOCERCA'),
-            Tab(icon: Icon(Icons.fact_check_rounded), text: 'ASISTENCIAS'),
-          ],
-        ),
       ),
       body: Column(
         children: [
-          // Top KPIs Strip (collapses when keyboard is open so form & actions stay clear)
+          // Quiet single-line summary + minimalist 3-way segmented switcher
           if (!keyboardOpen)
-            Container(
-              color: AppTheme.wellBg.withValues(alpha: 0.65),
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-              child: Column(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _KpiTile(
-                          icon: Icons.groups_rounded,
-                          color: AppTheme.greenSuccess,
-                          label: 'Presentes Hoy',
-                          value: '$presentes / $totalPersonal',
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _KpiTile(
-                          icon: provider.isOnline
-                              ? Icons.cloud_done_rounded
-                              : Icons.cloud_off_rounded,
-                          color: provider.pendingSyncCount > 0 ||
-                                  !provider.isOnline
-                              ? AppTheme.orangeAction
-                              : AppTheme.textPrimary,
-                          label: 'Sincronización',
-                          value: provider.pendingSyncCount > 0
-                              ? '${provider.pendingSyncCount} pendientes'
-                              : (provider.isOnline ? 'Al día' : 'Modo Local'),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    'Presentes hoy: $presentes de ${trabajadores.length}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(double.infinity, 44),
-                        backgroundColor: AppTheme.cardBg,
-                        foregroundColor: provider.pendingSyncCount > 0
-                            ? AppTheme.orangeAction
-                            : AppTheme.textPrimary,
-                        side: BorderSide(
-                          color: provider.pendingSyncCount > 0
-                              ? AppTheme.orangeAction
-                              : AppTheme.borderSubtle,
-                          width: 1.3,
-                        ),
-                      ),
-                      onPressed: provider.isSyncing ? null : _sincronizarManual,
-                      icon: provider.isSyncing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync_rounded, size: 19),
-                      label: Text(
-                        provider.isSyncing
-                            ? 'Sincronizando con Firestore...'
-                            : provider.pendingSyncCount > 0
-                                ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
-                                : 'Sincronizar con Cloud Firestore',
-                      ),
+                  const Spacer(),
+                  Text(
+                    '${obra.horaEntrada}–${obra.horaSalida}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
                     ),
                   ),
                 ],
               ),
             ),
 
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                // TAB 1: CREATE Empleado
-                SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Alta de Nuevo Trabajador',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.navyPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Se asignará automáticamente a ${obra.nombre} (${obra.id}).',
-                          style: TextStyle(
-                            color: AppTheme.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _nombreCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            labelText: 'Nombre completo',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
-                          ),
-                          validator: (v) => (v == null || v.trim().length < 3)
-                              ? 'Ingresa el nombre completo'
-                              : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _puestoCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            labelText: 'Puesto (ej. Oficial Albañil, Fierrero)',
-                            prefixIcon: Icon(Icons.work_outline_rounded),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Ingresa el puesto'
-                              : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _cuadrillaCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            labelText: 'Cuadrilla (ej. Cuadrilla A - Obra Negra)',
-                            prefixIcon: Icon(Icons.engineering_outlined),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Ingresa la cuadrilla'
-                              : null,
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Facial Profile Capture Card
-                        Card(
-                          color: _perfilFacialCapturado
-                              ? AppTheme.greenSoft
-                              : Colors.white,
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    if (_capturedPhotoBase64 != null)
-                                      CircleAvatar(
-                                        radius: 26,
-                                        backgroundImage: MemoryImage(
-                                          base64Decode(_capturedPhotoBase64!),
-                                        ),
-                                      )
-                                    else
-                                      CircleAvatar(
-                                        radius: 26,
-                                        backgroundColor: _perfilFacialCapturado
-                                            ? AppTheme.greenSuccess
-                                            : AppTheme.navyPrimary,
-                                        child: Icon(
-                                          _perfilFacialCapturado
-                                              ? Icons.verified_rounded
-                                              : Icons.camera_front_rounded,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _perfilFacialCapturado
-                                                ? 'Perfil facial capturado'
-                                                : 'Foto / Perfil Facial (Requerido)',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 15,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Captura una fotografía frontal o enrolamiento biométrico.',
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              color: AppTheme.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                OutlinedButton.icon(
-                                  onPressed: _capturarPerfilFacial,
-                                  icon: const Icon(Icons.camera_alt_rounded),
-                                  label: Text(
-                                    _perfilFacialCapturado
-                                        ? 'Volver a Capturar Foto Facial'
-                                        : 'Capturar Foto / Perfil Facial',
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.greenSuccess,
-                            minimumSize: const Size(double.infinity, 58),
-                          ),
-                          onPressed:
-                              _isSavingEmpleado ? null : _guardarNuevoEmpleado,
-                          icon: _isSavingEmpleado
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.save_rounded),
-                          label: const Text('GUARDAR TRABAJADOR EN OBRA'),
-                        ),
-                        const Divider(height: 32),
-                        Text(
-                          'Personal en Obra — Mapeo Facial 3D',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.navyPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        ...provider.empleadosObraActiva.map((emp) {
-                          final enrolled = emp.hasFaceDescriptor;
-                          return Card(
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: enrolled
-                                    ? AppTheme.greenSuccess
-                                    : AppTheme.navyPrimary,
-                                child: Text(
-                                  emp.iniciales,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                              title: Text(
-                                emp.nombre,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              subtitle: Text(
-                                enrolled
-                                    ? 'Mapeo estructural activo (${emp.enrolledTemplateCount > 0 ? '${emp.enrolledTemplateCount}x' : '1x'})'
-                                    : 'Sin mapeo facial — toca cámara para enrolar',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: enrolled
-                                      ? AppTheme.greenSuccess
-                                      : AppTheme.orangeAction,
-                                ),
-                              ),
-                              trailing: IconButton(
-                                tooltip: 'Capturar / Actualizar Rostro',
-                                icon: Icon(
-                                  Icons.face_retouching_natural_rounded,
-                                  color: enrolled
-                                      ? AppTheme.greenSuccess
-                                      : AppTheme.navyPrimary,
-                                ),
-                                onPressed: () =>
-                                    _enrolarRostroExistente(emp),
-                              ),
-                            ),
-                          );
-                        }),
-                      ],
-                    ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, keyboardOpen ? 10 : 6, 16, 10),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: AppTheme.wellBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Row(
+                children: [
+                  _CapatazSegment(
+                    label: 'Personal',
+                    selected: _activeSection == 0,
+                    onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _activeSection = 0);
+                    },
                   ),
-                ),
-
-                // TAB 2: UPDATE Geocerca y Horarios
-                SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Geocerca y Horarios de Obra',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.navyPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Configuración activa para ${obra.nombre} (${obra.id}).',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Text(
-                                    'Radio de Geocerca',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.navyPrimary,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '${_radioMetros.round()} metros',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Slider(
-                                value: _radioMetros,
-                                min: 30,
-                                max: 250,
-                                divisions: 22,
-                                activeColor: AppTheme.orangeAction,
-                                label: '${_radioMetros.round()} m',
-                                onChanged: (val) =>
-                                    setState(() => _radioMetros = val),
-                              ),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '30 m',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                  ),
-                                  Text(
-                                    '250 m',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _latCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
-                                signed: true,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'Latitud',
-                                prefixIcon: Icon(Icons.explore_outlined),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _lngCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
-                                signed: true,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'Longitud',
-                                prefixIcon: Icon(Icons.explore_outlined),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: _usarUbicacionActual,
-                        icon: const Icon(Icons.my_location_rounded),
-                        label: const Text('Usar Coordenadas GPS Actuales'),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TimeSelectorCard(
-                              label: 'Hora Entrada',
-                              timeText: _horaEntrada,
-                              icon: Icons.wb_sunny_outlined,
-                              onTap: () => _pickHora(isEntrada: true),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _TimeSelectorCard(
-                              label: 'Hora Salida',
-                              timeText: _horaSalida,
-                              icon: Icons.nights_stay_outlined,
-                              onTap: () => _pickHora(isEntrada: false),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.orangeAction,
-                          minimumSize: const Size(double.infinity, 58),
-                        ),
-                        onPressed:
-                            _isSavingObra ? null : _guardarParametrosObra,
-                        icon: _isSavingObra
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.save_as_rounded),
-                        label: const Text('ACTUALIZAR PARÁMETROS DE OBRA'),
-                      ),
-                    ],
+                  _CapatazSegment(
+                    label: 'Obra',
+                    selected: _activeSection == 1,
+                    onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _activeSection = 1);
+                    },
                   ),
-                ),
-
-                // TAB 3: READ ONLY Asistencias (Anti-Fraude Inmutable)
-                Column(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      color: AppTheme.navyPrimary.withValues(alpha: 0.08),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.lock_outline_rounded,
-                            size: 18,
-                            color: AppTheme.navyPrimary,
-                          ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'REGISTRO INMUTABLE (SOLO LECTURA) — Política anti-fraude: el capataz no puede editar ni eliminar checadas.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.navyPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: asistencias.isEmpty
-                          ? Center(
-                              child: Text(
-                                'Aún no hay asistencias registradas en esta obra.',
-                                style: TextStyle(
-                                  color: AppTheme.textSecondary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.all(14),
-                              itemCount: asistencias.length,
-                              itemBuilder: (context, index) {
-                                final item = asistencias[index];
-                                final fmt = DateFormat('dd/MM/yyyy HH:mm');
-                                final accent = item.esEntrada
-                                    ? AppTheme.greenSuccess
-                                    : AppTheme.orangeAction;
-
-                                return Card(
-                                  child: ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: accent,
-                                      child: Icon(
-                                        item.esEntrada
-                                            ? Icons.login_rounded
-                                            : Icons.logout_rounded,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    title: Text(
-                                      item.empleadoNombre,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      '${item.tipo} • ${fmt.format(item.timestamp)}\n'
-                                      'Dist: ${item.distanciaMetros.toStringAsFixed(1)}m • Facial: ${item.confianzaFacial.toStringAsFixed(1)}% • ${item.estadoSync}',
-                                      style: const TextStyle(fontSize: 12.5),
-                                    ),
-                                    isThreeLine: true,
-                                    // Strictly NO edit/delete trailing buttons!
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ],
+                  _CapatazSegment(
+                    label: 'Asistencias',
+                    selected: _activeSection == 2,
+                    onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _activeSection = 2);
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
+
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: switch (_activeSection) {
+                0 => _buildPersonalSection(trabajadores),
+                1 => _buildObraSection(),
+                _ => _buildAsistenciasSection(asistencias),
+              },
+            ),
+          ),
+
           KeyboardSafeActionBar(
-            label: 'Cerrar Sesión y Volver al Inicio',
-            compactLabel: 'Cerrar Sesión',
+            label: 'Cerrar sesión',
+            compactLabel: 'Cerrar sesión',
             icon: Icons.logout_rounded,
             destructive: true,
             isKeyboardOpen: keyboardOpen,
@@ -971,66 +590,383 @@ class _CapatazScreenState extends State<CapatazScreen>
       ),
     );
   }
-}
 
-class _KpiTile extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String label;
-  final String value;
-
-  const _KpiTile({
-    required this.icon,
-    required this.color,
-    required this.label,
-    required this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
+  Widget _buildPersonalSection(List<EmpleadoModel> trabajadores) {
+    return ListView(
+      key: const ValueKey('capataz_personal'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        ElevatedButton.icon(
+          onPressed: _abrirAltaTrabajadorSheet,
+          icon: const Icon(Icons.person_add_alt_1_rounded, size: 19),
+          label: const Text('Nuevo trabajador'),
+        ),
+        const SizedBox(height: 14),
+        if (trabajadores.isEmpty)
+          BsCard(
+            body: Text(
+              'Aún no hay personal registrado en esta obra.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppTheme.textSecondary),
             ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          )
+        else
+          BsCard(
+            bodyPadding: EdgeInsets.zero,
+            body: Column(
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textSecondary,
+                for (int i = 0; i < trabajadores.length; i++) ...[
+                  if (i > 0) const Divider(),
+                  _buildWorkerRow(trabajadores[i]),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildWorkerRow(EmpleadoModel emp) {
+    final enrolled = emp.hasFaceDescriptor;
+    Widget avatar;
+    if (emp.fotoBase64 != null && emp.fotoBase64!.isNotEmpty) {
+      try {
+        avatar = CircleAvatar(
+          radius: 20,
+          backgroundImage: MemoryImage(base64Decode(emp.fotoBase64!)),
+        );
+      } catch (_) {
+        avatar = _initialsCircle(emp.iniciales);
+      }
+    } else {
+      avatar = _initialsCircle(emp.iniciales);
+    }
+
+    return InkWell(
+      onTap: () => _enrolarRostroExistente(emp),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            avatar,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    emp.nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
                   ),
+                  Text(
+                    '${emp.puesto} · ${emp.cuadrilla}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (!enrolled)
+              const BsBadge(text: 'Sin rostro', variant: BsVariant.warning)
+            else
+              Icon(
+                Icons.face_retouching_natural_rounded,
+                size: 19,
+                color: AppTheme.bsAccent,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _initialsCircle(String initials) {
+    return CircleAvatar(
+      radius: 20,
+      backgroundColor: AppTheme.wellBg,
+      child: Text(
+        initials,
+        style: TextStyle(
+          color: AppTheme.textPrimary,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildObraSection() {
+    return SingleChildScrollView(
+      key: const ValueKey('capataz_obra'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BsCard(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Radio de geocerca',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    BsBadge(
+                      text: '${_radioMetros.round()} m',
+                      variant: BsVariant.dark,
+                    ),
+                  ],
                 ),
-                Text(
-                  value,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900,
-                    color: color,
-                  ),
+                Slider(
+                  value: _radioMetros,
+                  min: 30,
+                  max: 250,
+                  divisions: 22,
+                  activeColor: AppTheme.bsAccent,
+                  onChanged: (val) => setState(() => _radioMetros = val),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _latCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
+                        ),
+                        decoration: const InputDecoration(labelText: 'Latitud'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _lngCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
+                        ),
+                        decoration:
+                            const InputDecoration(labelText: 'Longitud'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _usarUbicacionActual,
+                  icon: const Icon(Icons.my_location_rounded, size: 17),
+                  label: const Text('Usar ubicación GPS actual'),
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _TimeSelectorCard(
+                  label: 'Entrada',
+                  timeText: _horaEntrada,
+                  icon: Icons.wb_sunny_outlined,
+                  onTap: () => _pickHora(isEntrada: true),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TimeSelectorCard(
+                  label: 'Salida',
+                  timeText: _horaSalida,
+                  icon: Icons.nights_stay_outlined,
+                  onTap: () => _pickHora(isEntrada: false),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _isSavingObra ? null : _guardarParametrosObra,
+            icon: _isSavingObra
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppTheme.inkOnDark,
+                    ),
+                  )
+                : const Icon(Icons.check_rounded, size: 19),
+            label: const Text('Guardar cambios'),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAsistenciasSection(List<AsistenciaModel> asistencias) {
+    final fmt = DateFormat('dd MMM · HH:mm');
+    return ListView(
+      key: const ValueKey('capataz_asistencias'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10, left: 2),
+          child: Row(
+            children: [
+              Icon(
+                Icons.lock_outline_rounded,
+                size: 14,
+                color: AppTheme.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Solo lectura · Registro inmutable',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (asistencias.isEmpty)
+          BsCard(
+            body: Text(
+              'Aún no hay registros de asistencia en esta obra.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppTheme.textSecondary),
+            ),
+          )
+        else
+          BsCard(
+            bodyPadding: EdgeInsets.zero,
+            body: Column(
+              children: [
+                for (int i = 0; i < asistencias.length; i++) ...[
+                  if (i > 0) const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: asistencias[i].esEntrada
+                                ? AppTheme.bsSuccessSoft
+                                : AppTheme.bsWarningSoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            asistencias[i].esEntrada
+                                ? Icons.login_rounded
+                                : Icons.logout_rounded,
+                            size: 18,
+                            color: asistencias[i].esEntrada
+                                ? AppTheme.bsSuccess
+                                : AppTheme.bsWarning,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                asistencias[i].empleadoNombre,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                '${asistencias[i].tipo} · ${fmt.format(asistencias[i].timestamp)} · ${asistencias[i].distanciaMetros.toStringAsFixed(0)} m',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (asistencias[i].hasPendingWrites)
+                          const BsBadge(
+                            text: 'Pendiente',
+                            variant: BsVariant.warning,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CapatazSegment extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _CapatazSegment({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.cardBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: selected ? AppTheme.bsShadowSm : null,
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1051,40 +987,44 @@ class _TimeSelectorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 18, color: AppTheme.navyPrimary),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textSecondary,
-                    ),
+    return TactileScale(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.cardBg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.borderSubtle),
+          boxShadow: AppTheme.bsShadowSm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: AppTheme.textSecondary),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textSecondary,
                   ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                timeText,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.navyPrimary,
                 ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              timeText,
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+                letterSpacing: -0.3,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

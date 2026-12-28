@@ -10,6 +10,7 @@ class GeofenceBanner extends StatelessWidget {
   final bool isSimulated;
   final bool isRefreshing;
   final String? locationError;
+  final bool showTestHint;
   final VoidCallback onRefresh;
 
   const GeofenceBanner({
@@ -20,6 +21,7 @@ class GeofenceBanner extends StatelessWidget {
     required this.isSimulated,
     required this.isRefreshing,
     required this.locationError,
+    this.showTestHint = false,
     required this.onRefresh,
   });
 
@@ -54,7 +56,9 @@ class GeofenceBanner extends StatelessWidget {
       icon = Icons.gps_off_rounded;
       title = 'Sin señal GPS fija';
       subtitle = locationError ??
-          'Activa el GPS o habilita "Simular GPS en Obra" para pruebas.';
+          (showTestHint
+              ? 'Activa el GPS o habilita "Simular GPS en Obra" para pruebas.'
+              : 'Activa el GPS para validar tu ubicación en obra.');
     }
 
     return Padding(

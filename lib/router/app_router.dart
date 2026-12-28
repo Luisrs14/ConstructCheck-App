@@ -28,13 +28,13 @@ class AppRouter {
 
         if (location.startsWith('/admin')) {
           if (role != UserRole.admin) {
-            return '/login?rol=admin';
+            return '/';
           }
         }
 
         if (location.startsWith('/capataz')) {
-          if (role != UserRole.capataz && role != UserRole.admin) {
-            return '/login?rol=capataz';
+          if (role != UserRole.capataz) {
+            return '/';
           }
         }
 

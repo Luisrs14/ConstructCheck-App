@@ -207,8 +207,8 @@ class AppSidePanel extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
                 children: [
-                  // 1. APPEARANCE (Cosmic Light / Dusk)
-                  const _SectionLabel(label: 'TEMA VISUAL'),
+                  // 1. APPEARANCE (Cosmic Light / Dusk) + MODE (Producción / Prueba)
+                  const _SectionLabel(label: 'PREFERENCIAS'),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(4),
@@ -238,6 +238,59 @@ class AppSidePanel extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceBg,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.science_outlined,
+                          size: 17,
+                          color: provider.isTestMode
+                              ? AppTheme.bsWarning
+                              : AppTheme.textSecondary,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Modo prueba',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                provider.isTestMode
+                                    ? 'GPS simulado y cuentas demo activos'
+                                    : 'Modo producción limpio',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch.adaptive(
+                          value: provider.isTestMode,
+                          activeTrackColor: AppTheme.bsWarning,
+                          onChanged: provider.setTestMode,
+                        ),
+                      ],
+                    ),
+                  ),
 
                   const SizedBox(height: 18),
 
@@ -248,8 +301,8 @@ class AppSidePanel extends StatelessWidget {
                     _PanelTile(
                       icon: Icons.home_outlined,
                       iconColor: AppTheme.bsAccent,
-                      title: 'Inicio',
-                      subtitle: 'Volver a la pantalla principal',
+                      title: 'Inicio de sesión',
+                      subtitle: 'Cambiar de perfil en la pantalla inicial',
                       onTap: () {
                         FocusManager.instance.primaryFocus?.unfocus();
                         Navigator.of(context).pop();
@@ -271,35 +324,12 @@ class AppSidePanel extends StatelessWidget {
                       },
                     ),
                     _PanelTile(
-                      icon: Icons.swap_horiz_rounded,
-                      iconColor: AppTheme.bsWarning,
-                      title: 'Cambiar de sesión',
-                      subtitle: 'Iniciar sesión con otra cuenta',
-                      onTap: () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        Navigator.of(context).pop();
-                        context.push('/login');
-                      },
-                    ),
-                    _PanelTile(
                       icon: Icons.logout_rounded,
                       iconColor: AppTheme.bsDanger,
                       title: 'Cerrar sesión',
                       subtitle: 'Salir de ${role.label}',
                       danger: true,
                       onTap: () => _handleLogout(context),
-                    ),
-                  ] else ...[
-                    _PanelTile(
-                      icon: Icons.login_rounded,
-                      iconColor: AppTheme.bsAccent,
-                      title: 'Cambiar de sesión',
-                      subtitle: 'Acceder como Capataz o Administrador',
-                      onTap: () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        Navigator.of(context).pop();
-                        context.push('/login');
-                      },
                     ),
                   ],
 
@@ -388,34 +418,36 @@ class AppSidePanel extends StatelessWidget {
                             },
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        const Divider(),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.science_outlined,
-                              size: 17,
-                              color: AppTheme.textSecondary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Simular GPS en Obra',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textPrimary,
+                        if (provider.isTestMode) ...[
+                          const SizedBox(height: 8),
+                          const Divider(),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.gps_fixed_rounded,
+                                size: 17,
+                                color: AppTheme.bsWarning,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Simular GPS en Obra',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Switch.adaptive(
-                              value: provider.simulateGpsInObra,
-                              activeTrackColor: AppTheme.bsAccent,
-                              onChanged: provider.toggleSimulateGps,
-                            ),
-                          ],
-                        ),
+                              Switch.adaptive(
+                                value: provider.simulateGpsInObra,
+                                activeTrackColor: AppTheme.bsAccent,
+                                onChanged: provider.toggleSimulateGps,
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -458,7 +490,7 @@ class AppSidePanel extends StatelessWidget {
                 border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
               ),
               child: Text(
-                'ConstructCheck v2.6 · ${provider.themeName}',
+                'ConstructCheck v2.7 · ${provider.isTestMode ? 'Modo prueba' : 'Producción'}',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11.5,

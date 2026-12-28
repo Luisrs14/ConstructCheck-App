@@ -14,6 +14,7 @@ class LocalCacheService {
   static const String _keySimulateGps = 'cc_simulate_gps';
   static const String _keyDemoPasswords = 'cc_demo_passwords';
   static const String _keyThemeDusk = 'cc_theme_dusk';
+  static const String _keyTestMode = 'cc_test_mode';
 
   /// Precomputed SHA-256 digest of default site PIN (never stored in plaintext).
   static const String _defaultPinSha256 =
@@ -118,6 +119,17 @@ class LocalCacheService {
   Future<void> saveIsDuskTheme(bool isDusk) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyThemeDusk, isDusk);
+  }
+
+  /// Defaults to `false` (Production Mode). Users can toggle Test Mode inside the Side Panel.
+  Future<bool> loadTestMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyTestMode) ?? false;
+  }
+
+  Future<void> saveTestMode(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyTestMode, enabled);
   }
 
   /// Stores test-mode passwords locally so the demo login screen can display them.

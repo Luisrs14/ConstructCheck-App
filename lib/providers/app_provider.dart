@@ -34,6 +34,7 @@ class AppProvider extends ChangeNotifier {
   bool _isOnline = true;
   bool _isSyncing = false;
   bool _isDuskTheme = false;
+  bool _isTestMode = false;
   bool _simulateGpsInObra = false;
   bool _isRefreshingLocation = false;
   UserRole _currentRole = UserRole.kiosco;
@@ -64,8 +65,9 @@ class AppProvider extends ChangeNotifier {
   bool get isOnline => _isOnline;
   bool get isSyncing => _isSyncing;
   bool get isDuskTheme => _isDuskTheme;
+  bool get isTestMode => _isTestMode;
   String get themeName => _isDuskTheme ? 'Dusk' : 'Cosmic Light';
-  bool get simulateGpsInObra => _simulateGpsInObra;
+  bool get simulateGpsInObra => _isTestMode && _simulateGpsInObra;
   bool get isRefreshingLocation => _isRefreshingLocation;
   UserRole get currentRole => _currentRole;
   String get currentIdentity => _currentIdentity;
@@ -111,15 +113,15 @@ class AppProvider extends ChangeNotifier {
     return _asistencias.where((a) => a.pendienteAuditoria).length;
   }
 
-  /// Effective latitude (returns obra coordinates when GPS simulation is ON).
+  /// Effective latitude (returns obra coordinates only when Test Mode & GPS simulation are ON).
   double? get effectiveLatitud {
-    if (_simulateGpsInObra) return activeObra.latitud;
+    if (simulateGpsInObra) return activeObra.latitud;
     return _location.latitud;
   }
 
-  /// Effective longitude (returns obra coordinates when GPS simulation is ON).
+  /// Effective longitude (returns obra coordinates only when Test Mode & GPS simulation are ON).
   double? get effectiveLongitud {
-    if (_simulateGpsInObra) return activeObra.longitud;
+    if (simulateGpsInObra) return activeObra.longitud;
     return _location.longitud;
   }
 
@@ -205,7 +207,8 @@ class AppProvider extends ChangeNotifier {
     await cacheService.ensureDefaultPinHash();
     _isDuskTheme = await cacheService.loadIsDuskTheme();
     AppTheme.setDusk(_isDuskTheme);
-    _simulateGpsInObra = await cacheService.loadSimulateGps();
+    _isTestMode = await cacheService.loadTestMode();
+    _simulateGpsInObra = _isTestMode ? await cacheService.loadSimulateGps() : false;
     _demoPasswords = await cacheService.loadDemoPasswords();
 
     final cachedObras = await cacheService.loadObras();
@@ -314,7 +317,19 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setTestMode(bool enabled) async {
+    if (_isTestMode == enabled) return;
+    _isTestMode = enabled;
+    if (!enabled && _simulateGpsInObra) {
+      _simulateGpsInObra = false;
+      await cacheService.saveSimulateGps(false);
+    }
+    notifyListeners();
+    await cacheService.saveTestMode(enabled);
+  }
+
   Future<void> toggleSimulateGps(bool enabled) async {
+    if (!_isTestMode && enabled) return;
     _simulateGpsInObra = enabled;
     await cacheService.saveSimulateGps(enabled);
     notifyListeners();
@@ -337,15 +352,22 @@ class AppProvider extends ChangeNotifier {
     return result;
   }
 
-  Future<AuthResult> loginWithEmailPassword(String email, String password) async {
+  Future<AuthResult> loginWithEmailPassword(
+    String email,
+    String password, {
+    UserRole? expectedRole,
+  }) async {
     final result = await authService.signInWithEmailPassword(
       email: email,
       password: password,
+      expectedRole: expectedRole,
     );
     if (result.success) {
       _currentRole = result.role;
       _currentIdentity = result.displayIdentity ?? email;
-      await saveDemoPassword(email, password);
+      if (_isTestMode) {
+        await saveDemoPassword(email, password);
+      }
       notifyListeners();
     }
     return result;

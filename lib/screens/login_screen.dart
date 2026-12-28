@@ -72,15 +72,23 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submitEmail() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
+    final expectedRole = widget.initialRole == 'admin'
+        ? UserRole.admin
+        : widget.initialRole == 'capataz'
+            ? UserRole.capataz
+            : null;
+
     final provider = context.read<AppProvider>();
     final result = await provider.loginWithEmailPassword(
       _emailController.text,
       _passwordController.text,
+      expectedRole: expectedRole,
     );
 
     if (!mounted) return;
@@ -89,7 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (result.success) {
       if (result.role == UserRole.admin) {
         context.go('/admin');
-      } else {
+      } else if (result.role == UserRole.capataz) {
         context.go('/capataz');
       }
     } else {
@@ -394,12 +402,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               onSubmitted: (_) => _submitPin(),
                             ),
-                            const SizedBox(height: 12),
-                            const BsAlert(
-                              variant: BsVariant.info,
-                              icon: Icons.info_outline_rounded,
-                              message: 'PIN de prueba configurado: 123456',
-                            ),
+                            if (provider.isTestMode) ...[
+                              const SizedBox(height: 12),
+                              const BsAlert(
+                                variant: BsVariant.warning,
+                                icon: Icons.science_outlined,
+                                message: 'PIN de prueba configurado: 123456',
+                              ),
+                            ],
                             const SizedBox(height: 16),
                             ElevatedButton.icon(
                               onPressed: _isLoading ? null : _submitPin,
@@ -442,7 +452,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Autentícate con tu cuenta de Firebase asignada.',
+                                  'Autentícate con tu cuenta asignada.',
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: AppTheme.textSecondary,
@@ -463,7 +473,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   keyboardType: TextInputType.emailAddress,
                                   textInputAction: TextInputAction.next,
                                   decoration: const InputDecoration(
-                                    hintText: 'admin@constructcheck.mx',
+                                    hintText: 'usuario@constructcheck.mx',
                                     prefixIcon:
                                         Icon(Icons.email_outlined, size: 19),
                                   ),
@@ -521,52 +531,54 @@ class _LoginScreenState extends State<LoginScreen> {
                                           Icons.verified_user_outlined,
                                           size: 18,
                                         ),
-                                  label: const Text('Autenticar con Firebase'),
+                                  label: const Text('Iniciar sesión'),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 14),
-                          BsCard(
-                            bodyPadding: EdgeInsets.zero,
-                            header: Row(
-                              children: [
-                                Icon(
-                                  Icons.science_outlined,
-                                  size: 16,
-                                  color: AppTheme.textSecondary,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'Modo prueba: perfiles y contraseñas',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.textPrimary,
+                          if (provider.isTestMode) ...[
+                            const SizedBox(height: 14),
+                            BsCard(
+                              bodyPadding: EdgeInsets.zero,
+                              header: Row(
+                                children: [
+                                  Icon(
+                                    Icons.science_outlined,
+                                    size: 16,
+                                    color: AppTheme.textSecondary,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Modo prueba: perfiles y contraseñas',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              body: Column(
+                                children: [
+                                  _buildDemoAccountTile(
+                                    roleLabel: 'Admin',
+                                    email: 'admin@constructcheck.mx',
+                                    password: provider.demoPasswords[
+                                        'admin@constructcheck.mx'],
+                                    badgeVariant: BsVariant.dark,
+                                  ),
+                                  const Divider(),
+                                  _buildDemoAccountTile(
+                                    roleLabel: 'Capataz',
+                                    email: 'capataz@constructcheck.mx',
+                                    password: provider.demoPasswords[
+                                        'capataz@constructcheck.mx'],
+                                    badgeVariant: BsVariant.primary,
+                                  ),
+                                ],
+                              ),
                             ),
-                            body: Column(
-                              children: [
-                                _buildDemoAccountTile(
-                                  roleLabel: 'Admin',
-                                  email: 'admin@constructcheck.mx',
-                                  password: provider
-                                      .demoPasswords['admin@constructcheck.mx'],
-                                  badgeVariant: BsVariant.dark,
-                                ),
-                                const Divider(),
-                                _buildDemoAccountTile(
-                                  roleLabel: 'Capataz',
-                                  email: 'capataz@constructcheck.mx',
-                                  password: provider.demoPasswords[
-                                      'capataz@constructcheck.mx'],
-                                  badgeVariant: BsVariant.primary,
-                                ),
-                              ],
-                            ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
