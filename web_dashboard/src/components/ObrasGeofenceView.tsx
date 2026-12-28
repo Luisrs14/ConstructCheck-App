@@ -1,0 +1,764 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { addDoc, collection, doc, setDoc, Timestamp } from 'firebase/firestore';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Maximize2,
+  Minimize2,
+  Satellite,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { db } from '../firebase';
+import type { Obra, WebUser } from '../types';
+
+interface ObrasGeofenceViewProps {
+  user: WebUser;
+  obras: Obra[];
+}
+
+const DEFAULT_COORDS = {
+  lat: 20.5881,
+  lng: -100.3899,
+};
+
+const PIN_ICON = L.divIcon({
+  className: 'cc-leaflet-pin',
+  html: `<div style="width:28px;height:28px;border-radius:999px;background:#ef4444;border:3px solid #ffffff;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;">
+    <div style="width:8px;height:8px;border-radius:999px;background:#ffffff;"></div>
+  </div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+});
+
+export function ObrasGeofenceView({ user, obras }: ObrasGeofenceViewProps) {
+  const isAdmin = user.role === 'admin';
+
+  const [selectedObraId, setSelectedObraId] = useState<string>(
+    () => obras[0]?.id ?? 'obra_01',
+  );
+  const selectedObra = useMemo(
+    () => obras.find((o) => o.id === selectedObraId) ?? obras[0] ?? null,
+    [obras, selectedObraId],
+  );
+
+  // Editable form state
+  const [nombre, setNombre] = useState(selectedObra?.nombre ?? 'Residencial El Marqués');
+  const [lat, setLat] = useState<number>(selectedObra?.latitud ?? DEFAULT_COORDS.lat);
+  const [lng, setLng] = useState<number>(selectedObra?.longitud ?? DEFAULT_COORDS.lng);
+  const [radioMetros, setRadioMetros] = useState<number>(selectedObra?.radioMetros ?? 100);
+  const [horaEntrada, setHoraEntrada] = useState<string>(selectedObra?.horaEntrada ?? '08:00');
+  const [horaSalida, setHoraSalida] = useState<string>(selectedObra?.horaSalida ?? '17:00');
+
+  // Map UI controls
+  const [satelliteMode, setSatelliteMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [mapNote, setMapNote] = useState<string | null>(null);
+
+  // Save & confirmation pop-up
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
+  // Leaflet refs
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markerRef = useRef<L.Marker | null>(null);
+  const circleRef = useRef<L.Circle | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+
+  // Sync form when selected obra changes
+  useEffect(() => {
+    if (!selectedObra) return;
+    setSelectedObraId(selectedObra.id);
+    setNombre(selectedObra.nombre);
+    setLat(selectedObra.latitud);
+    setLng(selectedObra.longitud);
+    setRadioMetros(selectedObra.radioMetros);
+    setHoraEntrada(selectedObra.horaEntrada);
+    setHoraSalida(selectedObra.horaSalida);
+  }, [selectedObra?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (!el || mapRef.current) return;
+
+    const map = L.map(el, {
+      center: [lat, lng],
+      zoom: 16,
+      zoomControl: true,
+    });
+
+    const initialLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    }).addTo(map);
+
+    const circle = L.circle([lat, lng], {
+      radius: radioMetros,
+      color: '#6366f1',
+      fillColor: '#6366f1',
+      fillOpacity: 0.18,
+      weight: 2,
+    }).addTo(map);
+
+    const marker = L.marker([lat, lng], {
+      icon: PIN_ICON,
+      draggable: true,
+    }).addTo(map);
+
+    marker.on('dragend', () => {
+      const pos = marker.getLatLng();
+      setLat(Number(pos.lat.toFixed(6)));
+      setLng(Number(pos.lng.toFixed(6)));
+    });
+
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      setLat(Number(e.latlng.lat.toFixed(6)));
+      setLng(Number(e.latlng.lng.toFixed(6)));
+    });
+
+    mapRef.current = map;
+    markerRef.current = marker;
+    circleRef.current = circle;
+    tileLayerRef.current = initialLayer;
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      markerRef.current = null;
+      circleRef.current = null;
+      tileLayerRef.current = null;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep marker, circle, and camera synced with lat/lng/radius
+  useEffect(() => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    markerRef.current?.setLatLng([lat, lng]);
+    circleRef.current?.setLatLng([lat, lng]);
+    circleRef.current?.setRadius(Math.max(30, Math.min(1000, radioMetros)));
+    if (mapRef.current) {
+      const curr = mapRef.current.getCenter();
+      if (Math.abs(curr.lat - lat) > 0.0005 || Math.abs(curr.lng - lng) > 0.0005) {
+        mapRef.current.panTo([lat, lng], { animate: true });
+      }
+    }
+  }, [lat, lng, radioMetros]);
+
+  // Switch tile layer between OSM and Esri Satellite
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    const url = satelliteMode
+      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution = satelliteMode
+      ? 'Tiles &copy; Esri'
+      : '&copy; OpenStreetMap';
+    tileLayerRef.current = L.tileLayer(url, { maxZoom: 19, attribution }).addTo(map);
+  }, [satelliteMode]);
+
+  // Invalidate map size cleanly when toggling fullscreen mode
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      mapRef.current?.invalidateSize();
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        mapRef.current?.setView([lat, lng], mapRef.current.getZoom(), { animate: false });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [isFullscreen, lat, lng]);
+
+  // Escape key closes fullscreen or confirmation modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showConfirmModal) {
+          setShowConfirmModal(false);
+        } else if (isFullscreen) {
+          setIsFullscreen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen, showConfirmModal]);
+
+  const handleSearchAddress = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const q = searchQuery.trim();
+    if (q.length < 3) return;
+    setSearching(true);
+    setMapNote(null);
+    try {
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`,
+      );
+      if (resp.ok) {
+        const list = (await resp.json()) as Array<{
+          lat: string;
+          lon: string;
+          display_name?: string;
+        }>;
+        if (list.length > 0) {
+          const nextLat = Number(Number(list[0].lat).toFixed(6));
+          const nextLng = Number(Number(list[0].lon).toFixed(6));
+          if (Number.isFinite(nextLat) && Number.isFinite(nextLng)) {
+            setLat(nextLat);
+            setLng(nextLng);
+            mapRef.current?.setView([nextLat, nextLng], 16.5, { animate: true });
+            setMapNote(list[0].display_name ?? 'Ubicación encontrada.');
+            setSearching(false);
+            return;
+          }
+        }
+      }
+      setMapNote(`Sin resultados para "${q}".`);
+    } catch {
+      setMapNote('No se pudo buscar la dirección en este momento.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleUseRealLocation = () => {
+    if (!navigator.geolocation) {
+      setMapNote('Tu navegador no soporta geolocalización GPS.');
+      return;
+    }
+    setLocatingGps(true);
+    setMapNote('Obteniendo tu ubicación real…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextLat = Number(pos.coords.latitude.toFixed(6));
+        const nextLng = Number(pos.coords.longitude.toFixed(6));
+        setLat(nextLat);
+        setLng(nextLng);
+        mapRef.current?.setView([nextLat, nextLng], 17, { animate: true });
+        setMapNote(`Ubicación real aplicada (${nextLat}, ${nextLng}).`);
+        setLocatingGps(false);
+      },
+      (err) => {
+        setMapNote(
+          err.code === err.PERMISSION_DENIED
+            ? 'Permiso de ubicación denegado en el navegador.'
+            : 'No se pudo obtener tu ubicación GPS ahora.',
+        );
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
+  };
+
+  const hasChanges = useMemo(() => {
+    if (!selectedObra) return true;
+    return (
+      nombre.trim() !== selectedObra.nombre ||
+      Math.abs(lat - selectedObra.latitud) > 0.000005 ||
+      Math.abs(lng - selectedObra.longitud) > 0.000005 ||
+      Math.round(radioMetros) !== Math.round(selectedObra.radioMetros) ||
+      horaEntrada !== selectedObra.horaEntrada ||
+      horaSalida !== selectedObra.horaSalida
+    );
+  }, [selectedObra, nombre, lat, lng, radioMetros, horaEntrada, horaSalida]);
+
+  const handleOpenConfirm = () => {
+    setFeedback(null);
+    if (!nombre.trim()) {
+      setFeedback({ kind: 'error', text: 'Ingresa un nombre válido para la obra.' });
+      return;
+    }
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      setFeedback({ kind: 'error', text: 'Las coordenadas de latitud o longitud no son válidas.' });
+      return;
+    }
+    setShowConfirmModal(true);
+  };
+
+  const handleConfirmSave = async () => {
+    if (!selectedObra) return;
+    setSaving(true);
+    setFeedback(null);
+
+    const safeRadius = Math.max(30, Math.min(1000, Math.round(radioMetros)));
+    const safeEntrada = horaEntrada.trim() || '08:00';
+    const safeSalida = horaSalida.trim() || '17:00';
+
+    try {
+      if (isAdmin) {
+        await setDoc(
+          doc(db, 'obras', selectedObra.id),
+          {
+            id: selectedObra.id,
+            nombre: nombre.trim(),
+            latitud: Number(lat.toFixed(6)),
+            longitud: Number(lng.toFixed(6)),
+            radioMetros: safeRadius,
+            horaEntrada: safeEntrada,
+            horaSalida: safeSalida,
+          },
+          { merge: true },
+        );
+        setShowConfirmModal(false);
+        setFeedback({
+          kind: 'success',
+          text: `Ubicación de Check-In y geocerca de "${nombre.trim()}" actualizadas de inmediato.`,
+        });
+      } else {
+        await addDoc(collection(db, 'solicitudes_cambio'), {
+          tipo: 'OBRA_CONFIG',
+          obraId: selectedObra.id,
+          targetId: selectedObra.id,
+          obraNombre: selectedObra.nombre,
+          resumen: `Propuesta desde Dev: nueva ubicación (${lat.toFixed(5)}, ${lng.toFixed(5)}) · ${safeRadius} m · ${safeEntrada}–${safeSalida}`,
+          datosAnteriores: {
+            latitud: selectedObra.latitud,
+            longitud: selectedObra.longitud,
+            radioMetros: selectedObra.radioMetros,
+            horaEntrada: selectedObra.horaEntrada,
+            horaSalida: selectedObra.horaSalida,
+          },
+          datosPropuestos: {
+            nombre: nombre.trim(),
+            latitud: Number(lat.toFixed(6)),
+            longitud: Number(lng.toFixed(6)),
+            radioMetros: safeRadius,
+            horaEntrada: safeEntrada,
+            horaSalida: safeSalida,
+          },
+          solicitadoPor: user.displayName,
+          solicitadoPorUid: user.uid,
+          estado: 'PENDIENTE',
+          fechaSolicitud: Timestamp.now(),
+        });
+        setShowConfirmModal(false);
+        setFeedback({
+          kind: 'success',
+          text: 'Propuesta enviada a Aprobaciones. Solo el Administrador puede aplicar el cambio directo.',
+        });
+      }
+    } catch (err) {
+      setShowConfirmModal(false);
+      setFeedback({
+        kind: 'error',
+        text: `No se pudo guardar el cambio (${err instanceof Error ? err.message : 'Error de permisos'}).`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+
+  return (
+    <div className="geo-page">
+      {feedback && (
+        <div className={feedback.kind === 'success' ? 'alert-success' : 'alert-error'}>
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Role banner */}
+      <div className="card geo-header-card">
+        <div className="geo-header-row">
+          <div className="geo-header-info">
+            <div className="geo-icon-badge">
+              <MapPin size={18} aria-hidden="true" />
+            </div>
+            <div>
+              <h3>Ubicación de Check-In y Geocerca</h3>
+              <p className="cell-muted">
+                {isAdmin
+                  ? 'Como Administrador puedes modificar la ubicación de Check-In directamente (con ventana de confirmación).'
+                  : 'Desde el perfil Dev puedes ubicar la nueva geocerca y enviarla a Aprobaciones para que el Administrador la autorice.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="geo-obra-select-wrap">
+            <label htmlFor="geo-obra-select" className="cell-muted">
+              Obra activa
+            </label>
+            <select
+              id="geo-obra-select"
+              className="input input-auto"
+              value={selectedObra?.id ?? ''}
+              onChange={(e) => setSelectedObraId(e.target.value)}
+            >
+              {obras.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.nombre} ({o.radioMetros} m)
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Split Layout: Map + Controls */}
+      <div className="geo-layout">
+        {/* Interactive Map Card (supports seamless Fullscreen expansion with GPS button ALWAYS visible) */}
+        <div className={`card geo-map-card ${isFullscreen ? 'geo-map-fullscreen' : ''}`}>
+          <div className="geo-map-toolbar">
+            <form className="geo-search-form" onSubmit={(e) => void handleSearchAddress(e)}>
+              <Search size={16} aria-hidden="true" className="geo-search-icon" />
+              <input
+                type="text"
+                className="input geo-search-input"
+                placeholder="Buscar calle, colonia o ciudad…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <button type="submit" className="btn btn-outline" disabled={searching}>
+                {searching ? 'Buscando…' : 'Buscar'}
+              </button>
+            </form>
+
+            <div className="geo-toolbar-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={handleUseRealLocation}
+                disabled={locatingGps}
+                title="Centrar en mi ubicación real (GPS)"
+              >
+                <LocateFixed size={15} aria-hidden="true" />
+                <span>{locatingGps ? 'Ubicando…' : 'Mi ubicación real'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setSatelliteMode((prev) => !prev)}
+                title={satelliteMode ? 'Cambiar a vista de calles' : 'Cambiar a vista satelital'}
+              >
+                {satelliteMode ? (
+                  <>
+                    <Layers size={15} aria-hidden="true" /> Calles
+                  </>
+                ) : (
+                  <>
+                    <Satellite size={15} aria-hidden="true" /> Satélite
+                  </>
+                )}
+              </button>
+
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline"
+                title="Abrir coordenadas en Google Maps"
+              >
+                <ExternalLink size={15} aria-hidden="true" /> Maps
+              </a>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                title={isFullscreen ? 'Salir de pantalla completa' : 'Ver mapa en pantalla completa'}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 size={15} aria-hidden="true" /> Cerrar pantalla completa
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 size={15} aria-hidden="true" /> Pantalla completa
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {mapNote && <div className="geo-map-note">{mapNote}</div>}
+
+          <div
+            className={`geo-map-viewport ${satelliteMode ? 'geo-map-satellite' : 'geo-map-streets'}`}
+          >
+            <div ref={mapContainerRef} className="geo-leaflet-host" />
+
+            <div className="geo-map-pill">
+              Haz clic o arrastra el pin · Radio {Math.round(radioMetros)} m
+            </div>
+
+            {/* Floating real-GPS button inside viewport — ALWAYS visible in compact AND fullscreen */}
+            <button
+              type="button"
+              className="geo-floating-gps-btn"
+              onClick={handleUseRealLocation}
+              disabled={locatingGps}
+              title="Mostrar mi ubicación real (GPS)"
+              aria-label="Mostrar mi ubicación real"
+            >
+              <LocateFixed size={18} aria-hidden="true" />
+            </button>
+          </div>
+
+          {isFullscreen && (
+            <div className="geo-fullscreen-footer">
+              <span className="mono-code">
+                {lat.toFixed(6)}, {lng.toFixed(6)} · {Math.round(radioMetros)} m
+              </span>
+              <div className="action-group">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={handleUseRealLocation}
+                  disabled={locatingGps}
+                >
+                  <LocateFixed size={15} aria-hidden="true" />
+                  {locatingGps ? 'Ubicando…' : 'Mi ubicación real'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setIsFullscreen(false);
+                    handleOpenConfirm();
+                  }}
+                >
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                  {isAdmin ? 'Guardar ubicación' : 'Enviar a aprobación'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Side Parameters Form */}
+        <div className="card geo-form-card">
+          <h3>Parámetros de Check-In</h3>
+          <p className="cell-muted">
+            Ajusta el perímetro permitido y el horario laboral de la obra seleccionada.
+          </p>
+
+          <div className="form-group">
+            <label htmlFor="geo-nombre">Nombre de la obra</label>
+            <input
+              id="geo-nombre"
+              type="text"
+              className="input"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <div className="geo-slider-head">
+              <label htmlFor="geo-radio">Radio de geocerca</label>
+              <span className="badge badge-blue num">{Math.round(radioMetros)} metros</span>
+            </div>
+            <input
+              id="geo-radio"
+              type="range"
+              min={30}
+              max={500}
+              step={10}
+              value={Math.min(500, Math.max(30, radioMetros))}
+              onChange={(e) => setRadioMetros(Number(e.target.value))}
+              className="geo-range"
+            />
+          </div>
+
+          <div className="form-row-2">
+            <div className="form-group">
+              <label htmlFor="geo-lat">Latitud</label>
+              <input
+                id="geo-lat"
+                type="number"
+                step="0.000001"
+                className="input num"
+                value={lat}
+                onChange={(e) => setLat(Number(e.target.value))}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="geo-lng">Longitud</label>
+              <input
+                id="geo-lng"
+                type="number"
+                step="0.000001"
+                className="input num"
+                value={lng}
+                onChange={(e) => setLng(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <div className="form-row-2">
+            <div className="form-group">
+              <label htmlFor="geo-entrada">Hora de entrada</label>
+              <input
+                id="geo-entrada"
+                type="time"
+                className="input"
+                value={horaEntrada}
+                onChange={(e) => setHoraEntrada(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="geo-salida">Hora de salida</label>
+              <input
+                id="geo-salida"
+                type="time"
+                className="input"
+                value={horaSalida}
+                onChange={(e) => setHoraSalida(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="geo-form-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-full"
+              onClick={handleOpenConfirm}
+              disabled={!selectedObra || saving}
+            >
+              <ShieldCheck size={16} aria-hidden="true" />
+              {isAdmin ? 'Guardar ubicación de Check-In' : 'Proponer cambio al Administrador'}
+            </button>
+
+            {selectedObra && hasChanges && (
+              <button
+                type="button"
+                className="btn btn-outline btn-full"
+                onClick={() => {
+                  setNombre(selectedObra.nombre);
+                  setLat(selectedObra.latitud);
+                  setLng(selectedObra.longitud);
+                  setRadioMetros(selectedObra.radioMetros);
+                  setHoraEntrada(selectedObra.horaEntrada);
+                  setHoraSalida(selectedObra.horaSalida);
+                }}
+              >
+                Restaurar valores actuales
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Confirmation Pop-up Modal */}
+      {showConfirmModal && selectedObra && (
+        <div
+          className="geo-modal-backdrop"
+          onClick={() => !saving && setShowConfirmModal(false)}
+        >
+          <div
+            className="geo-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirmar cambio de ubicación de Check-In"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="geo-confirm-head">
+              <div className="geo-confirm-title-wrap">
+                <div className="geo-confirm-icon">
+                  <AlertTriangle size={20} aria-hidden="true" />
+                </div>
+                <div>
+                  <h3>
+                    {isAdmin
+                      ? 'Confirmar cambio de ubicación de Check-In'
+                      : 'Enviar propuesta de ubicación al Administrador'}
+                  </h3>
+                  <p className="cell-muted">
+                    {isAdmin
+                      ? 'Este cambio se aplicará de inmediato sin requerir autorización de otra persona.'
+                      : 'La ubicación actual permanecerá intacta hasta que el Administrador la apruebe.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar"
+                onClick={() => !saving && setShowConfirmModal(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="geo-diff-box">
+              <div className="geo-diff-row">
+                <span className="cell-muted">Obra</span>
+                <strong>{nombre.trim()}</strong>
+              </div>
+              <div className="geo-diff-row">
+                <span className="cell-muted">Coordenadas actuales</span>
+                <span className="mono-code">
+                  {selectedObra.latitud.toFixed(6)}, {selectedObra.longitud.toFixed(6)}
+                </span>
+              </div>
+              <div className="geo-diff-row">
+                <span className="cell-muted">Nuevas coordenadas</span>
+                <span className="mono-code geo-diff-new">
+                  {lat.toFixed(6)}, {lng.toFixed(6)}
+                </span>
+              </div>
+              <div className="geo-diff-row">
+                <span className="cell-muted">Radio de geocerca</span>
+                <span>
+                  {selectedObra.radioMetros} m → <strong>{Math.round(radioMetros)} m</strong>
+                </span>
+              </div>
+              <div className="geo-diff-row">
+                <span className="cell-muted">Horario</span>
+                <span>
+                  {selectedObra.horaEntrada}–{selectedObra.horaSalida} →{' '}
+                  <strong>
+                    {horaEntrada}–{horaSalida}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="geo-confirm-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={saving}
+                onClick={() => setShowConfirmModal(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={saving}
+                onClick={() => void handleConfirmSave()}
+              >
+                <CheckCircle2 size={16} aria-hidden="true" />
+                {saving
+                  ? 'Guardando…'
+                  : isAdmin
+                    ? 'Sí, aplicar ubicación ahora'
+                    : 'Enviar a aprobación'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

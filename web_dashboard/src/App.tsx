@@ -15,6 +15,7 @@ import {
   HardHat,
   LayoutGrid,
   LogOut,
+  MapPin,
   Menu,
   Moon,
   Receipt,
@@ -44,6 +45,7 @@ import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { AndroidEmulatorView } from './components/AndroidEmulatorView';
 import { AprobacionesView } from './components/AprobacionesView';
 import { DevPortal } from './components/DevPortal';
+import { ObrasGeofenceView } from './components/ObrasGeofenceView';
 import { SprintsStudio } from './components/SprintsStudio';
 import {
   ActivosModuleView,
@@ -66,6 +68,7 @@ function parseFirestoreDate(raw: unknown): Date {
 
 const TAB_TITLE: Record<WebTab, string> = {
   hub: 'Inicio',
+  obras: 'Obra y Geocerca',
   aprobaciones: 'Aprobaciones',
   analytics: 'Reportes',
   rh: 'Recursos Humanos',
@@ -498,6 +501,15 @@ export default function App() {
 
           <button
             type="button"
+            className={`nav-item ${activeTab === 'obras' ? 'active' : ''}`}
+            onClick={() => selectTab('obras')}
+          >
+            <MapPin size={18} aria-hidden="true" />
+            <span>Obra y Geocerca</span>
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${activeTab === 'aprobaciones' ? 'active' : ''}`}
             onClick={() => selectTab('aprobaciones')}
           >
@@ -656,6 +668,8 @@ export default function App() {
               openTickets={openTicketCount}
               onNavigate={selectTab}
             />
+          ) : activeTab === 'obras' ? (
+            <ObrasGeofenceView user={user} obras={obras} />
           ) : activeTab === 'aprobaciones' ? (
             <AprobacionesView
               user={user}

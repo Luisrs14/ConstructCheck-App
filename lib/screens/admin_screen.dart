@@ -819,14 +819,56 @@ class _AdminScreenState extends State<AdminScreen> {
             ? '17:00'
             : salidaCtrl.text.trim(),
       );
-      await provider.guardarObra(obra);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppTheme.greenSuccess,
-            content: Text('Obra guardada en Firestore.'),
+
+      final bool locationChanged = existing == null ||
+          (existing.latitud - obra.latitud).abs() > 0.00001 ||
+          (existing.longitud - obra.longitud).abs() > 0.00001 ||
+          (existing.radioMetros - obra.radioMetros).abs() > 0.5;
+
+      bool proceed = true;
+      if (locationChanged && mounted) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (confirmCtx) => AlertDialog(
+            title: const Text(
+              'Confirmar ubicación de Check-In',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+            content: Text(
+              '¿Confirmas aplicar de inmediato la nueva ubicación de "${obra.nombre}"?\n\n'
+              '• Coordenadas: ${obra.latitud.toStringAsFixed(6)}, ${obra.longitud.toStringAsFixed(6)}\n'
+              '• Radio geocerca: ${obra.radioMetros.round()} m\n'
+              '• Horario: ${obra.horaEntrada} – ${obra.horaSalida}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(confirmCtx).pop(false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(110, 44),
+                  backgroundColor: AppTheme.navyPrimary,
+                ),
+                onPressed: () => Navigator.of(confirmCtx).pop(true),
+                child: const Text('Confirmar'),
+              ),
+            ],
           ),
         );
+        proceed = ok == true;
+      }
+
+      if (proceed && mounted) {
+        await provider.guardarObra(obra);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppTheme.greenSuccess,
+              content: Text('Ubicación y obra actualizadas en Firestore.'),
+            ),
+          );
+        }
       }
     }
 

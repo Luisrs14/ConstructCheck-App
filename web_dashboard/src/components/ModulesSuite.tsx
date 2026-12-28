@@ -19,6 +19,7 @@ import {
   Database,
   Eye,
   FolderKanban,
+  MapPin,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -44,6 +45,7 @@ import type {
 
 export type WebTab =
   | 'hub'
+  | 'obras'
   | 'aprobaciones'
   | 'analytics'
   | 'rh'
@@ -216,6 +218,15 @@ export function AdminHubView({
     exceptionTone?: string;
     icon: typeof BarChart3;
   }[] = [
+    {
+      tab: 'obras',
+      title: 'Obra y Geocerca',
+      metric:
+        obras.length > 0
+          ? `${obras[0].nombre} · ${obras[0].radioMetros} m`
+          : 'Mapa y punto de Check-In',
+      icon: MapPin,
+    },
     {
       tab: 'aprobaciones',
       title: 'Aprobaciones',

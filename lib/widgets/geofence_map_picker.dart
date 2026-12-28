@@ -4,8 +4,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import 'bootstrap_components.dart';
 
@@ -20,6 +22,7 @@ class GeofenceMapPicker extends StatefulWidget {
   final VoidCallback? onUseCurrentGps;
   final double height;
   final bool allowFullscreen;
+  final bool expandMap;
 
   const GeofenceMapPicker({
     super.key,
@@ -30,6 +33,7 @@ class GeofenceMapPicker extends StatefulWidget {
     this.onUseCurrentGps,
     this.height = 230,
     this.allowFullscreen = true,
+    this.expandMap = false,
   });
 
   @override
@@ -40,6 +44,7 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
   final MapController _mapController = MapController();
   final TextEditingController _searchCtrl = TextEditingController();
   bool _isSearching = false;
+  bool _locatingGps = false;
   bool _satelliteMode = false;
   String? _searchStatus;
   late double _lastLat;
@@ -86,6 +91,52 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
     super.dispose();
   }
 
+  Future<({double lat, double lng})?> _fetchRealGps(BuildContext ctx) async {
+    try {
+      final provider = ctx.read<AppProvider>();
+      await provider.refreshLocation();
+      final lat = provider.location.latitud;
+      final lng = provider.location.longitud;
+      if (lat != null && lng != null) {
+        return (lat: lat, lng: lng);
+      }
+    } catch (_) {
+      // Fallback if provider is not in widget tree
+    }
+    return null;
+  }
+
+  Future<void> _handleUseCurrentGps() async {
+    if (_locatingGps) return;
+    setState(() {
+      _locatingGps = true;
+      _searchStatus = 'Obteniendo ubicación real GPS…';
+    });
+
+    final coords = await _fetchRealGps(context);
+    if (!mounted) return;
+
+    if (coords != null) {
+      _lastLat = coords.lat;
+      _lastLng = coords.lng;
+      widget.onLocationSelected(coords.lat, coords.lng);
+      try {
+        _mapController.move(LatLng(coords.lat, coords.lng), 17.0);
+      } catch (_) {}
+      setState(() {
+        _locatingGps = false;
+        _searchStatus =
+            'Ubicación real aplicada (${coords.lat.toStringAsFixed(5)}, ${coords.lng.toStringAsFixed(5)})';
+      });
+    } else {
+      widget.onUseCurrentGps?.call();
+      setState(() {
+        _locatingGps = false;
+        _searchStatus = 'No se pudo obtener señal GPS en este momento.';
+      });
+    }
+  }
+
   Future<void> _searchAddress() async {
     final query = _searchCtrl.text.trim();
     if (query.length < 3) return;
@@ -103,7 +154,7 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
       });
       final response = await http.get(
         uri,
-        headers: {'User-Agent': 'ConstructCheckApp/2.9'},
+        headers: {'User-Agent': 'ConstructCheckApp/2.10'},
       ).timeout(const Duration(seconds: 8));
 
       if (response.statusCode == 200) {
@@ -153,6 +204,7 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
   Future<void> _openFullscreenModal() async {
     double modalLat = widget.latitude;
     double modalLng = widget.longitude;
+    bool modalLocating = false;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -164,7 +216,7 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final maxH = MediaQuery.sizeOf(ctx).height * 0.84;
+            final maxH = MediaQuery.sizeOf(ctx).height * 0.88;
             return SizedBox(
               height: maxH,
               child: SafeArea(
@@ -197,9 +249,8 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                           latitude: modalLat,
                           longitude: modalLng,
                           radiusMeters: widget.radiusMeters,
-                          height: maxH - 170,
                           allowFullscreen: false,
-                          onUseCurrentGps: widget.onUseCurrentGps,
+                          expandMap: true,
                           onLocationSelected: (lat, lng) {
                             setSheetState(() {
                               modalLat = lat;
@@ -210,11 +261,53 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      ElevatedButton(
-                        onPressed: () => Navigator.of(sheetCtx).pop(),
-                        child: Text(
-                          'Usar punto (${modalLat.toStringAsFixed(5)}, ${modalLng.toStringAsFixed(5)})',
-                        ),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: modalLocating
+                                ? null
+                                : () async {
+                                    setSheetState(() => modalLocating = true);
+                                    final coords = await _fetchRealGps(context);
+                                    if (!ctx.mounted) return;
+                                    if (coords != null) {
+                                      setSheetState(() {
+                                        modalLat = coords.lat;
+                                        modalLng = coords.lng;
+                                        modalLocating = false;
+                                      });
+                                      widget.onLocationSelected(
+                                        coords.lat,
+                                        coords.lng,
+                                      );
+                                    } else {
+                                      setSheetState(
+                                        () => modalLocating = false,
+                                      );
+                                    }
+                                  },
+                            icon: modalLocating
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.my_location_rounded, size: 17),
+                            label: const Text('Mi ubicación'),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () => Navigator.of(sheetCtx).pop(),
+                              child: Text(
+                                'Usar punto (${modalLat.toStringAsFixed(4)}, ${modalLng.toStringAsFixed(4)})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -284,131 +377,157 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
         const SizedBox(height: 8),
 
         // Interactive Map Viewport
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            height: widget.height,
-            decoration: BoxDecoration(
-              border: Border.all(color: AppTheme.borderSubtle),
-              borderRadius: BorderRadius.circular(14),
+        if (widget.expandMap)
+          Expanded(
+            child: _buildMapViewport(
+              center: center,
+              tileUrl: tileUrl,
+              fallbackTileUrl: fallbackTileUrl,
+              applyDuskFilter: applyDuskFilter,
             ),
-            child: Stack(
+          )
+        else
+          SizedBox(
+            height: widget.height,
+            child: _buildMapViewport(
+              center: center,
+              tileUrl: tileUrl,
+              fallbackTileUrl: fallbackTileUrl,
+              applyDuskFilter: applyDuskFilter,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildMapViewport({
+    required LatLng center,
+    required String tileUrl,
+    required String fallbackTileUrl,
+    required bool applyDuskFilter,
+  }) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: AppTheme.borderSubtle),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Stack(
+          children: [
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: center,
+                initialZoom: 16.0,
+                onTap: (_, tappedPoint) {
+                  _lastLat = tappedPoint.latitude;
+                  _lastLng = tappedPoint.longitude;
+                  widget.onLocationSelected(
+                    tappedPoint.latitude,
+                    tappedPoint.longitude,
+                  );
+                },
+              ),
               children: [
-                FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    initialCenter: center,
-                    initialZoom: 16.0,
-                    onTap: (_, tappedPoint) {
-                      _lastLat = tappedPoint.latitude;
-                      _lastLng = tappedPoint.longitude;
-                      widget.onLocationSelected(
-                        tappedPoint.latitude,
-                        tappedPoint.longitude,
-                      );
-                    },
-                  ),
-                  children: [
-                    TileLayer(
-                      key: ValueKey('tiles_${_satelliteMode ? 'sat' : 'osm'}'),
-                      urlTemplate: tileUrl,
-                      fallbackUrl: fallbackTileUrl,
-                      userAgentPackageName: 'com.uvm.constructcheck',
-                      tileBuilder: applyDuskFilter
-                          ? (context, tileWidget, tile) => ColorFiltered(
-                                colorFilter: _duskMapFilter,
-                                child: tileWidget,
-                              )
-                          : null,
-                    ),
-                    CircleLayer(
-                      circles: [
-                        CircleMarker(
-                          point: center,
-                          radius: widget.radiusMeters,
-                          useRadiusInMeter: true,
-                          color: AppTheme.bsAccent.withValues(alpha: 0.18),
-                          borderColor: AppTheme.bsAccent,
-                          borderStrokeWidth: 2,
-                        ),
-                      ],
-                    ),
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: center,
-                          width: 40,
-                          height: 40,
-                          child: Icon(
-                            Icons.location_on_rounded,
-                            color: AppTheme.bsDanger,
-                            size: 36,
-                          ),
-                        ),
-                      ],
+                TileLayer(
+                  key: ValueKey('tiles_${_satelliteMode ? 'sat' : 'osm'}'),
+                  urlTemplate: tileUrl,
+                  fallbackUrl: fallbackTileUrl,
+                  userAgentPackageName: 'com.uvm.constructcheck',
+                  tileBuilder: applyDuskFilter
+                      ? (context, tileWidget, tile) => ColorFiltered(
+                            colorFilter: _duskMapFilter,
+                            child: tileWidget,
+                          )
+                      : null,
+                ),
+                CircleLayer(
+                  circles: [
+                    CircleMarker(
+                      point: center,
+                      radius: widget.radiusMeters,
+                      useRadiusInMeter: true,
+                      color: AppTheme.bsAccent.withValues(alpha: 0.18),
+                      borderColor: AppTheme.bsAccent,
+                      borderStrokeWidth: 2,
                     ),
                   ],
                 ),
-
-                // Top-left hint pill
-                Positioned(
-                  left: 10,
-                  top: 10,
-                  child: BsBadge(
-                    text: 'Toca el mapa · ${widget.radiusMeters.round()} m',
-                    variant: BsVariant.dark,
-                  ),
-                ),
-
-                // Top-right compact action buttons (Expand + Satellite/Streets + Google Maps)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: Column(
-                    children: [
-                      if (widget.allowFullscreen)
-                        _MapMiniBtn(
-                          icon: Icons.open_in_full_rounded,
-                          tooltip: 'Ampliar mapa',
-                          onTap: _openFullscreenModal,
-                        ),
-                      if (widget.allowFullscreen) const SizedBox(height: 6),
-                      _MapMiniBtn(
-                        icon: _satelliteMode
-                            ? Icons.layers_rounded
-                            : Icons.satellite_alt_rounded,
-                        tooltip: _satelliteMode
-                            ? 'Cambiar a vista de calles'
-                            : 'Cambiar a vista satelital',
-                        onTap: () =>
-                            setState(() => _satelliteMode = !_satelliteMode),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: center,
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.location_on_rounded,
+                        color: AppTheme.bsDanger,
+                        size: 36,
                       ),
-                      const SizedBox(height: 6),
-                      _MapMiniBtn(
-                        icon: Icons.open_in_new_rounded,
-                        tooltip: 'Abrir en Google Maps',
-                        onTap: _openExternalMaps,
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Bottom-right center on GPS button
-                if (widget.onUseCurrentGps != null)
-                  Positioned(
-                    right: 8,
-                    bottom: 8,
-                    child: _MapMiniBtn(
-                      icon: Icons.my_location_rounded,
-                      tooltip: 'Usar mi GPS actual',
-                      onTap: widget.onUseCurrentGps!,
                     ),
-                  ),
+                  ],
+                ),
               ],
             ),
-          ),
+
+            // Top-left hint pill
+            Positioned(
+              left: 10,
+              top: 10,
+              child: BsBadge(
+                text: 'Toca el mapa · ${widget.radiusMeters.round()} m',
+                variant: BsVariant.dark,
+              ),
+            ),
+
+            // Top-right compact action buttons (Expand + Satellite/Streets + Google Maps)
+            Positioned(
+              right: 8,
+              top: 8,
+              child: Column(
+                children: [
+                  if (widget.allowFullscreen)
+                    _MapMiniBtn(
+                      icon: Icons.open_in_full_rounded,
+                      tooltip: 'Ampliar mapa',
+                      onTap: _openFullscreenModal,
+                    ),
+                  if (widget.allowFullscreen) const SizedBox(height: 6),
+                  _MapMiniBtn(
+                    icon: _satelliteMode
+                        ? Icons.layers_rounded
+                        : Icons.satellite_alt_rounded,
+                    tooltip: _satelliteMode
+                        ? 'Cambiar a vista de calles'
+                        : 'Cambiar a vista satelital',
+                    onTap: () =>
+                        setState(() => _satelliteMode = !_satelliteMode),
+                  ),
+                  const SizedBox(height: 6),
+                  _MapMiniBtn(
+                    icon: Icons.open_in_new_rounded,
+                    tooltip: 'Abrir en Google Maps',
+                    onTap: _openExternalMaps,
+                  ),
+                ],
+              ),
+            ),
+
+            // Bottom-right real GPS location button — ALWAYS visible in compact AND fullscreen modes!
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: _MapMiniBtn(
+                icon: Icons.my_location_rounded,
+                tooltip: 'Usar mi ubicación real (GPS)',
+                loading: _locatingGps,
+                onTap: _handleUseCurrentGps,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -417,11 +536,13 @@ class _MapMiniBtn extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final bool loading;
 
   const _MapMiniBtn({
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.loading = false,
   });
 
   @override
@@ -437,11 +558,16 @@ class _MapMiniBtn extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
+          onTap: loading ? null : onTap,
           child: SizedBox(
-            width: 34,
-            height: 34,
-            child: Icon(icon, size: 17, color: AppTheme.textPrimary),
+            width: 36,
+            height: 36,
+            child: loading
+                ? const Padding(
+                    padding: EdgeInsets.all(9),
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(icon, size: 18, color: AppTheme.textPrimary),
           ),
         ),
       ),
