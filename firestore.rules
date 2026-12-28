@@ -224,6 +224,7 @@ rules_version = '2';
 //    - estado: string (required, 'PENDIENTE_SUPERVISOR' | 'PENDIENTE_ADMIN' | 'APROBADO' | 'RECHAZADO')
 //    - comentarioSupervisor: string (optional, <= 1000)
 //    - comentarioAdmin: string (optional, Admin only, <= 1000)
+//    - destinatarioComentarioAdmin: string (optional, Admin only, 'SUPERVISOR' | 'TRABAJADOR')
 //    - revisadoPorSupervisor: string (optional, <= 150)
 //    - resueltoPorAdmin: string (optional, Admin only, <= 150)
 //    - horaSalidaEsperada: string (optional, <= 20)
@@ -691,7 +692,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
           'id', 'empleadoId', 'empleadoNombre', 'obraId', 'fechaClave',
           'horasExtra', 'origen', 'estado', 'comentarioSupervisor',
-          'comentarioAdmin', 'revisadoPorSupervisor', 'resueltoPorAdmin',
+          'comentarioAdmin', 'destinatarioComentarioAdmin',
+          'revisadoPorSupervisor', 'resueltoPorAdmin',
           'horaSalidaEsperada', 'horaSalidaReal', 'asistenciaId',
           'creadoEn', 'actualizadoEn'
         ])
@@ -709,6 +711,9 @@ service cloud.firestore {
         && data.estado in ['PENDIENTE_SUPERVISOR', 'PENDIENTE_ADMIN', 'APROBADO', 'RECHAZADO']
         && isOptionalString(data, 'comentarioSupervisor', 1000)
         && isOptionalString(data, 'comentarioAdmin', 1000)
+        && (isNullOrAbsent(data, 'destinatarioComentarioAdmin')
+            || (data.destinatarioComentarioAdmin is string
+                && data.destinatarioComentarioAdmin in ['SUPERVISOR', 'TRABAJADOR']))
         && isOptionalString(data, 'revisadoPorSupervisor', 150)
         && isOptionalString(data, 'resueltoPorAdmin', 150)
         && isOptionalString(data, 'horaSalidaEsperada', 20)
@@ -894,6 +899,7 @@ service cloud.firestore {
           || (
             request.resource.data.estado == 'PENDIENTE_SUPERVISOR'
             && isNullOrAbsent(request.resource.data, 'comentarioAdmin')
+            && isNullOrAbsent(request.resource.data, 'destinatarioComentarioAdmin')
             && isNullOrAbsent(request.resource.data, 'resueltoPorAdmin')
           )
         );

@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_side_panel.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
+import '../widgets/overtime_detail_modal.dart';
 
 /// Clean Index Hub for Administrator linking all interconnected modules.
 /// Secondary controls (theme, GPS, sync, test toggle) live in [AppSidePanel].
@@ -568,10 +569,26 @@ class AdminHubScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bool isDusk = provider.isDuskTheme;
+    final obraMap = {for (final o in provider.obras) o.id: o};
+
     final int unreadAlerts =
         provider.alertasAdmin.where((al) => !al.leida).length;
+    final pendingOtList = provider.solicitudesTiempoExtra
+        .where((s) => s.pendienteSupervisor || s.pendienteAdmin)
+        .toList()
+      ..sort((a, b) => b.horasExtra.compareTo(a.horasExtra));
+    final double pendingOtHours =
+        pendingOtList.fold(0.0, (acc, s) => acc + s.horasExtra);
+    final int pendingCambios = provider.solicitudesPendientesCount;
+    final int pendingGastos = provider.gastosPendientesCount;
+    final int pendingAudits = provider.pendingAuditoriaCount;
+    final int totalPendingAll =
+        pendingCambios + pendingOtList.length + pendingGastos + pendingAudits;
+    final bool allClear = totalPendingAll == 0;
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
       drawer: const AppSidePanel(currentRoute: '/admin'),
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
@@ -585,16 +602,16 @@ class AdminHubScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Administrador',
+              'Centro de Auditoría',
               style: TextStyle(
                 fontSize: 17,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
                 color: AppTheme.textPrimary,
-                letterSpacing: -0.2,
+                letterSpacing: -0.3,
               ),
             ),
             Text(
-              provider.currentIdentity,
+              '${provider.obras.length} obra(s) · ${provider.empleados.length} colaboradores',
               style: TextStyle(
                 fontSize: 11.5,
                 color: AppTheme.textSecondary,
@@ -607,8 +624,10 @@ class AdminHubScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Eventualidades y notificaciones',
             icon: Badge(
-              isLabelVisible: unreadAlerts > 0,
-              label: Text('$unreadAlerts'),
+              isLabelVisible: unreadAlerts > 0 || totalPendingAll > 0,
+              label: Text(
+                '${unreadAlerts > 0 ? unreadAlerts : totalPendingAll}',
+              ),
               child: const Icon(Icons.notifications_outlined),
             ),
             onPressed: () => _openNotificationsSheet(context),
@@ -625,88 +644,418 @@ class AdminHubScreen extends StatelessWidget {
           Expanded(
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 26),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  BsCard(
-                    bodyPadding: EdgeInsets.zero,
-                    body: Column(
+                  // 1. EXECUTIVE AUDIT STATUS HERO CARD
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: isDusk
+                            ? [
+                                const Color(0xFF182235),
+                                const Color(0xFF101726),
+                              ]
+                            : [
+                                const Color(0xFF0F2942),
+                                const Color(0xFF1B3F66),
+                              ],
+                      ),
+                      border: Border.all(
+                        color: allClear
+                            ? const Color(0xFF10B981).withValues(alpha: 0.45)
+                            : const Color(0xFFF59E0B).withValues(alpha: 0.50),
+                      ),
+                      boxShadow: AppTheme.bsShadowSm,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _AdminModuleRow(
-                          icon: Icons.approval_outlined,
-                          title: 'Aprobaciones',
-                          quietCount: '${provider.solicitudesCambio.length}',
-                          exceptionText: provider.solicitudesPendientesCount > 0
-                              ? '${provider.solicitudesPendientesCount} pend.'
-                              : null,
-                          exceptionVariant: BsVariant.warning,
-                          onTap: () => context.push('/admin/aprobaciones'),
+                        Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: (allClear
+                                        ? const Color(0xFF10B981)
+                                        : const Color(0xFFF59E0B))
+                                    .withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                allClear
+                                    ? Icons.verified_user_rounded
+                                    : Icons.shield_outlined,
+                                color: allClear
+                                    ? const Color(0xFF34D399)
+                                    : const Color(0xFFFBBF24),
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    allClear
+                                        ? 'Operación verificada'
+                                        : '$totalPendingAll pendientes por auditar',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    allClear
+                                        ? 'Sin aprobaciones ni contingencias abiertas'
+                                        : '${pendingOtList.length} extra · $pendingGastos presup. · $pendingAudits aud. · $pendingCambios obra/RH',
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.78),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        const Divider(),
-                        _AdminModuleRow(
-                          icon: Icons.fact_check_outlined,
-                          title: 'Asistencias y Obras',
-                          quietCount: '${provider.asistenciasHoyGlobal} hoy',
-                          exceptionText: provider.pendingAuditoriaCount > 0
-                              ? '${provider.pendingAuditoriaCount} auditar'
-                              : null,
-                          exceptionVariant: BsVariant.danger,
-                          onTap: () => context.push('/admin/asistencias'),
-                        ),
-                        const Divider(),
-                        _AdminModuleRow(
-                          icon: Icons.payments_outlined,
-                          title: 'Nóminas y Tiempo Extra',
-                          quietCount:
-                              '${provider.solicitudesTiempoExtra.length} TE',
-                          exceptionText:
-                              provider.tiempoExtraPendienteAdminCount > 0
-                                  ? '${provider.tiempoExtraPendienteAdminCount} revisar'
-                                  : null,
-                          exceptionVariant: BsVariant.warning,
-                          onTap: () => context.push('/admin/nominas'),
-                        ),
-                        const Divider(),
-                        _AdminModuleRow(
-                          icon: Icons.groups_outlined,
-                          title: 'Recursos Humanos',
-                          quietCount: '${provider.empleados.length}',
-                          onTap: () => context.push('/admin/rh'),
-                        ),
-                        const Divider(),
-                        _AdminModuleRow(
-                          icon: Icons.local_shipping_outlined,
-                          title: 'Activos y Maquinaria',
-                          quietCount: '${provider.activos.length}',
-                          exceptionText: provider.activosConFallaCount > 0
-                              ? '${provider.activosConFallaCount} alerta'
-                              : null,
-                          exceptionVariant: BsVariant.warning,
-                          onTap: () => context.push('/admin/activos'),
-                        ),
-                        const Divider(),
-                        _AdminModuleRow(
-                          icon: Icons.receipt_long_outlined,
-                          title: 'Gastos y Tickets',
-                          quietCount: '${provider.gastosTickets.length}',
-                          exceptionText: provider.gastosPendientesCount > 0
-                              ? '${provider.gastosPendientesCount} pend.'
-                              : null,
-                          exceptionVariant: BsVariant.warning,
-                          onTap: () => context.push('/admin/gastos'),
-                        ),
-                        const Divider(),
-                        _AdminModuleRow(
-                          icon: Icons.architecture_rounded,
-                          title: 'Avances de Obra',
-                          quietCount: '${provider.avancesObra.length}',
-                          onTap: () => context.push('/admin/avances'),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: allClear
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFFF59E0B),
+                                  foregroundColor: const Color(0xFF0B1120),
+                                  minimumSize: const Size(0, 44),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    context.push('/admin/aprobaciones'),
+                                icon: Icon(
+                                  allClear
+                                      ? Icons.fact_check_rounded
+                                      : Icons.gavel_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  allClear
+                                      ? 'Abrir Aprobaciones'
+                                      : 'Auditar ahora ($totalPendingAll)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              tooltip: 'Notificaciones',
+                              style: IconButton.styleFrom(
+                                backgroundColor:
+                                    Colors.white.withValues(alpha: 0.12),
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(44, 44),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              onPressed: () => _openNotificationsSheet(context),
+                              icon: const Icon(
+                                Icons.notifications_active_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
+
+                  const SizedBox(height: 14),
+
+                  // 2. 2x2 INTERACTIVE AUDIT KPI TILES
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _AuditKpiTile(
+                          icon: Icons.how_to_reg_rounded,
+                          accent: const Color(0xFF10B981),
+                          value: '${provider.asistenciasHoyGlobal}',
+                          label: 'Asistencias hoy',
+                          sublabel: pendingAudits > 0
+                              ? '$pendingAudits por auditar'
+                              : 'Sin contingencias',
+                          onTap: () => context.push('/admin/asistencias'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _AuditKpiTile(
+                          icon: Icons.more_time_rounded,
+                          accent: const Color(0xFFF59E0B),
+                          value: '+${pendingOtHours.toStringAsFixed(1)}h',
+                          label: 'Tiempo Extra',
+                          sublabel: '${pendingOtList.length} en revisión',
+                          onTap: () => context.push('/admin/nominas'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _AuditKpiTile(
+                          icon: Icons.receipt_long_rounded,
+                          accent: const Color(0xFF3B82F6),
+                          value: '$pendingGastos',
+                          label: 'Presupuesto',
+                          sublabel: '${provider.gastosTickets.length} registros',
+                          onTap: () => context.push('/admin/gastos'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _AuditKpiTile(
+                          icon: Icons.precision_manufacturing_outlined,
+                          accent: provider.activosConFallaCount > 0
+                              ? AppTheme.bsDanger
+                              : const Color(0xFF8B5CF6),
+                          value: '${provider.activosConFallaCount}',
+                          label: 'Alertas Activos',
+                          sublabel: '${provider.activos.length} registrados',
+                          onTap: () => context.push('/admin/activos'),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // 3. PRIORITY VERIFICATION STRIP (Top Pending Overtime / Requests)
+                  if (pendingOtList.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'VERIFICACIÓN RÁPIDA · TIEMPO EXTRA',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.7,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => context.push('/admin/nominas'),
+                          child: Text(
+                            'Ver todo',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.bsAccent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final sol in pendingOtList.take(3))
+                      TactileScale(
+                        pressedScale: 0.985,
+                        onTap: () => showOvertimeDetailModal(
+                          context: context,
+                          provider: provider,
+                          solicitud: sol,
+                          obraNombre: obraMap[sol.obraId]?.nombre ?? sol.obraId,
+                        ),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 7),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.cardBg,
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: AppTheme.borderSubtle),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: sol.pendienteAdmin
+                                      ? AppTheme.bsAccent
+                                      : AppTheme.bsWarning,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      sol.empleadoNombre,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      obraMap[sol.obraId]?.nombre ?? sol.obraId,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              BsBadge(
+                                text: '+${sol.horasExtra.toStringAsFixed(2)} h',
+                                variant: BsVariant.info,
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+
+                  // 4. BENTO MODULE GRID (2-COLUMN VISUAL CARDS)
+                  const SizedBox(height: 16),
+                  Text(
+                    'MÓDULOS DE CONTROL Y AUDITORÍA',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _BentoModuleCard(
+                          icon: Icons.approval_rounded,
+                          accent: const Color(0xFFF59E0B),
+                          title: 'Aprobaciones',
+                          subtitle: totalPendingAll > 0
+                              ? '$totalPendingAll pendientes'
+                              : 'Al día',
+                          hasAlert: totalPendingAll > 0,
+                          onTap: () => context.push('/admin/aprobaciones'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _BentoModuleCard(
+                          icon: Icons.fact_check_outlined,
+                          accent: const Color(0xFF10B981),
+                          title: 'Asistencias',
+                          subtitle: '${provider.asistenciasHoyGlobal} hoy',
+                          hasAlert: pendingAudits > 0,
+                          onTap: () => context.push('/admin/asistencias'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _BentoModuleCard(
+                          icon: Icons.payments_outlined,
+                          accent: const Color(0xFF0EA5E9),
+                          title: 'Nóminas',
+                          subtitle: '${pendingOtList.length} extra pend.',
+                          hasAlert: pendingOtList.isNotEmpty,
+                          onTap: () => context.push('/admin/nominas'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _BentoModuleCard(
+                          icon: Icons.groups_outlined,
+                          accent: const Color(0xFF6366F1),
+                          title: 'Recursos Humanos',
+                          subtitle: '${provider.empleados.length} activos',
+                          onTap: () => context.push('/admin/rh'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _BentoModuleCard(
+                          icon: Icons.local_shipping_outlined,
+                          accent: const Color(0xFFEC4899),
+                          title: 'Activos',
+                          subtitle: '${provider.activos.length} equipos',
+                          hasAlert: provider.activosConFallaCount > 0,
+                          onTap: () => context.push('/admin/activos'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _BentoModuleCard(
+                          icon: Icons.receipt_long_outlined,
+                          accent: const Color(0xFF14B8A6),
+                          title: 'Gastos y Tickets',
+                          subtitle: '${provider.gastosTickets.length} movs.',
+                          hasAlert: pendingGastos > 0,
+                          onTap: () => context.push('/admin/gastos'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _BentoModuleCard(
+                    icon: Icons.architecture_rounded,
+                    accent: const Color(0xFF8B5CF6),
+                    title: 'Avances de Obra',
+                    subtitle: '${provider.avancesObra.length} reportes registrados',
+                    fullWidth: true,
+                    onTap: () => context.push('/admin/avances'),
+                  ),
+
+                  // 5. TEST MODE SIMULATOR CARD (ONLY WHEN Opciones de prueba IS ON)
                   if (provider.isTestMode) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     BsCard(
                       header: Row(
                         children: [
@@ -815,73 +1164,223 @@ class AdminHubScreen extends StatelessWidget {
   }
 }
 
-class _AdminModuleRow extends StatelessWidget {
+class _AuditKpiTile extends StatelessWidget {
   final IconData icon;
-  final String title;
-  final String quietCount;
-  final String? exceptionText;
-  final BsVariant exceptionVariant;
+  final Color accent;
+  final String value;
+  final String label;
+  final String sublabel;
   final VoidCallback onTap;
 
-  const _AdminModuleRow({
+  const _AuditKpiTile({
     required this.icon,
-    required this.title,
-    required this.quietCount,
-    this.exceptionText,
-    this.exceptionVariant = BsVariant.warning,
+    required this.accent,
+    required this.value,
+    required this.label,
+    required this.sublabel,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return TactileScale(
-      pressedScale: 0.985,
+      pressedScale: 0.975,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-        child: Row(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.borderSubtle),
+          boxShadow: AppTheme.bsShadowSm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: AppTheme.wellBg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 20, color: AppTheme.textPrimary),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textPrimary,
-                  letterSpacing: -0.1,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 18, color: accent),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (exceptionText != null)
-              BsBadge(text: exceptionText!, variant: exceptionVariant)
-            else
-              Text(
-                quietCount,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+                Icon(
+                  Icons.arrow_outward_rounded,
+                  size: 16,
                   color: AppTheme.textSecondary,
                 ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+                letterSpacing: -0.5,
               ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 19,
-              color: AppTheme.textSecondary,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            Text(
+              sublabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.textSecondary,
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BentoModuleCard extends StatelessWidget {
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final bool hasAlert;
+  final bool fullWidth;
+  final VoidCallback onTap;
+
+  const _BentoModuleCard({
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    this.hasAlert = false,
+    this.fullWidth = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TactileScale(
+      pressedScale: 0.98,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: hasAlert
+                ? accent.withValues(alpha: 0.45)
+                : AppTheme.borderSubtle,
+          ),
+          boxShadow: AppTheme.bsShadowSm,
+        ),
+        child: fullWidth
+            ? Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(icon, size: 20, color: accent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppTheme.textSecondary,
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(icon, size: 20, color: accent),
+                      ),
+                      if (hasAlert)
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                      letterSpacing: -0.1,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: hasAlert ? accent : AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

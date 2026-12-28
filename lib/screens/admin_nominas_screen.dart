@@ -4,14 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/obra_model.dart';
-import '../models/solicitud_tiempo_extra_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
+import '../widgets/overtime_detail_modal.dart';
 
-/// Módulo Móvil de Nóminas y Tiempo Extra para el Administrador:
+/// Módulo Móvil de Nóminas y Tiempo Extra:
+/// - Panel ligero de Tiempo Extra filtrado por Obra y tiempo extra mínimo
+/// - Al tocar un nombre, abre ventana emergente con blur, horarios, comentarios y switch Supervisor/Trabajador
 /// - Resumen de gasto por obra y por colaborador (semana / quincena / mes)
-/// - Revisión y aprobación de tiempo extra (explícito o salida tardía detectada)
 class AdminNominasScreen extends StatefulWidget {
   const AdminNominasScreen({super.key});
 
@@ -22,70 +23,8 @@ class AdminNominasScreen extends StatefulWidget {
 class _AdminNominasScreenState extends State<AdminNominasScreen> {
   int _daysBack = 7; // 7 = semana, 14 = quincena, 30 = mes
   String _obraFilter = 'ALL';
-
-  Future<void> _resolveOvertime(
-    BuildContext context,
-    SolicitudTiempoExtraModel sol,
-    bool aprobar,
-  ) async {
-    final provider = context.read<AppProvider>();
-    final ctrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          aprobar ? 'Aprobar tiempo extra' : 'Rechazar tiempo extra',
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '${sol.empleadoNombre} · +${sol.horasExtra.toStringAsFixed(2)} h (${sol.fechaClave})',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            if ((sol.comentarioSupervisor ?? '').isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Supervisor: ${sol.comentarioSupervisor}',
-                style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
-              ),
-            ],
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              decoration: const InputDecoration(
-                labelText: 'Comentario (opcional)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: aprobar ? AppTheme.bsSuccess : AppTheme.bsDanger,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(aprobar ? 'Aprobar' : 'Rechazar'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      await provider.resolverTiempoExtraAdmin(
-        solicitudId: sol.id,
-        aprobar: aprobar,
-        comentarioAdmin: ctrl.text.trim().isEmpty ? null : ctrl.text.trim(),
-      );
-    }
-    ctrl.dispose();
-  }
+  double _minHoursFilter = 0;
+  bool _onlyPendingOt = true;
 
   @override
   Widget build(BuildContext context) {
@@ -107,10 +46,15 @@ class _AdminNominasScreenState extends State<AdminNominasScreen> {
       return true;
     }).toList();
 
-    final pendingOt = provider.solicitudesTiempoExtra.where((s) {
+    final visibleOt = provider.solicitudesTiempoExtra.where((s) {
       if (_obraFilter != 'ALL' && s.obraId != _obraFilter) return false;
-      return s.pendienteSupervisor || s.pendienteAdmin;
-    }).toList();
+      if (s.horasExtra < _minHoursFilter) return false;
+      if (_onlyPendingOt && !(s.pendienteSupervisor || s.pendienteAdmin)) {
+        return false;
+      }
+      return true;
+    }).toList()
+      ..sort((a, b) => b.horasExtra.compareTo(a.horasExtra));
 
     // Compute per-worker payroll summary
     final rows = <({
@@ -208,18 +152,183 @@ class _AdminNominasScreenState extends State<AdminNominasScreen> {
             onSelectionChanged: (s) => setState(() => _daysBack = s.first),
           ),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            initialValue: _obraFilter,
-            decoration: const InputDecoration(labelText: 'Filtrar por obra'),
-            items: [
-              const DropdownMenuItem(value: 'ALL', child: Text('Todas las obras')),
-              ...obras.map(
-                (o) => DropdownMenuItem(value: o.id, child: Text(o.nombre)),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _obraFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Obra',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'ALL',
+                      child: Text('Todas las obras'),
+                    ),
+                    ...obras.map(
+                      (o) => DropdownMenuItem(
+                        value: o.id,
+                        child: Text(o.nombre, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _obraFilter = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<double>(
+                  initialValue: _minHoursFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Tiempo extra',
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('Todo')),
+                    DropdownMenuItem(value: 1, child: Text('≥ 1 h')),
+                    DropdownMenuItem(value: 2, child: Text('≥ 2 h')),
+                    DropdownMenuItem(value: 3, child: Text('≥ 3 h')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _minHoursFilter = v);
+                  },
+                ),
               ),
             ],
-            onChanged: (v) {
-              if (v != null) setState(() => _obraFilter = v);
-            },
+          ),
+          const SizedBox(height: 14),
+
+          // Ultra-light Overtime section (only Name + Obra + Total Extra Hours -> Blur Modal)
+          BsCard(
+            header: Row(
+              children: [
+                Icon(Icons.more_time_rounded,
+                    size: 18, color: AppTheme.bsWarning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tiempo Extra (${visibleOt.length})',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () =>
+                      setState(() => _onlyPendingOt = !_onlyPendingOt),
+                  child: Text(
+                    _onlyPendingOt ? 'Ver todas' : 'Solo pendientes',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            body: visibleOt.isEmpty
+                ? Text(
+                    'Sin registros de tiempo extra para este filtro.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  )
+                : Column(
+                    children: [
+                      for (final sol in visibleOt.take(25)) ...[
+                        TactileScale(
+                          pressedScale: 0.985,
+                          onTap: () => showOvertimeDetailModal(
+                            context: context,
+                            provider: provider,
+                            solicitud: sol,
+                            obraNombre:
+                                obraMap[sol.obraId]?.nombre ?? sol.obraId,
+                          ),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 7),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.surfaceBg,
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(color: AppTheme.borderSubtle),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: sol.esAprobado
+                                        ? AppTheme.bsSuccess
+                                        : sol.esRechazado
+                                            ? AppTheme.bsDanger
+                                            : sol.pendienteAdmin
+                                                ? AppTheme.bsAccent
+                                                : AppTheme.bsWarning,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        sol.empleadoNombre,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        obraMap[sol.obraId]?.nombre ??
+                                            sol.obraId,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                BsBadge(
+                                  text: '+${sol.horasExtra.toStringAsFixed(2)} h',
+                                  variant: BsVariant.info,
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
           ),
           const SizedBox(height: 14),
 
@@ -251,229 +360,125 @@ class _AdminNominasScreenState extends State<AdminNominasScreen> {
                     ],
                   ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    BsBadge(
-                      text: 'Extra \$${totalExtra.toStringAsFixed(0)}',
-                      variant: BsVariant.success,
-                    ),
-                    const SizedBox(height: 4),
-                    if (pendingOt.isNotEmpty)
-                      BsBadge(
-                        text: '${pendingOt.length} por aprobar',
-                        variant: BsVariant.warning,
-                      ),
-                  ],
+                BsBadge(
+                  text: 'Extra \$${totalExtra.toStringAsFixed(0)}',
+                  variant: BsVariant.success,
                 ),
               ],
             ),
           ),
 
-          // Visual bar comparison: Gasto por obra
+          // Cost by Obra bar breakdown
           if (costoPorObra.isNotEmpty) ...[
             const SizedBox(height: 14),
             BsCard(
-              bodyPadding: const EdgeInsets.all(14),
+              header: Text(
+                'Gasto de Nómina por Obra',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
               body: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Gasto en nómina por obra',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
                   for (final entry in costoPorObra.entries) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            entry.key,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textPrimary,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  entry.key,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '\$${entry.value.toStringAsFixed(0)}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.bsAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: (entry.value / maxObraCost).clamp(0.05, 1.0),
+                              minHeight: 7,
+                              backgroundColor: AppTheme.wellBg,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(AppTheme.bsAccent),
                             ),
                           ),
-                        ),
-                        Text(
-                          '\$${entry.value.toStringAsFixed(0)}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        minHeight: 8,
-                        value: (entry.value / maxObraCost).clamp(0.0, 1.0),
-                        backgroundColor: AppTheme.wellBg,
-                        valueColor: AlwaysStoppedAnimation<Color>(AppTheme.bsAccent),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
                   ],
                 ],
               ),
             ),
           ],
 
-          // Overtime approval queue
-          if (pendingOt.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Text(
-              'Tiempo extra por aprobar (${pendingOt.length})',
+          // Per-Worker Payroll list
+          const SizedBox(height: 14),
+          BsCard(
+            header: Text(
+              'Nómina por Trabajador (${rows.length})',
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.textSecondary,
+                color: AppTheme.textPrimary,
               ),
             ),
-            const SizedBox(height: 8),
-            for (final sol in pendingOt) ...[
-              BsCard(
-                bodyPadding: const EdgeInsets.all(12),
-                body: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            sol.empleadoNombre,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                        ),
-                        BsBadge(
-                          text: '+${sol.horasExtra.toStringAsFixed(2)} h',
-                          variant: BsVariant.warning,
-                        ),
-                      ],
+            bodyPadding: EdgeInsets.zero,
+            body: Column(
+              children: [
+                for (int i = 0; i < rows.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      rows[i].nombre,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: AppTheme.textPrimary,
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${obraMap[sol.obraId]?.nombre ?? sol.obraId} · ${sol.fechaClave} · ${sol.origen == 'EXPLICITO' ? 'Check-In/Out Extra' : 'Salida tardía detectada'}',
+                    subtitle: Text(
+                      '${rows[i].obraNombre} · ${rows[i].dias} día(s)'
+                      '${rows[i].horasExtraAprob > 0 ? ' · +${rows[i].horasExtraAprob.toStringAsFixed(1)}h extra' : ''}',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppTheme.textSecondary,
                       ),
                     ),
-                    if ((sol.comentarioSupervisor ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Supervisor: ${sol.comentarioSupervisor}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textPrimary,
-                        ),
+                    trailing: Text(
+                      '\$${rows[i].total.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.textPrimary,
                       ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => _resolveOvertime(context, sol, false),
-                            child: const Text('Rechazar'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () => _resolveOvertime(context, sol, true),
-                            child: const Text('Aprobar'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ],
-
-          const SizedBox(height: 14),
-          Text(
-            'Detalle por trabajador (${rows.length})',
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final r in rows) ...[
-            BsCard(
-              bodyPadding: const EdgeInsets.all(12),
-              body: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          r.nombre,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${r.puesto} · ${r.obraNombre}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            BsBadge(
-                              text: '${r.dias} día(s)',
-                              variant: BsVariant.secondary,
-                            ),
-                            if (r.horasExtraAprob > 0)
-                              BsBadge(
-                                text: '+${r.horasExtraAprob.toStringAsFixed(1)} h extra',
-                                variant: BsVariant.success,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '\$${r.total.toStringAsFixed(0)}',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-            const SizedBox(height: 8),
-          ],
+          ),
         ],
       ),
     );

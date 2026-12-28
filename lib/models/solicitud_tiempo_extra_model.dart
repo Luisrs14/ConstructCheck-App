@@ -13,6 +13,7 @@ class SolicitudTiempoExtraModel {
   final String estado; // PENDIENTE_SUPERVISOR | PENDIENTE_ADMIN | APROBADO | RECHAZADO
   final String? comentarioSupervisor;
   final String? comentarioAdmin;
+  final String? destinatarioComentarioAdmin; // SUPERVISOR | TRABAJADOR
   final String? revisadoPorSupervisor;
   final String? resueltoPorAdmin;
   final String? horaSalidaEsperada;
@@ -32,6 +33,7 @@ class SolicitudTiempoExtraModel {
     this.estado = 'PENDIENTE_SUPERVISOR',
     this.comentarioSupervisor,
     this.comentarioAdmin,
+    this.destinatarioComentarioAdmin,
     this.revisadoPorSupervisor,
     this.resueltoPorAdmin,
     this.horaSalidaEsperada,
@@ -65,6 +67,8 @@ class SolicitudTiempoExtraModel {
       estado: (map['estado'] as String?) ?? 'PENDIENTE_SUPERVISOR',
       comentarioSupervisor: map['comentarioSupervisor'] as String?,
       comentarioAdmin: map['comentarioAdmin'] as String?,
+      destinatarioComentarioAdmin:
+          map['destinatarioComentarioAdmin'] as String?,
       revisadoPorSupervisor: map['revisadoPorSupervisor'] as String?,
       resueltoPorAdmin: map['resueltoPorAdmin'] as String?,
       horaSalidaEsperada: map['horaSalidaEsperada'] as String?,
@@ -86,6 +90,7 @@ class SolicitudTiempoExtraModel {
       'estado': estado,
       'comentarioSupervisor': ?comentarioSupervisor,
       'comentarioAdmin': ?comentarioAdmin,
+      'destinatarioComentarioAdmin': ?destinatarioComentarioAdmin,
       'revisadoPorSupervisor': ?revisadoPorSupervisor,
       'resueltoPorAdmin': ?resueltoPorAdmin,
       'horaSalidaEsperada': ?horaSalidaEsperada,

@@ -312,6 +312,7 @@ export interface SolicitudTiempoExtra {
   estado: EstadoTiempoExtra;
   comentarioSupervisor?: string;
   comentarioAdmin?: string;
+  destinatarioComentarioAdmin?: 'SUPERVISOR' | 'TRABAJADOR';
   revisadoPorSupervisor?: string;
   resueltoPorAdmin?: string;
   horaSalidaEsperada?: string;

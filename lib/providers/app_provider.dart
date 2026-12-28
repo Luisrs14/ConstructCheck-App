@@ -1546,15 +1546,19 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> resolverTiempoExtraAdmin({
     required String solicitudId,
-    required bool aprobar,
+    bool? aprobar,
+    String? nuevoEstado,
     String? comentarioAdmin,
+    String? destinatarioComentarioAdmin,
   }) async {
     await firestoreService.resolverTiempoExtraAdmin(
       solicitudId: solicitudId,
       aprobar: aprobar,
+      nuevoEstado: nuevoEstado,
       resueltoPorAdmin:
           _currentIdentity.isNotEmpty ? _currentIdentity : 'Administrador',
       comentarioAdmin: comentarioAdmin,
+      destinatarioComentarioAdmin: destinatarioComentarioAdmin,
     );
   }
 

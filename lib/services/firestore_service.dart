@@ -646,16 +646,24 @@ class FirestoreService {
 
   Future<void> resolverTiempoExtraAdmin({
     required String solicitudId,
-    required bool aprobar,
+    bool? aprobar,
+    String? nuevoEstado,
     required String resueltoPorAdmin,
     String? comentarioAdmin,
+    String? destinatarioComentarioAdmin,
   }) async {
+    final estadoFinal =
+        nuevoEstado ?? ((aprobar ?? true) ? 'APROBADO' : 'RECHAZADO');
     await _offlineSafeWrite(
       _solicitudesTiempoExtraRef.doc(solicitudId).update({
-        'estado': aprobar ? 'APROBADO' : 'RECHAZADO',
+        'estado': estadoFinal,
         'resueltoPorAdmin': resueltoPorAdmin,
         if (comentarioAdmin != null && comentarioAdmin.trim().isNotEmpty)
           'comentarioAdmin': comentarioAdmin.trim(),
+        if (destinatarioComentarioAdmin != null &&
+            (destinatarioComentarioAdmin == 'SUPERVISOR' ||
+                destinatarioComentarioAdmin == 'TRABAJADOR'))
+          'destinatarioComentarioAdmin': destinatarioComentarioAdmin,
         'actualizadoEn': Timestamp.now(),
       }),
     );

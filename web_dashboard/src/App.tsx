@@ -683,6 +683,12 @@ export default function App() {
                 : 'PENDIENTE_SUPERVISOR';
             const origen: SolicitudTiempoExtra['origen'] =
               data.origen === 'EXPLICITO' ? 'EXPLICITO' : 'DETECTADO_SALIDA_TARDIA';
+            const destinatarioComentarioAdmin: SolicitudTiempoExtra['destinatarioComentarioAdmin'] =
+              data.destinatarioComentarioAdmin === 'TRABAJADOR'
+                ? 'TRABAJADOR'
+                : data.destinatarioComentarioAdmin === 'SUPERVISOR'
+                  ? 'SUPERVISOR'
+                  : undefined;
             return {
               id: d.id,
               empleadoId: String(data.empleadoId ?? ''),
@@ -698,6 +704,7 @@ export default function App() {
                   : undefined,
               comentarioAdmin:
                 typeof data.comentarioAdmin === 'string' ? data.comentarioAdmin : undefined,
+              destinatarioComentarioAdmin,
               revisadoPorSupervisor:
                 typeof data.revisadoPorSupervisor === 'string'
                   ? data.revisadoPorSupervisor
@@ -878,10 +885,24 @@ export default function App() {
     [gastos],
   );
 
-  const pendingSolicitudesCount = useMemo(
-    () => solicitudes.filter((s) => s.estado === 'PENDIENTE').length,
-    [solicitudes],
-  );
+  const pendingSolicitudesCount = useMemo(() => {
+    const cCambios = solicitudes.filter((s) => s.estado === 'PENDIENTE').length;
+    const cOt = solicitudesTiempoExtra.filter(
+      (s) => s.estado === 'PENDIENTE_SUPERVISOR' || s.estado === 'PENDIENTE_ADMIN',
+    ).length;
+    const cGastos = gastos.filter((g) => g.estado === 'Pendiente').length;
+    const cRetardos = enrichedAsistencias.filter((a) => {
+      const isAudit = Boolean(a.requiereAuditoria);
+      const isLate = a.esRetardo && a.tipo === 'ENTRADA' && !a.esTiempoExtra;
+      if (!isAudit && !isLate) return false;
+      const evKey = isAudit ? `audit_${a.id}` : `retardo_${a.id}`;
+      const nota = eventualidadNotas[evKey];
+      const auditResolved =
+        a.estadoAuditoria === 'APROBADO' || a.estadoAuditoria === 'RECHAZADO';
+      return !auditResolved && !nota?.descartada;
+    }).length;
+    return cCambios + cOt + cGastos + cRetardos;
+  }, [solicitudes, solicitudesTiempoExtra, gastos, enrichedAsistencias, eventualidadNotas]);
 
   const unreadAlertsCount = useMemo(
     () => alertas.filter((a) => !a.leida).length,
@@ -1648,7 +1669,12 @@ export default function App() {
           ) : activeTab === 'aprobaciones' ? (
             <AprobacionesView
               user={user}
+              obras={obras}
               solicitudes={solicitudes}
+              solicitudesTiempoExtra={solicitudesTiempoExtra}
+              gastos={gastos}
+              enrichedAsistencias={enrichedAsistencias}
+              eventualidadNotas={eventualidadNotas}
               missingPermission={modulesPermissionMissing}
             />
           ) : activeTab === 'analytics' ? (

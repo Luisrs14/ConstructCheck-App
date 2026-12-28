@@ -816,6 +816,8 @@ void main() {
         horasExtra: 2.5,
         estado: 'PENDIENTE_ADMIN',
         comentarioSupervisor: 'Colado de losa de emergencia',
+        comentarioAdmin: 'Confirmar avance con fotos',
+        destinatarioComentarioAdmin: 'SUPERVISOR',
         creadoEn: DateTime(2026, 12, 28, 19, 31),
         actualizadoEn: DateTime(2026, 12, 28, 19, 35),
       );
@@ -824,6 +826,7 @@ void main() {
       expect(restoredExtra.horasExtra, 2.5);
       expect(restoredExtra.pendienteAdmin, isTrue);
       expect(restoredExtra.comentarioSupervisor, 'Colado de losa de emergencia');
+      expect(restoredExtra.destinatarioComentarioAdmin, 'SUPERVISOR');
     },
   );
 

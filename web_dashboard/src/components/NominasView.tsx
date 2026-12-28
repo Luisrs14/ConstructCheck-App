@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { doc, Timestamp, updateDoc } from 'firebase/firestore';
 import {
   Bar,
   BarChart,
@@ -12,15 +11,13 @@ import {
 } from 'recharts';
 import * as XLSX from 'xlsx';
 import {
-  CheckCircle2,
+  ChevronRight,
   Clock,
   DollarSign,
   FileSpreadsheet,
   HardHat,
   Timer,
-  XCircle,
 } from 'lucide-react';
-import { db } from '../firebase';
 import type {
   Asistencia,
   Empleado,
@@ -29,6 +26,7 @@ import type {
   WebUser,
 } from '../types';
 import { toDateInputValue } from '../utils/analytics';
+import { OvertimeDetailModal } from './OvertimeDetailModal';
 
 interface NominasViewProps {
   user: WebUser;
@@ -84,14 +82,13 @@ export function NominasView({
   asistencias,
   solicitudesTiempoExtra,
 }: NominasViewProps) {
-  const isAdmin = user.role === 'admin';
   const [period, setPeriod] = useState<NominaPeriod>('week');
   const [startDate, setStartDate] = useState<string>(() => getPeriodRange('week').start);
   const [endDate, setEndDate] = useState<string>(() => getPeriodRange('week').end);
   const [obraFilter, setObraFilter] = useState<string>('ALL');
   const [otStatusFilter, setOtStatusFilter] = useState<'PENDIENTES' | 'TODAS'>('PENDIENTES');
-  const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [otMinHours, setOtMinHours] = useState<number>(0);
+  const [selectedOt, setSelectedOt] = useState<SolicitudTiempoExtra | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const obraMap = useMemo(() => new Map(obras.map((o) => [o.id, o])), [obras]);
@@ -281,35 +278,17 @@ export function NominasView({
   }, [workerRows]);
 
   const visibleOtRequests = useMemo(() => {
-    return solicitudesTiempoExtra.filter((s) => {
-      if (obraFilter !== 'ALL' && s.obraId !== obraFilter) return false;
-      if (otStatusFilter === 'PENDIENTES') {
-        return s.estado === 'PENDIENTE_SUPERVISOR' || s.estado === 'PENDIENTE_ADMIN';
-      }
-      return true;
-    });
-  }, [solicitudesTiempoExtra, obraFilter, otStatusFilter]);
-
-  const handleResolveOt = async (sol: SolicitudTiempoExtra, aprobar: boolean) => {
-    setResolvingId(sol.id);
-    setFeedback(null);
-    const note = (adminNotes[sol.id] ?? '').trim();
-    try {
-      await updateDoc(doc(db, 'solicitudes_tiempo_extra', sol.id), {
-        estado: aprobar ? 'APROBADO' : 'RECHAZADO',
-        resueltoPorAdmin: user.displayName,
-        ...(note ? { comentarioAdmin: note } : {}),
-        actualizadoEn: Timestamp.now(),
-      });
-      setFeedback(
-        `Tiempo extra de ${sol.empleadoNombre} (${sol.horasExtra.toFixed(1)} h) ${aprobar ? 'aprobado' : 'rechazado'}.`,
-      );
-    } catch {
-      setFeedback('Solo el Administrador puede aprobar o rechazar tiempo extra.');
-    } finally {
-      setResolvingId(null);
-    }
-  };
+    return solicitudesTiempoExtra
+      .filter((s) => {
+        if (obraFilter !== 'ALL' && s.obraId !== obraFilter) return false;
+        if (s.horasExtra < otMinHours) return false;
+        if (otStatusFilter === 'PENDIENTES') {
+          return s.estado === 'PENDIENTE_SUPERVISOR' || s.estado === 'PENDIENTE_ADMIN';
+        }
+        return true;
+      })
+      .sort((a, b) => b.horasExtra - a.horasExtra);
+  }, [solicitudesTiempoExtra, obraFilter, otStatusFilter, otMinHours]);
 
   const handleExportExcel = () => {
     const rows = workerRows.map((r) => ({
@@ -532,128 +511,92 @@ export function NominasView({
         </div>
       </div>
 
-      {/* Overtime Review & Approval Queue (Supervisor -> Admin) */}
+      {/* Overtime Review Queue — Ultra-light (Filter by Obra + Total Overtime Hours -> Smooth Blur Modal) */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="chart-card-head">
           <div>
-            <h3>Revisión de Tiempo Extra (Supervisor → Admin)</h3>
-            <p>Check-In/Out de tiempo extra y salidas tardías detectadas automáticamente (&gt;30 min)</p>
+            <h3>Tiempo Extra ({visibleOtRequests.length})</h3>
+            <p>Filtra por obra y tiempo extra total; toca un nombre para revisar y resolver</p>
           </div>
-          <div className="preset-group">
-            <button
-              type="button"
-              className={`preset-tab ${otStatusFilter === 'PENDIENTES' ? 'active' : ''}`}
-              onClick={() => setOtStatusFilter('PENDIENTES')}
+          <div className="action-group" style={{ gap: 8 }}>
+            <select
+              className="input input-auto"
+              value={otMinHours}
+              onChange={(e) => setOtMinHours(Number(e.target.value))}
+              aria-label="Filtrar por tiempo extra mínimo"
             >
-              Pendientes ({totals.pendientesOt})
-            </button>
-            <button
-              type="button"
-              className={`preset-tab ${otStatusFilter === 'TODAS' ? 'active' : ''}`}
-              onClick={() => setOtStatusFilter('TODAS')}
-            >
-              Todas ({solicitudesTiempoExtra.length})
-            </button>
+              <option value={0}>Todo tiempo extra</option>
+              <option value={1}>≥ 1 hora extra</option>
+              <option value={2}>≥ 2 horas extra</option>
+              <option value={3}>≥ 3 horas extra</option>
+            </select>
+            <div className="preset-group">
+              <button
+                type="button"
+                className={`preset-tab ${otStatusFilter === 'PENDIENTES' ? 'active' : ''}`}
+                onClick={() => setOtStatusFilter('PENDIENTES')}
+              >
+                Pendientes ({totals.pendientesOt})
+              </button>
+              <button
+                type="button"
+                className={`preset-tab ${otStatusFilter === 'TODAS' ? 'active' : ''}`}
+                onClick={() => setOtStatusFilter('TODAS')}
+              >
+                Todas ({solicitudesTiempoExtra.length})
+              </button>
+            </div>
           </div>
         </div>
 
         {visibleOtRequests.length === 0 ? (
           <div className="alerts-popover-empty cell-muted">
-            Sin solicitudes de tiempo extra en esta vista.
+            Sin registros de tiempo extra para este filtro.
           </div>
         ) : (
-          <div className="nomina-ot-list">
-            {visibleOtRequests.slice(0, 25).map((sol) => {
+          <div className="ot-slim-list">
+            {visibleOtRequests.slice(0, 30).map((sol) => {
               const obraName = obraMap.get(sol.obraId)?.nombre ?? sol.obraId;
-              const isPending =
-                sol.estado === 'PENDIENTE_SUPERVISOR' || sol.estado === 'PENDIENTE_ADMIN';
               return (
-                <div key={sol.id} className="nomina-ot-card">
-                  <div className="nomina-ot-main">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong>{sol.empleadoNombre}</strong>
-                      <span className="badge badge-blue num">+{sol.horasExtra.toFixed(2)} h</span>
-                      <span
-                        className={`badge ${
-                          sol.origen === 'EXPLICITO' ? 'badge-green' : 'badge-amber'
-                        }`}
-                      >
-                        {sol.origen === 'EXPLICITO' ? 'Check-In/Out Extra' : 'Salida tardía detectada'}
-                      </span>
-                      <span
-                        className={`badge ${
-                          sol.estado === 'APROBADO'
-                            ? 'badge-green'
-                            : sol.estado === 'RECHAZADO'
-                              ? 'badge-red'
-                              : sol.estado === 'PENDIENTE_ADMIN'
-                                ? 'badge-blue'
-                                : 'badge-orange'
-                        }`}
-                      >
-                        {sol.estado === 'PENDIENTE_SUPERVISOR'
-                          ? 'En revisión Supervisor'
-                          : sol.estado === 'PENDIENTE_ADMIN'
-                            ? 'Listo para Admin'
-                            : sol.estado}
-                      </span>
-                    </div>
-                    <div className="cell-muted" style={{ fontSize: 12 }}>
-                      {obraName} · {sol.fechaClave}
-                      {sol.horaSalidaEsperada && sol.horaSalidaReal
-                        ? ` · Salida oficial ${sol.horaSalidaEsperada} → Real ${sol.horaSalidaReal}`
-                        : ''}
-                    </div>
-                    {sol.comentarioSupervisor && (
-                      <div className="event-note-chip">
-                        <strong>Supervisor:</strong> {sol.comentarioSupervisor}
-                      </div>
-                    )}
-                    {sol.comentarioAdmin && (
-                      <div className="event-note-chip">
-                        <strong>Admin:</strong> {sol.comentarioAdmin}
-                      </div>
-                    )}
+                <button
+                  key={sol.id}
+                  type="button"
+                  className="ot-slim-row"
+                  onClick={() => setSelectedOt(sol)}
+                >
+                  <div className="ot-slim-left">
+                    <span
+                      className={`ot-status-dot ${
+                        sol.estado === 'APROBADO'
+                          ? 'dot-green'
+                          : sol.estado === 'RECHAZADO'
+                            ? 'dot-red'
+                            : sol.estado === 'PENDIENTE_ADMIN'
+                              ? 'dot-blue'
+                              : 'dot-amber'
+                      }`}
+                    />
+                    <span className="ot-slim-name">{sol.empleadoNombre}</span>
+                    <span className="ot-slim-obra">{obraName}</span>
                   </div>
-
-                  {isPending && isAdmin && (
-                    <div className="nomina-ot-actions">
-                      <input
-                        type="text"
-                        className="input event-comment-input"
-                        style={{ minWidth: 170 }}
-                        placeholder="Comentario Admin (opcional)…"
-                        value={adminNotes[sol.id] ?? ''}
-                        onChange={(e) =>
-                          setAdminNotes((prev) => ({ ...prev, [sol.id]: e.target.value }))
-                        }
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
-                        disabled={resolvingId === sol.id}
-                        onClick={() => void handleResolveOt(sol, true)}
-                      >
-                        <CheckCircle2 size={14} aria-hidden="true" /> Aprobar
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
-                        disabled={resolvingId === sol.id}
-                        onClick={() => void handleResolveOt(sol, false)}
-                      >
-                        <XCircle size={14} aria-hidden="true" /> Rechazar
-                      </button>
-                    </div>
-                  )}
-                </div>
+                  <div className="ot-slim-right">
+                    <span className="badge badge-blue num">+{sol.horasExtra.toFixed(2)} h</span>
+                    <ChevronRight size={15} className="cell-muted" aria-hidden="true" />
+                  </div>
+                </button>
               );
             })}
           </div>
         )}
       </div>
+
+      <OvertimeDetailModal
+        solicitud={selectedOt}
+        obraNombre={selectedOt ? (obraMap.get(selectedOt.obraId)?.nombre ?? selectedOt.obraId) : ''}
+        user={user}
+        onClose={() => setSelectedOt(null)}
+        onResolved={(msg) => setFeedback(msg)}
+      />
 
       {/* Detailed Payroll Table */}
       <div className="card">
