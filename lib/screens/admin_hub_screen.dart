@@ -582,7 +582,7 @@ class AdminHubScreen extends StatelessWidget {
         pendingOtList.fold(0.0, (acc, s) => acc + s.horasExtra);
     final int pendingCambios = provider.solicitudesPendientesCount;
     final int pendingGastos = provider.gastosPendientesCount;
-    final int pendingAudits = provider.pendingAuditoriaCount;
+    final int pendingAudits = provider.pendingRetardosYContingenciasCount;
     final int totalPendingAll =
         pendingCambios + pendingOtList.length + pendingGastos + pendingAudits;
     final bool allClear = totalPendingAll == 0;

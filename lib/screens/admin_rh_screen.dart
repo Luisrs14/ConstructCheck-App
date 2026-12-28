@@ -26,6 +26,8 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
   int _sectionIndex = 0; // 0 = Expedientes, 1 = Catálogos
   int _catalogTab = 0; // 0 = Turnos, 1 = Puestos, 2 = Cuadrillas, 3 = Obras
   String _query = '';
+  String _obraFilter = 'ALL';
+  String _cuadrillaFilter = 'ALL';
 
   // -------------------- EXPEDIENTE RH (SELECTORES ESTRICTOS) --------------------
 
@@ -993,20 +995,240 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
 
   Widget _buildExpedientesTab(AppProvider provider) {
     final q = _query.trim().toLowerCase();
-    final list = q.isEmpty
-        ? provider.empleados
-        : provider.empleados.where((e) {
-            return e.nombre.toLowerCase().contains(q) ||
-                e.puesto.toLowerCase().contains(q) ||
-                e.cuadrilla.toLowerCase().contains(q) ||
-                (e.numeroImss ?? '').toLowerCase().contains(q);
-          }).toList();
+    final cuadrillaSet = <String>{
+      ...provider.catalogos.cuadrillas,
+      ...provider.empleados
+          .map((e) => e.cuadrilla.trim())
+          .where((c) => c.isNotEmpty),
+    };
+    final cuadrillaOpts = cuadrillaSet.toList()..sort();
+
+    final list = provider.empleados.where((e) {
+      if (_obraFilter != 'ALL' && e.obraId != _obraFilter) return false;
+      if (_cuadrillaFilter != 'ALL' && e.cuadrilla.trim() != _cuadrillaFilter) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return e.nombre.toLowerCase().contains(q) ||
+          e.puesto.toLowerCase().contains(q) ||
+          e.cuadrilla.toLowerCase().contains(q) ||
+          (e.numeroImss ?? '').toLowerCase().contains(q);
+    }).toList();
+
+    final bool useGroupedPrefilter =
+        q.isEmpty && _obraFilter == 'ALL' && _cuadrillaFilter == 'ALL';
+
+    Widget buildWorkerCard(EmpleadoModel emp) {
+      final obra = provider.getObraById(emp.obraId);
+      return BsCard(
+        bodyPadding: const EdgeInsets.all(14),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (emp.fotoBase64 != null && emp.fotoBase64!.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      base64Decode(emp.fotoBase64!),
+                      width: 42,
+                      height: 42,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else
+                  Container(
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppTheme.wellBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      emp.iniciales,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        emp.nombre,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${emp.puesto} · ${emp.cuadrilla} · ${obra?.nombre ?? emp.obraId}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (emp.tieneDispositivoVinculado)
+                  IconButton(
+                    tooltip: 'Desvincular celular personal',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.phonelink_erase_rounded,
+                      size: 19,
+                      color: AppTheme.bsDanger,
+                    ),
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text(
+                            'Desvincular celular',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          content: Text(
+                            '¿Desvincular el teléfono personal de ${emp.nombre}?',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('Cancelar'),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.bsDanger,
+                              ),
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: const Text('Desvincular'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true && mounted) {
+                        await provider.desvincularDispositivoEmpleado(emp);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              backgroundColor: AppTheme.bsSuccess,
+                              content: Text(
+                                'Celular desvinculado de ${emp.nombre}.',
+                              ),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                IconButton(
+                  tooltip: 'Cambiar obra',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 19),
+                  onPressed: () => _openQuickReassignObra(context, emp),
+                ),
+                IconButton(
+                  tooltip: 'Editar expediente RH',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                  onPressed: () => _openRhEditor(context, existing: emp),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (emp.pagoSemanalEfectivo > 0)
+                  BsBadge(
+                    text: '\$${emp.pagoSemanalEfectivo.toStringAsFixed(0)}/sem',
+                    variant: BsVariant.success,
+                  ),
+                if (emp.puedeRegistrarGastos)
+                  const BsBadge(
+                    text: 'Comisión gastos',
+                    variant: BsVariant.info,
+                  ),
+                if (emp.tieneDispositivoVinculado)
+                  const BsBadge(
+                    text: 'Celular personal',
+                    variant: BsVariant.success,
+                    icon: Icons.phonelink_lock_rounded,
+                  ),
+                if ((emp.jornada ?? '').isNotEmpty)
+                  BsBadge(
+                    text: emp.jornada!,
+                    variant: BsVariant.secondary,
+                  ),
+                if ((emp.numeroImss ?? '').isNotEmpty)
+                  BsBadge(
+                    text: 'IMSS: ${emp.numeroImss}',
+                    variant: BsVariant.secondary,
+                  ),
+              ],
+            ),
+            if ((emp.direccion ?? '').isNotEmpty ||
+                (emp.contactoEmergenciaNombre ?? '').isNotEmpty ||
+                (emp.permisosResumen ?? '').isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Divider(),
+              const SizedBox(height: 8),
+              if ((emp.direccion ?? '').isNotEmpty)
+                Text(
+                  'Dirección: ${emp.direccion}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              if ((emp.contactoEmergenciaNombre ?? '').isNotEmpty)
+                Text(
+                  'Emergencia: ${emp.contactoEmergenciaNombre} (${emp.contactoEmergenciaTelefono ?? ''})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              if ((emp.permisosResumen ?? '').isNotEmpty)
+                Text(
+                  'Permisos: ${emp.permisosResumen}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    // Build Obra -> Cuadrilla nested structure for default pre-filter view
+    final Map<String, Map<String, List<EmpleadoModel>>> grouped = {};
+    if (useGroupedPrefilter) {
+      for (final emp in list) {
+        final obraName = provider.getObraById(emp.obraId)?.nombre ?? emp.obraId;
+        final cuadName =
+            emp.cuadrilla.trim().isEmpty ? 'Sin cuadrilla' : emp.cuadrilla.trim();
+        grouped
+            .putIfAbsent(obraName, () => {})
+            .putIfAbsent(cuadName, () => [])
+            .add(emp);
+      }
+    }
 
     return Column(
       key: const ValueKey('rh_expedientes'),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
           child: TextField(
             onChanged: (v) => setState(() => _query = v),
             decoration: const InputDecoration(
@@ -1015,211 +1237,142 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _obraFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Obra',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'ALL',
+                      child: Text('Todas las obras'),
+                    ),
+                    ...provider.obras.map(
+                      (o) => DropdownMenuItem(
+                        value: o.id,
+                        child: Text(o.nombre, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _obraFilter = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: cuadrillaOpts.contains(_cuadrillaFilter)
+                      ? _cuadrillaFilter
+                      : 'ALL',
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cuadrilla',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'ALL',
+                      child: Text('Todas las cuadrillas'),
+                    ),
+                    ...cuadrillaOpts.map(
+                      (c) => DropdownMenuItem(
+                        value: c,
+                        child: Text(c, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _cuadrillaFilter = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-            itemCount: list.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final emp = list[index];
-              final obra = provider.getObraById(emp.obraId);
-              return BsCard(
-                bodyPadding: const EdgeInsets.all(14),
-                body: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+          child: list.isEmpty
+              ? Center(
+                  child: Text(
+                    'Sin colaboradores que coincidan con el filtro.',
+                    style: TextStyle(color: AppTheme.textSecondary),
+                  ),
+                )
+              : useGroupedPrefilter
+                  ? ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       children: [
-                        if (emp.fotoBase64 != null &&
-                            emp.fotoBase64!.isNotEmpty)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.memory(
-                              base64Decode(emp.fotoBase64!),
-                              width: 42,
-                              height: 42,
-                              fit: BoxFit.cover,
-                            ),
-                          )
-                        else
-                          Container(
-                            width: 42,
-                            height: 42,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppTheme.wellBg,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              emp.iniciales,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textPrimary,
-                              ),
+                        for (final obraEntry in grouped.entries) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8, bottom: 6),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: AppTheme.bsAccent,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    obraEntry.key,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                BsBadge(
+                                  text:
+                                      '${obraEntry.value.values.fold<int>(0, (acc, l) => acc + l.length)}',
+                                  variant: BsVariant.secondary,
+                                ),
+                              ],
                             ),
                           ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                emp.nombre,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                '${emp.puesto} · ${emp.cuadrilla} · ${obra?.nombre ?? emp.obraId}',
+                          for (final cuadEntry in obraEntry.value.entries) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 4, 0, 6),
+                              child: Text(
+                                '• ${cuadEntry.key} (${cuadEntry.value.length})',
                                 style: TextStyle(
                                   fontSize: 12,
+                                  fontWeight: FontWeight.w700,
                                   color: AppTheme.textSecondary,
+                                  letterSpacing: 0.3,
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        if (emp.tieneDispositivoVinculado)
-                          IconButton(
-                            tooltip: 'Desvincular celular personal',
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(
-                              Icons.phonelink_erase_rounded,
-                              size: 19,
-                              color: AppTheme.bsDanger,
                             ),
-                            onPressed: () async {
-                              final ok = await showDialog<bool>(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  title: const Text(
-                                    'Desvincular celular',
-                                    style: TextStyle(fontWeight: FontWeight.w800),
-                                  ),
-                                  content: Text(
-                                    '¿Desvincular el teléfono personal de ${emp.nombre}?',
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.of(ctx).pop(false),
-                                      child: const Text('Cancelar'),
-                                    ),
-                                    FilledButton(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: AppTheme.bsDanger,
-                                      ),
-                                      onPressed: () =>
-                                          Navigator.of(ctx).pop(true),
-                                      child: const Text('Desvincular'),
-                                    ),
-                                  ],
+                            for (final emp in cuadEntry.value)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 12,
+                                  bottom: 8,
                                 ),
-                              );
-                              if (ok == true && context.mounted) {
-                                await provider
-                                    .desvincularDispositivoEmpleado(emp);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      backgroundColor: AppTheme.bsSuccess,
-                                      content: Text(
-                                        'Celular desvinculado de ${emp.nombre}.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                          ),
-                        IconButton(
-                          tooltip: 'Cambiar obra',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.swap_horiz_rounded, size: 19),
-                          onPressed: () =>
-                              _openQuickReassignObra(context, emp),
-                        ),
-                        IconButton(
-                          tooltip: 'Editar expediente RH',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.edit_outlined, size: 19),
-                          onPressed: () =>
-                              _openRhEditor(context, existing: emp),
-                        ),
+                                child: buildWorkerCard(emp),
+                              ),
+                          ],
+                        ],
                       ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                      itemCount: list.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) =>
+                          buildWorkerCard(list[index]),
                     ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        if (emp.pagoSemanalEfectivo > 0)
-                          BsBadge(
-                            text:
-                                '\$${emp.pagoSemanalEfectivo.toStringAsFixed(0)}/sem',
-                            variant: BsVariant.success,
-                          ),
-                        if (emp.puedeRegistrarGastos)
-                          const BsBadge(
-                            text: 'Comisión gastos',
-                            variant: BsVariant.info,
-                          ),
-                        if (emp.tieneDispositivoVinculado)
-                          const BsBadge(
-                            text: 'Celular personal',
-                            variant: BsVariant.success,
-                            icon: Icons.phonelink_lock_rounded,
-                          ),
-                        if ((emp.jornada ?? '').isNotEmpty)
-                          BsBadge(
-                            text: emp.jornada!,
-                            variant: BsVariant.secondary,
-                          ),
-                        if ((emp.numeroImss ?? '').isNotEmpty)
-                          BsBadge(
-                            text: 'IMSS: ${emp.numeroImss}',
-                            variant: BsVariant.secondary,
-                          ),
-                      ],
-                    ),
-                    if ((emp.direccion ?? '').isNotEmpty ||
-                        (emp.contactoEmergenciaNombre ?? '').isNotEmpty ||
-                        (emp.permisosResumen ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      const Divider(),
-                      const SizedBox(height: 8),
-                      if ((emp.direccion ?? '').isNotEmpty)
-                        Text(
-                          'Dirección: ${emp.direccion}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      if ((emp.contactoEmergenciaNombre ?? '').isNotEmpty)
-                        Text(
-                          'Emergencia: ${emp.contactoEmergenciaNombre} (${emp.contactoEmergenciaTelefono ?? ''})',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      if ((emp.permisosResumen ?? '').isNotEmpty)
-                        Text(
-                          'Permisos: ${emp.permisosResumen}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
         ),
       ],
     );

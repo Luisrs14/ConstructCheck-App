@@ -4855,4 +4855,176 @@ html[data-mode="dark"] .badge-amber {
   background: rgba(239, 68, 68, 0.1);
 }
 
+/* ==================== APROBACIONES UNIFICADAS — TARJETAS Y CHIPS ==================== */
+
+.module-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.panel-card {
+  background: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.panel-card:hover {
+  border-color: var(--color-rule);
+}
+
+.panel-card h4 {
+  margin: 2px 0 0 !important;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+  line-height: 1.35;
+}
+
+.card-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.muted-sm {
+  font-size: 12.5px;
+  color: var(--color-muted);
+  margin: 0 !important;
+  line-height: 1.4;
+}
+
+.chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.chip-btn:hover {
+  border-color: var(--color-rule);
+  color: var(--color-ink);
+}
+
+.chip-btn.active {
+  background: var(--surface-cta);
+  border-color: var(--surface-cta);
+  color: var(--ink-cta);
+}
+
+.inline-notice {
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--color-success-bg);
+  border: var(--rule-hair) solid var(--color-success-border);
+  color: var(--color-success-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.empty-state-card {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 20px;
+  color: var(--color-muted);
+}
+
+.empty-state-card p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+/* ==================== RH — AGRUPACIÓN POR OBRA Y CUADRILLA (VIÑETAS) ==================== */
+
+.rh-obra-group-row td {
+  background: var(--color-paper-2);
+  border-top: 1px solid var(--color-rule);
+  border-bottom: 1px solid var(--color-rule-2);
+  padding: 10px 14px !important;
+}
+
+.rh-obra-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rh-obra-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--color-ink);
+  letter-spacing: -0.01em;
+}
+
+.rh-obra-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.rh-cuadrilla-group-row td {
+  background: transparent;
+  padding: 7px 14px 5px 28px !important;
+  border-bottom: none !important;
+}
+
+.rh-cuadrilla-bullet {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rh-cuadrilla-bullet::before {
+  content: '•';
+  font-size: 16px;
+  line-height: 1;
+  color: var(--color-accent);
+}
+
+.rh-grouped-worker-cell {
+  padding-left: 36px !important;
+}
+
+
 

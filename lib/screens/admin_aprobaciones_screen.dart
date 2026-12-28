@@ -249,7 +249,7 @@ class _AdminAprobacionesScreenState extends State<AdminAprobacionesScreen> {
         .length;
     final pendGastos = provider.gastosPendientesCount;
     final pendCambios = provider.solicitudesPendientesCount;
-    final pendRetardos = onlyPending ? retardoItems.length : provider.pendingAuditoriaCount;
+    final pendRetardos = provider.pendingRetardosYContingenciasCount;
     final totalPending = pendOt + pendGastos + pendCambios + pendRetardos;
 
     final showOt = _category == 'ALL' || _category == 'HORAS_EXTRA';

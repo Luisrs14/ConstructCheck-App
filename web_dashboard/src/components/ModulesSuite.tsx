@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { Fragment, useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import {
   addDoc,
   collection,
@@ -444,6 +444,7 @@ export function RhModuleView({
   const [rhView, setRhView] = useState<'expedientes' | 'catalogos'>('expedientes');
   const [search, setSearch] = useState('');
   const [obraFilter, setObraFilter] = useState('ALL');
+  const [cuadrillaFilter, setCuadrillaFilter] = useState('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<Empleado | null>(null);
   const [reassignTarget, setReassignTarget] = useState<Empleado | null>(null);
@@ -538,10 +539,22 @@ export function RhModuleView({
     [obras],
   );
 
+  const cuadrillaOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of catalogos.cuadrillas) {
+      if (c.trim()) set.add(c.trim());
+    }
+    for (const e of empleados) {
+      if (e.cuadrilla.trim()) set.add(e.cuadrilla.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [catalogos.cuadrillas, empleados]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return empleados.filter((e) => {
       if (obraFilter !== 'ALL' && e.obraId !== obraFilter) return false;
+      if (cuadrillaFilter !== 'ALL' && e.cuadrilla.trim() !== cuadrillaFilter) return false;
       if (!q) return true;
       return (
         e.nombre.toLowerCase().includes(q) ||
@@ -550,7 +563,48 @@ export function RhModuleView({
         (e.numeroImss ?? '').toLowerCase().includes(q)
       );
     });
-  }, [empleados, obraFilter, search]);
+  }, [empleados, obraFilter, cuadrillaFilter, search]);
+
+  const useGroupedPrefilter =
+    search.trim() === '' && obraFilter === 'ALL' && cuadrillaFilter === 'ALL';
+
+  const groupedByObraCuadrilla = useMemo(() => {
+    if (!useGroupedPrefilter) return [];
+    const obraMap = new Map<
+      string,
+      { obraId: string; obraNombre: string; cuadrillas: Map<string, Empleado[]> }
+    >();
+    for (const emp of filtered) {
+      const oId = emp.obraId || 'sin_obra';
+      const oName = obraNames.get(oId) ?? oId;
+      let oEntry = obraMap.get(oId);
+      if (!oEntry) {
+        oEntry = { obraId: oId, obraNombre: oName, cuadrillas: new Map() };
+        obraMap.set(oId, oEntry);
+      }
+      const cuadKey = emp.cuadrilla.trim() || 'Sin cuadrilla';
+      const list = oEntry.cuadrillas.get(cuadKey) ?? [];
+      list.push(emp);
+      oEntry.cuadrillas.set(cuadKey, list);
+    }
+    return Array.from(obraMap.values())
+      .sort((a, b) => a.obraNombre.localeCompare(b.obraNombre, 'es'))
+      .map((o) => {
+        const cuadrillas = Array.from(o.cuadrillas.entries())
+          .sort((a, b) => a[0].localeCompare(b[0], 'es'))
+          .map(([nombre, items]) => ({
+            nombre,
+            items: [...items].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')),
+          }));
+        const total = cuadrillas.reduce((acc, c) => acc + c.items.length, 0);
+        return {
+          obraId: o.obraId,
+          obraNombre: o.obraNombre,
+          total,
+          cuadrillas,
+        };
+      });
+  }, [filtered, obraNames, useGroupedPrefilter]);
 
   const openEditor = (emp: Empleado | null) => {
     setEditing(emp);
@@ -697,6 +751,195 @@ export function RhModuleView({
     3 +
     Object.values(visibleCols).filter(Boolean).length;
 
+  const renderEmpRow = (emp: Empleado, indented = false) => {
+    const imgSrc = toImgSrc(emp.fotoBase64);
+    const weekStat = weeklyStatsByEmp.get(emp.id) ?? {
+      completeDays: 0,
+      activeDays: 0,
+    };
+    const targetDays = emp.diasLaborablesSemana ?? 6;
+    const weeklyPay =
+      emp.pagoSemanal && emp.pagoSemanal > 0
+        ? emp.pagoSemanal
+        : emp.salarioDiario && emp.salarioDiario > 0
+          ? emp.salarioDiario * targetDays
+          : 0;
+    const dailyPay =
+      emp.salarioDiario && emp.salarioDiario > 0
+        ? emp.salarioDiario
+        : weeklyPay > 0
+          ? weeklyPay / targetDays
+          : 0;
+
+    return (
+      <tr key={emp.id} className="row-clickable" onClick={() => openEditor(emp)}>
+        <td className={indented ? 'rh-grouped-worker-cell' : undefined}>
+          <div className="row-person">
+            {imgSrc ? (
+              <img src={imgSrc} alt={emp.nombre} className="avatar-thumb" />
+            ) : (
+              <div className="avatar-fallback">
+                {emp.nombre.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div>
+              <div className="cell-strong">{emp.nombre}</div>
+              <div className="cell-muted">{emp.telefono || ''}</div>
+            </div>
+          </div>
+        </td>
+        <td>
+          <div className="cell-strong">{emp.puesto}</div>
+          <div className="cell-muted">
+            {obraNames.get(emp.obraId) ?? emp.obraId}
+          </div>
+        </td>
+        {visibleCols.asistenciaSem && (
+          <td className="cell-nowrap">
+            <div className="cell-strong num">
+              {weekStat.completeDays} / {targetDays} días
+            </div>
+            <div className="cell-muted" style={{ fontSize: 11.5 }}>
+              {weekStat.activeDays > weekStat.completeDays
+                ? `${weekStat.activeDays - weekStat.completeDays} sin salida`
+                : 'E/S completos'}
+            </div>
+          </td>
+        )}
+        {visibleCols.nominaSem && (
+          <td className="cell-nowrap">
+            {weeklyPay > 0 ? (
+              <>
+                <div className="cell-strong num">
+                  ${weeklyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}
+                </div>
+                <div className="cell-muted num" style={{ fontSize: 11.5 }}>
+                  ${dailyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}/día
+                </div>
+              </>
+            ) : (
+              <span className="cell-muted">Sin definir</span>
+            )}
+          </td>
+        )}
+        {visibleCols.salarioDiario && (
+          <td className="cell-nowrap num">
+            {dailyPay > 0
+              ? `$${dailyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}`
+              : '—'}
+          </td>
+        )}
+        {visibleCols.jornada && (
+          <td>
+            <span className="cell-muted">{emp.jornada || 'Estándar'}</span>
+          </td>
+        )}
+        {visibleCols.cuadrilla && (
+          <td className="cell-nowrap">{emp.cuadrilla}</td>
+        )}
+        {visibleCols.gastos && (
+          <td className="cell-nowrap">
+            {emp.puedeRegistrarGastos ? (
+              <span className="badge badge-green">Comisión</span>
+            ) : (
+              <span className="cell-muted">No</span>
+            )}
+          </td>
+        )}
+        {visibleCols.dispositivo && (
+          <td className="cell-nowrap">
+            {emp.dispositivoVinculadoId ? (
+              <span
+                className="badge badge-green"
+                title={
+                  emp.dispositivoVinculadoNombre
+                    ? `${emp.dispositivoVinculadoNombre}`
+                    : emp.dispositivoVinculadoId
+                }
+              >
+                <Smartphone size={11} aria-hidden="true" /> Personal
+              </span>
+            ) : (
+              <span className="cell-muted">Kiosco</span>
+            )}
+          </td>
+        )}
+        {visibleCols.imss && (
+          <td className="cell-nowrap">
+            {emp.numeroImss ? (
+              <span className="mono-code">{emp.numeroImss}</span>
+            ) : (
+              <span className="badge badge-orange">Sin IMSS</span>
+            )}
+          </td>
+        )}
+        {visibleCols.vacaciones && (
+          <td className="cell-nowrap num">
+            {emp.vacacionesDisponibles ?? 12} d
+          </td>
+        )}
+        {visibleCols.emergencia && (
+          <td>
+            <div className="cell-strong">
+              {emp.contactoEmergenciaNombre || 'Sin definir'}
+            </div>
+            <div className="cell-muted">{emp.contactoEmergenciaTelefono || ''}</div>
+          </td>
+        )}
+        <td
+          className="cell-nowrap col-actions"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="row-actions">
+            {emp.dispositivoVinculadoId && user.role === 'admin' && (
+              <button
+                type="button"
+                className="icon-btn"
+                data-tooltip="Desvincular celular"
+                aria-label="Desvincular celular personal"
+                onClick={() => void handleUnbindDevice(emp)}
+              >
+                <Unlink size={15} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              data-tooltip="Cambiar obra"
+              aria-label="Cambiar obra asignada"
+              onClick={() => {
+                setReassignTarget(emp);
+                setReassignObraId(emp.obraId);
+              }}
+            >
+              <ArrowRightLeft size={15} aria-hidden="true" />
+            </button>
+            {imgSrc && (
+              <button
+                type="button"
+                className="icon-btn"
+                data-tooltip="Ver foto"
+                aria-label="Ver foto"
+                onClick={() => setPhotoPreview(imgSrc)}
+              >
+                <Eye size={16} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              data-tooltip="Editar"
+              aria-label="Editar expediente RH"
+              onClick={() => openEditor(emp)}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
   return (
     <div>
       {feedback && <div className="alert-success">{feedback}</div>}
@@ -758,6 +1001,19 @@ export function RhModuleView({
                   </option>
                 ))}
               </select>
+              <select
+                className="input input-auto"
+                value={cuadrillaFilter}
+                onChange={(e) => setCuadrillaFilter(e.target.value)}
+                aria-label="Filtrar por cuadrilla"
+              >
+                <option value="ALL">Todas las cuadrillas</option>
+                {cuadrillaOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="col-picker-wrap">
@@ -815,195 +1071,38 @@ export function RhModuleView({
                       Sin colaboradores que coincidan con el filtro.
                     </td>
                   </tr>
-                ) : (
-                  filtered.map((emp) => {
-                    const imgSrc = toImgSrc(emp.fotoBase64);
-                    const weekStat = weeklyStatsByEmp.get(emp.id) ?? {
-                      completeDays: 0,
-                      activeDays: 0,
-                    };
-                    const targetDays = emp.diasLaborablesSemana ?? 6;
-                    const weeklyPay =
-                      emp.pagoSemanal && emp.pagoSemanal > 0
-                        ? emp.pagoSemanal
-                        : emp.salarioDiario && emp.salarioDiario > 0
-                          ? emp.salarioDiario * targetDays
-                          : 0;
-                    const dailyPay =
-                      emp.salarioDiario && emp.salarioDiario > 0
-                        ? emp.salarioDiario
-                        : weeklyPay > 0
-                          ? weeklyPay / targetDays
-                          : 0;
-
-                    return (
-                      <tr key={emp.id} className="row-clickable" onClick={() => openEditor(emp)}>
-                        <td>
-                          <div className="row-person">
-                            {imgSrc ? (
-                              <img src={imgSrc} alt={emp.nombre} className="avatar-thumb" />
-                            ) : (
-                              <div className="avatar-fallback">
-                                {emp.nombre.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                            <div>
-                              <div className="cell-strong">{emp.nombre}</div>
-                              <div className="cell-muted">{emp.telefono || ''}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="cell-strong">{emp.puesto}</div>
-                          <div className="cell-muted">
-                            {obraNames.get(emp.obraId) ?? emp.obraId}
-                          </div>
-                        </td>
-                        {visibleCols.asistenciaSem && (
-                          <td className="cell-nowrap">
-                            <div className="cell-strong num">
-                              {weekStat.completeDays} / {targetDays} días
-                            </div>
-                            <div className="cell-muted" style={{ fontSize: 11.5 }}>
-                              {weekStat.activeDays > weekStat.completeDays
-                                ? `${weekStat.activeDays - weekStat.completeDays} sin salida`
-                                : 'E/S completos'}
-                            </div>
-                          </td>
-                        )}
-                        {visibleCols.nominaSem && (
-                          <td className="cell-nowrap">
-                            {weeklyPay > 0 ? (
-                              <>
-                                <div className="cell-strong num">
-                                  ${weeklyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}
-                                </div>
-                                <div className="cell-muted num" style={{ fontSize: 11.5 }}>
-                                  ${dailyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}/día
-                                </div>
-                              </>
-                            ) : (
-                              <span className="cell-muted">Sin definir</span>
-                            )}
-                          </td>
-                        )}
-                        {visibleCols.salarioDiario && (
-                          <td className="cell-nowrap num">
-                            {dailyPay > 0
-                              ? `$${dailyPay.toLocaleString('es-MX', { maximumFractionDigits: 0 })}`
-                              : '—'}
-                          </td>
-                        )}
-                        {visibleCols.jornada && (
-                          <td>
-                            <span className="cell-muted">{emp.jornada || 'Estándar'}</span>
-                          </td>
-                        )}
-                        {visibleCols.cuadrilla && (
-                          <td className="cell-nowrap">{emp.cuadrilla}</td>
-                        )}
-                        {visibleCols.gastos && (
-                          <td className="cell-nowrap">
-                            {emp.puedeRegistrarGastos ? (
-                              <span className="badge badge-green">Comisión</span>
-                            ) : (
-                              <span className="cell-muted">No</span>
-                            )}
-                          </td>
-                        )}
-                        {visibleCols.dispositivo && (
-                          <td className="cell-nowrap">
-                            {emp.dispositivoVinculadoId ? (
-                              <span
-                                className="badge badge-green"
-                                title={
-                                  emp.dispositivoVinculadoNombre
-                                    ? `${emp.dispositivoVinculadoNombre}`
-                                    : emp.dispositivoVinculadoId
-                                }
-                              >
-                                <Smartphone size={11} aria-hidden="true" /> Personal
-                              </span>
-                            ) : (
-                              <span className="cell-muted">Kiosco</span>
-                            )}
-                          </td>
-                        )}
-                        {visibleCols.imss && (
-                          <td className="cell-nowrap">
-                            {emp.numeroImss ? (
-                              <span className="mono-code">{emp.numeroImss}</span>
-                            ) : (
-                              <span className="badge badge-orange">Sin IMSS</span>
-                            )}
-                          </td>
-                        )}
-                        {visibleCols.vacaciones && (
-                          <td className="cell-nowrap num">
-                            {emp.vacacionesDisponibles ?? 12} d
-                          </td>
-                        )}
-                        {visibleCols.emergencia && (
-                          <td>
-                            <div className="cell-strong">
-                              {emp.contactoEmergenciaNombre || 'Sin definir'}
-                            </div>
-                            <div className="cell-muted">{emp.contactoEmergenciaTelefono || ''}</div>
-                          </td>
-                        )}
-                        <td
-                          className="cell-nowrap col-actions"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="row-actions">
-                            {emp.dispositivoVinculadoId && user.role === 'admin' && (
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                data-tooltip="Desvincular celular"
-                                aria-label="Desvincular celular personal"
-                                onClick={() => void handleUnbindDevice(emp)}
-                              >
-                                <Unlink size={15} aria-hidden="true" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              data-tooltip="Cambiar obra"
-                              aria-label="Cambiar obra asignada"
-                              onClick={() => {
-                                setReassignTarget(emp);
-                                setReassignObraId(emp.obraId);
-                              }}
-                            >
-                              <ArrowRightLeft size={15} aria-hidden="true" />
-                            </button>
-                            {imgSrc && (
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                data-tooltip="Ver foto"
-                                aria-label="Ver foto"
-                                onClick={() => setPhotoPreview(imgSrc)}
-                              >
-                                <Eye size={16} aria-hidden="true" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              data-tooltip="Editar"
-                              aria-label="Editar expediente RH"
-                              onClick={() => openEditor(emp)}
-                            >
-                              <Pencil size={16} aria-hidden="true" />
-                            </button>
+                ) : useGroupedPrefilter ? (
+                  groupedByObraCuadrilla.map((obraGroup) => (
+                    <Fragment key={obraGroup.obraId}>
+                      <tr className="rh-obra-group-row">
+                        <td colSpan={visibleColCount}>
+                          <div className="rh-obra-group-head">
+                            <span className="rh-obra-group-title">
+                              <span className="rh-obra-dot" aria-hidden="true" />
+                              {obraGroup.obraNombre}
+                            </span>
+                            <span className="badge badge-info">
+                              {obraGroup.total} colaborador{obraGroup.total === 1 ? '' : 'es'}
+                            </span>
                           </div>
                         </td>
                       </tr>
-                    );
-                  })
+                      {obraGroup.cuadrillas.map((cuad) => (
+                        <Fragment key={`${obraGroup.obraId}__${cuad.nombre}`}>
+                          <tr className="rh-cuadrilla-group-row">
+                            <td colSpan={visibleColCount}>
+                              <span className="rh-cuadrilla-bullet">
+                                {cuad.nombre} ({cuad.items.length})
+                              </span>
+                            </td>
+                          </tr>
+                          {cuad.items.map((emp) => renderEmpRow(emp, true))}
+                        </Fragment>
+                      ))}
+                    </Fragment>
+                  ))
+                ) : (
+                  filtered.map((emp) => renderEmpRow(emp, false))
                 )}
               </tbody>
             </table>

@@ -184,6 +184,32 @@ class AppProvider extends ChangeNotifier {
       _solicitudesCambio.where((s) => s.obraId == activeObra.id).toList();
   int get gastosPendientesCount =>
       _gastosTickets.where((g) => g.estado == 'Pendiente').length;
+  int get pendingRetardosYContingenciasCount {
+    final obraMap = {for (final o in _obras) o.id: o};
+    int count = 0;
+    for (final a in _asistencias) {
+      final obra = obraMap[a.obraId] ?? activeObra;
+      bool isLate = false;
+      if (a.esEntrada && !a.esTiempoExtra) {
+        final parts = obra.horaEntrada.split(':');
+        final h = parts.length >= 2 ? int.tryParse(parts[0].trim()) : null;
+        final m = parts.length >= 2 ? int.tryParse(parts[1].trim()) : null;
+        final sched = (h == null || m == null) ? 8 * 60 : h * 60 + m;
+        final actual = a.timestamp.hour * 60 + a.timestamp.minute;
+        if (actual > sched + obra.toleranciaDespuesMinutos) {
+          isLate = true;
+        }
+      }
+      if (!a.requiereAuditoria && !isLate) continue;
+      final evKey = a.requiereAuditoria ? 'audit_${a.id}' : 'retardo_${a.id}';
+      final nota = notaForEventualidad(evKey);
+      final resolved = a.estadoAuditoria == 'APROBADO' ||
+          a.estadoAuditoria == 'RECHAZADO' ||
+          (nota?.descartada ?? false);
+      if (!resolved) count++;
+    }
+    return count;
+  }
   int get activosConFallaCount =>
       _activos.where((a) => a.estado != 'Operativo' || a.alertaAnomalia).length;
   Map<String, String> get demoPasswords => Map.unmodifiable(_demoPasswords);
@@ -351,6 +377,32 @@ class AppProvider extends ChangeNotifier {
     }
 
     // 5. Subscribe to real-time Firestore streams (backed by offline persistence)
+    _subscribeFirestoreStreams();
+
+    // 6. Initial GPS fetch (non-blocking if slow)
+    unawaited(refreshLocation());
+
+    _isInitialized = true;
+    notifyListeners();
+  }
+
+  /// Cancels any previous Firestore listeners and re-subscribes cleanly for the
+  /// active auth session / role. Prevents streams from staying permanently dead
+  /// after `signOut()` or initial anonymous `PERMISSION_DENIED` on admin collections.
+  void _subscribeFirestoreStreams() {
+    _obrasSub?.cancel();
+    _empleadosSub?.cancel();
+    _asistenciasSub?.cancel();
+    _activosSub?.cancel();
+    _gastosSub?.cancel();
+    _avancesSub?.cancel();
+    _solicitudesSub?.cancel();
+    _catalogosSub?.cancel();
+    _alertasSub?.cancel();
+    _configNotifSub?.cancel();
+    _eventNotasSub?.cancel();
+    _tiempoExtraSub?.cancel();
+
     _obrasSub = firestoreService.watchObras().listen(
       (list) {
         if (list.isNotEmpty) {
@@ -383,7 +435,6 @@ class AppProvider extends ChangeNotifier {
               );
               if (currentLinked == null ||
                   currentLinked.dispositivoVinculadoId != _deviceId) {
-                // Admin remotely unbound this phone or assigned another phone.
                 _linkedEmpleadoId = null;
                 unawaited(cacheService.saveLinkedEmpleadoId(null));
               }
@@ -406,25 +457,9 @@ class AppProvider extends ChangeNotifier {
       onError: (_) {},
     );
 
-    _activosSub = firestoreService.watchActivos().listen(
-      (list) {
-        _activos = list;
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
-
     _gastosSub = firestoreService.watchGastosTickets().listen(
       (list) {
         _gastosTickets = list;
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
-
-    _avancesSub = firestoreService.watchAvancesObra().listen(
-      (list) {
-        _avancesObra = list;
         notifyListeners();
       },
       onError: (_) {},
@@ -446,22 +481,6 @@ class AppProvider extends ChangeNotifier {
       onError: (_) {},
     );
 
-    _alertasSub = firestoreService.watchAlertasAdmin().listen(
-      (list) {
-        _alertasAdmin = list;
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
-
-    _configNotifSub = firestoreService.watchConfigNotificaciones().listen(
-      (cfg) {
-        _configNotificaciones = cfg;
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
-
     _eventNotasSub = firestoreService.watchEventualidadesNotas().listen(
       (list) {
         _eventualidadesNotas = list;
@@ -478,11 +497,40 @@ class AppProvider extends ChangeNotifier {
       onError: (_) {},
     );
 
-    // 6. Initial GPS fetch (non-blocking if slow)
-    unawaited(refreshLocation());
+    // Admin-only collections (protected by isAdminOrDev() in firestore.rules)
+    if (_currentRole == UserRole.admin || kIsWeb) {
+      _activosSub = firestoreService.watchActivos().listen(
+        (list) {
+          _activos = list;
+          notifyListeners();
+        },
+        onError: (_) {},
+      );
 
-    _isInitialized = true;
-    notifyListeners();
+      _avancesSub = firestoreService.watchAvancesObra().listen(
+        (list) {
+          _avancesObra = list;
+          notifyListeners();
+        },
+        onError: (_) {},
+      );
+
+      _alertasSub = firestoreService.watchAlertasAdmin().listen(
+        (list) {
+          _alertasAdmin = list;
+          notifyListeners();
+        },
+        onError: (_) {},
+      );
+
+      _configNotifSub = firestoreService.watchConfigNotificaciones().listen(
+        (cfg) {
+          _configNotificaciones = cfg;
+          notifyListeners();
+        },
+        onError: (_) {},
+      );
+    }
   }
 
   // -------------------- LOCATION / GEOFENCE --------------------
@@ -527,6 +575,7 @@ class AppProvider extends ChangeNotifier {
     if (result.success) {
       _currentRole = result.role;
       _currentIdentity = result.displayIdentity ?? 'Supervisor (PIN)';
+      _subscribeFirestoreStreams();
       notifyListeners();
     }
     return result;
@@ -548,6 +597,7 @@ class AppProvider extends ChangeNotifier {
       if (_isTestMode) {
         await saveDemoPassword(email, password);
       }
+      _subscribeFirestoreStreams();
       notifyListeners();
     }
     return result;
@@ -587,6 +637,7 @@ class AppProvider extends ChangeNotifier {
       }
 
       await authService.ensureAnonymousSession();
+      _subscribeFirestoreStreams();
       final result = await firestoreService.forceSyncWithServer(
         isAdmin: _currentRole == UserRole.admin,
       );
@@ -631,6 +682,7 @@ class AppProvider extends ChangeNotifier {
       UserRole.supervisor => 'Supervisor (Emulador)',
       UserRole.kiosco => 'Trabajador',
     };
+    _subscribeFirestoreStreams();
     notifyListeners();
   }
 
@@ -640,6 +692,7 @@ class AppProvider extends ChangeNotifier {
     }
     _currentRole = UserRole.kiosco;
     _currentIdentity = 'Trabajador';
+    _subscribeFirestoreStreams();
     notifyListeners();
   }
 
@@ -1279,6 +1332,7 @@ class AppProvider extends ChangeNotifier {
     required String horaEntrada,
     required String horaSalida,
   }) async {
+    await authService.ensureAnonymousSession();
     final solicitud = SolicitudCambioModel(
       id: '',
       tipo: SolicitudCambioModel.tipoObraConfig,
@@ -1324,6 +1378,7 @@ class AppProvider extends ChangeNotifier {
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
   }) async {
+    await authService.ensureAnonymousSession();
     final cleanNombre = nombre.trim();
     final cleanPuesto = puesto.trim();
     final cleanCuadrilla = cuadrilla.trim();
@@ -1373,6 +1428,7 @@ class AppProvider extends ChangeNotifier {
     required String cuadrilla,
     String? jornada,
   }) async {
+    await authService.ensureAnonymousSession();
     final cleanNombre = nombre.trim();
     final cleanPuesto = puesto.trim();
     final cleanCuadrilla = cuadrilla.trim();
@@ -1416,6 +1472,7 @@ class AppProvider extends ChangeNotifier {
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
   }) async {
+    await authService.ensureAnonymousSession();
     final Map<String, dynamic> proposed = {
       'perfilFacialRegistrado': true,
       'fotoBase64': ?fotoBase64,
