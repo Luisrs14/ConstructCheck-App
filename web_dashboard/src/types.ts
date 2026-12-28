@@ -15,6 +15,8 @@ export interface Obra {
   radioMetros: number;
   horaEntrada: string;
   horaSalida: string;
+  toleranciaAntesMinutos?: number;
+  toleranciaDespuesMinutos?: number;
 }
 
 export interface Empleado {
@@ -39,6 +41,18 @@ export interface Empleado {
   pagoSemanal?: number;
   diasLaborablesSemana?: number;
   puedeRegistrarGastos?: boolean;
+  dispositivoVinculadoId?: string;
+  dispositivoVinculadoNombre?: string;
+  dispositivoVinculadoFecha?: Date;
+}
+
+export interface BitacoraActivoItem {
+  id: string;
+  tipo: string; // Asignación | Combustible | Falla | Refacción | Mantenimiento | Petición de Dinero | Ticket de Compra
+  descripcion: string;
+  kilometraje?: number;
+  costo?: number;
+  fechaIso: string;
 }
 
 export interface MedicionCombustible {
@@ -153,6 +167,7 @@ export interface Activo {
   alertaAnomalia?: boolean;
   motivoAnomalia?: string;
   ultimaMedicionFecha?: Date;
+  historial?: BitacoraActivoItem[];
   historialCombustible?: MedicionCombustible[];
 }
 
@@ -173,6 +188,28 @@ export interface AlertaAdmin {
   fechaResolucion?: Date;
 }
 
+export interface ConfigNotificaciones {
+  frecuencia: 'INMEDIATA' | 'DIARIA' | 'SEMANAL' | 'DESACTIVADA';
+  horaResumen: string;
+  diaResumenSemanal: string;
+  incluirRetardos: boolean;
+  incluirFaltasSalida: boolean;
+  incluirAuditorias60s: boolean;
+  incluirAnomaliasCombustible: boolean;
+  pushHabilitado: boolean;
+}
+
+export const DEFAULT_CONFIG_NOTIFICACIONES: ConfigNotificaciones = {
+  frecuencia: 'DIARIA',
+  horaResumen: '19:00',
+  diaResumenSemanal: 'Viernes',
+  incluirRetardos: true,
+  incluirFaltasSalida: true,
+  incluirAuditorias60s: true,
+  incluirAnomaliasCombustible: true,
+  pushHabilitado: true,
+};
+
 export interface GastoTicket {
   id: string;
   empleadoId: string;
@@ -187,6 +224,9 @@ export interface GastoTicket {
   notaAdmin?: string;
   fotoTicketBase64?: string;
   fecha: Date;
+  activoId?: string;
+  activoNombre?: string;
+  tipoGasto?: 'TICKET_COMPRA' | 'PETICION_DINERO';
 }
 
 export interface AvanceObra {
@@ -237,6 +277,7 @@ export interface Asistencia {
   requiereAuditoria?: boolean;
   estadoAuditoria?: string;
   motivoExcepcion?: string;
+  origenDispositivo?: 'PERSONAL' | 'KIOSCO';
 }
 
 export interface EnrichedAsistencia extends Asistencia {
@@ -246,6 +287,8 @@ export interface EnrichedAsistencia extends Asistencia {
   horaEntradaEsperada: string;
   esRetardo: boolean;
   minutosRetardo: number;
+  esAnticipado?: boolean;
+  minutosAnticipado?: number;
 }
 
 export type DatePreset = 'today' | 'week' | 'month' | 'all' | 'custom';

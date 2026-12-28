@@ -17,6 +17,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCopy,
+  Clock,
   Construction,
   Database,
   Eye,
@@ -32,6 +33,7 @@ import {
   Sparkles,
   Trash2,
   Truck,
+  Unlink,
   Users,
   Wrench,
   X,
@@ -46,6 +48,7 @@ import {
   type AlertaAdmin,
   type Asistencia,
   type AvanceObra,
+  type BitacoraActivoItem,
   type CatalogosOperacion,
   type Empleado,
   type GastoTicket,
@@ -369,6 +372,7 @@ type RhColKey =
   | 'jornada'
   | 'cuadrilla'
   | 'gastos'
+  | 'dispositivo'
   | 'imss'
   | 'vacaciones'
   | 'emergencia';
@@ -380,12 +384,13 @@ const DEFAULT_RH_COLS: Record<RhColKey, boolean> = {
   salarioDiario: false,
   cuadrilla: false,
   gastos: false,
+  dispositivo: true,
   imss: false,
   vacaciones: false,
   emergencia: false,
 };
 
-const RH_COL_STORAGE_KEY = 'cc_rh_cols_v1';
+const RH_COL_STORAGE_KEY = 'cc_rh_cols_v2';
 
 const RH_COL_LABELS: { key: RhColKey; label: string }[] = [
   { key: 'asistenciaSem', label: 'Asistencia semanal (E/S)' },
@@ -394,6 +399,7 @@ const RH_COL_LABELS: { key: RhColKey; label: string }[] = [
   { key: 'jornada', label: 'Jornada / Turno' },
   { key: 'cuadrilla', label: 'Cuadrilla' },
   { key: 'gastos', label: 'Comisión de gastos' },
+  { key: 'dispositivo', label: 'Celular vinculado' },
   { key: 'imss', label: 'IMSS' },
   { key: 'vacaciones', label: 'Vacaciones' },
   { key: 'emergencia', label: 'Contacto de emergencia' },
@@ -572,6 +578,27 @@ export function RhModuleView({
       setFeedback('Error al reasignar obra en Firestore.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUnbindDevice = async (emp: Empleado) => {
+    if (!emp.dispositivoVinculadoId) return;
+    if (
+      !window.confirm(
+        `¿Desvincular el celular personal de ${emp.nombre}? Podrá enlazar un nuevo equipo o usar el Kiosco compartido.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'empleados', emp.id), {
+        dispositivoVinculadoId: null,
+        dispositivoVinculadoNombre: null,
+        dispositivoVinculadoFecha: null,
+      });
+      setFeedback(`Celular desvinculado del perfil de ${emp.nombre}.`);
+    } catch {
+      setFeedback('Solo un Administrador puede desvincular dispositivos.');
     }
   };
 
@@ -762,6 +789,7 @@ export function RhModuleView({
                   {visibleCols.jornada && <th>Jornada</th>}
                   {visibleCols.cuadrilla && <th>Cuadrilla</th>}
                   {visibleCols.gastos && <th>Gastos</th>}
+                  {visibleCols.dispositivo && <th>Celular</th>}
                   {visibleCols.imss && <th>IMSS</th>}
                   {visibleCols.vacaciones && <th>Vacaciones</th>}
                   {visibleCols.emergencia && <th>Contacto Emergencia</th>}
@@ -871,6 +899,24 @@ export function RhModuleView({
                             )}
                           </td>
                         )}
+                        {visibleCols.dispositivo && (
+                          <td className="cell-nowrap">
+                            {emp.dispositivoVinculadoId ? (
+                              <span
+                                className="badge badge-green"
+                                title={
+                                  emp.dispositivoVinculadoNombre
+                                    ? `${emp.dispositivoVinculadoNombre}`
+                                    : emp.dispositivoVinculadoId
+                                }
+                              >
+                                <Smartphone size={11} aria-hidden="true" /> Personal
+                              </span>
+                            ) : (
+                              <span className="cell-muted">Kiosco</span>
+                            )}
+                          </td>
+                        )}
                         {visibleCols.imss && (
                           <td className="cell-nowrap">
                             {emp.numeroImss ? (
@@ -898,6 +944,17 @@ export function RhModuleView({
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="row-actions">
+                            {emp.dispositivoVinculadoId && user.role === 'admin' && (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                data-tooltip="Desvincular celular"
+                                aria-label="Desvincular celular personal"
+                                onClick={() => void handleUnbindDevice(emp)}
+                              >
+                                <Unlink size={15} aria-hidden="true" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="icon-btn"
@@ -1314,6 +1371,7 @@ interface ActivosModuleProps {
   activos: Activo[];
   obras: Obra[];
   empleados: Empleado[];
+  gastos: GastoTicket[];
   alertas: AlertaAdmin[];
   onMarkAlertRead: (alertaId: string) => Promise<void>;
   missingPermission: boolean;
@@ -1324,6 +1382,7 @@ export function ActivosModuleView({
   activos,
   obras,
   empleados,
+  gastos,
   alertas,
   onMarkAlertRead,
   missingPermission,
@@ -1331,6 +1390,17 @@ export function ActivosModuleView({
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<Activo | null>(null);
+  const [timelineTargetId, setTimelineTargetId] = useState<string | null>(null);
+  const [timelineActionMode, setTimelineActionMode] = useState<'none' | 'event' | 'money'>('none');
+  const [evTipo, setEvTipo] = useState<'Falla' | 'Asignación' | 'Mantenimiento' | 'Refacción'>('Falla');
+  const [evDescripcion, setEvDescripcion] = useState('');
+  const [evRespId, setEvRespId] = useState('');
+  const [evEstado, setEvEstado] = useState('Operativo');
+  const [moneyTipo, setMoneyTipo] = useState<'PETICION_DINERO' | 'TICKET_COMPRA'>('PETICION_DINERO');
+  const [moneyConcepto, setMoneyConcepto] = useState('');
+  const [moneyMonto, setMoneyMonto] = useState('');
+  const [moneyFoto, setMoneyFoto] = useState<string | undefined>(undefined);
+  const [savingTimeline, setSavingTimeline] = useState(false);
   const [fuelTarget, setFuelTarget] = useState<Activo | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
@@ -1364,6 +1434,139 @@ export function ActivosModuleView({
     () => alertas.filter((a) => !a.leida),
     [alertas],
   );
+
+  const timelineTarget = useMemo(
+    () => (timelineTargetId ? activos.find((a) => a.id === timelineTargetId) ?? null : null),
+    [activos, timelineTargetId],
+  );
+
+  const openTimeline = (item: Activo) => {
+    setTimelineTargetId(item.id);
+    setTimelineActionMode('none');
+    setEvTipo('Falla');
+    setEvDescripcion('');
+    setEvRespId(item.responsableId ?? '');
+    setEvEstado(item.estado);
+    setMoneyTipo('PETICION_DINERO');
+    setMoneyConcepto('');
+    setMoneyMonto('');
+    setMoneyFoto(undefined);
+    setOpenMenuId(null);
+  };
+
+  const handleSaveTimelineEvent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!timelineTarget || !evDescripcion.trim()) return;
+    setSavingTimeline(true);
+    setFeedback(null);
+    const emp = empleados.find((x) => x.id === evRespId);
+    const nextRespName = emp?.nombre ?? timelineTarget.responsableNombre ?? '';
+    const item: BitacoraActivoItem = {
+      id: `ev_${Date.now()}`,
+      tipo: evTipo,
+      descripcion: evDescripcion.trim(),
+      kilometraje: timelineTarget.kilometrajeActual,
+      fechaIso: new Date().toISOString(),
+    };
+    const nextHist = [item, ...(timelineTarget.historial ?? [])].slice(0, 80);
+    try {
+      await updateDoc(doc(db, 'activos', timelineTarget.id), {
+        estado: evEstado,
+        responsableId: emp?.id ?? timelineTarget.responsableId ?? '',
+        responsableNombre: nextRespName,
+        ...(evTipo === 'Falla' ? { fallasActuales: evDescripcion.trim() } : {}),
+        ...(evTipo === 'Refacción' ? { refaccionesPendientes: evDescripcion.trim() } : {}),
+        historial: nextHist,
+        actualizadoEn: Timestamp.now(),
+      });
+      setEvDescripcion('');
+      setTimelineActionMode('none');
+      setFeedback({
+        kind: 'success',
+        text: `Evento "${evTipo}" registrado en la bitácora de ${timelineTarget.nombre}.`,
+      });
+    } catch {
+      setFeedback({ kind: 'error', text: 'No se pudo guardar el evento en la bitácora.' });
+    } finally {
+      setSavingTimeline(false);
+    }
+  };
+
+  const handleUploadMoneyPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const b64 = await compressImageFileToBase64(file, 640, 0.72);
+      setMoneyFoto(b64);
+    } catch {
+      setFeedback({ kind: 'error', text: 'No se pudo procesar la foto del ticket.' });
+    }
+  };
+
+  const handleSaveTimelineMoney = async (e: FormEvent) => {
+    e.preventDefault();
+    const monto = Number(moneyMonto);
+    if (!timelineTarget || !moneyConcepto.trim() || !Number.isFinite(monto) || monto <= 0) return;
+    setSavingTimeline(true);
+    setFeedback(null);
+    const now = Timestamp.now();
+    const tipoLabel = moneyTipo === 'PETICION_DINERO' ? 'Petición de Dinero' : 'Ticket de Compra';
+    const bitacoraItem: BitacoraActivoItem = {
+      id: `gas_${Date.now()}`,
+      tipo: tipoLabel,
+      descripcion: moneyConcepto.trim(),
+      costo: monto,
+      kilometraje: timelineTarget.kilometrajeActual,
+      fechaIso: new Date().toISOString(),
+    };
+    const nextHist = [bitacoraItem, ...(timelineTarget.historial ?? [])].slice(0, 80);
+
+    try {
+      await addDoc(collection(db, 'gastos_tickets'), {
+        empleadoId: timelineTarget.responsableId || user.uid,
+        empleadoNombre: timelineTarget.responsableNombre || user.displayName,
+        obraId: timelineTarget.obraId,
+        concepto: `[${timelineTarget.nombre}] ${moneyConcepto.trim()}`,
+        categoria: 'Refacciones',
+        monto,
+        requiereFactura: false,
+        estado: 'Pendiente',
+        ...(moneyFoto ? { fotoTicketBase64: moneyFoto } : {}),
+        activoId: timelineTarget.id,
+        activoNombre: timelineTarget.nombre,
+        tipoGasto: moneyTipo,
+        fecha: now,
+      });
+
+      await updateDoc(doc(db, 'activos', timelineTarget.id), {
+        refaccionesPendientes:
+          moneyTipo === 'PETICION_DINERO'
+            ? moneyConcepto.trim()
+            : timelineTarget.refaccionesPendientes ?? '',
+        historial: nextHist,
+        actualizadoEn: now,
+      });
+
+      setMoneyConcepto('');
+      setMoneyMonto('');
+      setMoneyFoto(undefined);
+      setTimelineActionMode('none');
+      setFeedback({
+        kind: 'success',
+        text:
+          moneyTipo === 'PETICION_DINERO'
+            ? `Petición de $${monto.toLocaleString('es-MX')} enviada a Gastos y vinculada a ${timelineTarget.nombre}.`
+            : `Ticket de $${monto.toLocaleString('es-MX')} registrado y vinculado a ${timelineTarget.nombre}.`,
+      });
+    } catch {
+      setFeedback({
+        kind: 'error',
+        text: 'No se pudo registrar la solicitud o ticket en Firestore.',
+      });
+    } finally {
+      setSavingTimeline(false);
+    }
+  };
 
   const filtered = useMemo(
     () =>
@@ -1726,7 +1929,12 @@ export function ActivosModuleView({
                   const thumb = toImgSrc(a.fotoBase64);
                   const tankLevel = Math.round(a.nivelTanquePorcentaje ?? 100);
                   return (
-                    <tr key={a.id} className="row-clickable" onClick={() => openEditor(a)}>
+                    <tr
+                      key={a.id}
+                      className="row-clickable"
+                      title="Ver bitácora y continuidad del activo"
+                      onClick={() => openTimeline(a)}
+                    >
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           {thumb ? (
@@ -1990,6 +2198,415 @@ export function ActivosModuleView({
           </div>
         </div>
       )}
+
+      {/* Asset Operational Timeline & Continuity Drawer (opens on row click) */}
+      {timelineTarget && (() => {
+        const linkedGastos = gastos.filter((g) => g.activoId === timelineTarget.id);
+        type UnifiedEntry = {
+          id: string;
+          fecha: Date;
+          kind: 'fuel' | 'anomaly' | 'event' | 'money' | 'ticket';
+          badge: string;
+          title: string;
+          detail: string;
+        };
+        const entries: UnifiedEntry[] = [];
+        for (const m of timelineTarget.historialCombustible ?? []) {
+          entries.push({
+            id: `f_${m.id}`,
+            fecha: new Date(m.fechaIso),
+            kind: m.anomalia ? 'anomaly' : 'fuel',
+            badge: m.anomalia ? 'Anomalía' : 'Entrega / Combustible',
+            title: `${m.empleadoNombre} entregó con ${Math.round(m.nivelNuevoPct)}% tanque · ${m.kmNuevo.toLocaleString('es-MX')} km`,
+            detail: m.anomalia
+              ? (m.motivoAnomalia ?? 'Consumo fuera de rango')
+              : `Consumo ${m.consumoPorcentaje}% (~${m.litrosEstimados} L) · Recorrido ${Math.round(m.kmNuevo - m.kmAnterior)} km`,
+          });
+        }
+        for (const ev of timelineTarget.historial ?? []) {
+          entries.push({
+            id: `e_${ev.id}`,
+            fecha: new Date(ev.fechaIso),
+            kind:
+              ev.tipo === 'Petición de Dinero'
+                ? 'money'
+                : ev.tipo === 'Ticket de Compra'
+                  ? 'ticket'
+                  : 'event',
+            badge: ev.tipo,
+            title: ev.descripcion,
+            detail:
+              ev.costo !== undefined
+                ? `Monto: $${ev.costo.toLocaleString('es-MX')} MXN`
+                : ev.kilometraje !== undefined
+                  ? `${ev.kilometraje.toLocaleString('es-MX')} km/hrs`
+                  : 'Registro operativo',
+          });
+        }
+        for (const g of linkedGastos) {
+          entries.push({
+            id: `g_${g.id}`,
+            fecha: g.fecha,
+            kind: g.tipoGasto === 'PETICION_DINERO' ? 'money' : 'ticket',
+            badge: g.tipoGasto === 'PETICION_DINERO' ? 'Petición dinero' : 'Ticket compra',
+            title: `${g.concepto} · $${g.monto.toLocaleString('es-MX')} MXN`,
+            detail: `${g.empleadoNombre} · Estado: ${g.estado}`,
+          });
+        }
+        entries.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+
+        const thumb = toImgSrc(timelineTarget.fotoBase64);
+
+        return (
+          <div className="slide-overlay" onClick={() => setTimelineTargetId(null)}>
+            <div
+              className="slide-drawer slide-drawer-wide"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Bitácora de ${timelineTarget.nombre}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="slide-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {thumb ? (
+                    <img
+                      src={thumb}
+                      alt={timelineTarget.nombre}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 10,
+                        objectFit: 'cover',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 10,
+                        display: 'grid',
+                        placeItems: 'center',
+                        background: 'var(--well-bg)',
+                      }}
+                    >
+                      <Truck size={20} aria-hidden="true" />
+                    </div>
+                  )}
+                  <div>
+                    <h3>{timelineTarget.nombre}</h3>
+                    <span className="cell-muted" style={{ fontSize: 12.5 }}>
+                      {timelineTarget.categoria} · {obraNames.get(timelineTarget.obraId) ?? timelineTarget.obraId} ·{' '}
+                      {timelineTarget.responsableNombre || 'Sin operador'}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Editar ficha técnica (nombre, alias, serie)"
+                    aria-label="Editar ficha"
+                    onClick={() => {
+                      const target = timelineTarget;
+                      setTimelineTargetId(null);
+                      openEditor(target);
+                    }}
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Cerrar bitácora"
+                    onClick={() => setTimelineTargetId(null)}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="slide-body">
+                {/* Quick live summary strip */}
+                <div className="asset-timeline-stats">
+                  <div className="asset-timeline-stat">
+                    <span className="cell-muted">Tanque</span>
+                    <strong className="num">
+                      {Math.round(timelineTarget.nivelTanquePorcentaje ?? 100)}%
+                    </strong>
+                  </div>
+                  <div className="asset-timeline-stat">
+                    <span className="cell-muted">Kilometraje</span>
+                    <strong className="num">
+                      {timelineTarget.kilometrajeActual.toLocaleString('es-MX')} km
+                    </strong>
+                  </div>
+                  <div className="asset-timeline-stat">
+                    <span className="cell-muted">Estado</span>
+                    <span className={`badge ${badgeForStatus(timelineTarget.estado)}`}>
+                      {timelineTarget.estado}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Continuity Quick Actions */}
+                <div className="asset-timeline-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => {
+                      const target = timelineTarget;
+                      openFuelModal(target);
+                    }}
+                  >
+                    <Fuel size={14} aria-hidden="true" /> Gasolina / Km
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${timelineActionMode === 'event' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() =>
+                      setTimelineActionMode((m) => (m === 'event' ? 'none' : 'event'))
+                    }
+                  >
+                    <Wrench size={14} aria-hidden="true" /> Evento / Falla
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${timelineActionMode === 'money' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() =>
+                      setTimelineActionMode((m) => (m === 'money' ? 'none' : 'money'))
+                    }
+                  >
+                    <Receipt size={14} aria-hidden="true" /> Pedir dinero / Ticket
+                  </button>
+                </div>
+
+                {/* Inline Form 1: Operational Event / Failure / Reassignment */}
+                {timelineActionMode === 'event' && (
+                  <form className="asset-inline-form" onSubmit={(e) => void handleSaveTimelineEvent(e)}>
+                    <div className="asset-inline-form-title">Registrar continuidad / falla</div>
+                    <div className="form-row-2">
+                      <div className="form-group">
+                        <label htmlFor="ev-tipo">Tipo</label>
+                        <select
+                          id="ev-tipo"
+                          className="input"
+                          value={evTipo}
+                          onChange={(e) =>
+                            setEvTipo(
+                              e.target.value as 'Falla' | 'Asignación' | 'Mantenimiento' | 'Refacción',
+                            )
+                          }
+                        >
+                          <option value="Falla">Falla / Daño</option>
+                          <option value="Asignación">Cambio de operador</option>
+                          <option value="Mantenimiento">Mantenimiento</option>
+                          <option value="Refacción">Refacción requerida</option>
+                        </select>
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="ev-estado">Estado actual</label>
+                        <select
+                          id="ev-estado"
+                          className="input"
+                          value={evEstado}
+                          onChange={(e) => setEvEstado(e.target.value)}
+                        >
+                          {ASSET_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="ev-resp">Operador asignado</label>
+                      <select
+                        id="ev-resp"
+                        className="input"
+                        value={evRespId}
+                        onChange={(e) => setEvRespId(e.target.value)}
+                      >
+                        <option value="">Sin asignar</option>
+                        {empleados.map((emp) => (
+                          <option key={emp.id} value={emp.id}>
+                            {emp.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="ev-desc">¿Qué sucedió con el activo?</label>
+                      <textarea
+                        id="ev-desc"
+                        className="input"
+                        rows={2}
+                        placeholder="Ej. Se rompió el disco de corte de concreto; equipo detenido en obra."
+                        value={evDescripcion}
+                        onChange={(e) => setEvDescripcion(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="geo-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => setTimelineActionMode('none')}
+                      >
+                        Cancelar
+                      </button>
+                      <button type="submit" className="btn btn-primary" disabled={savingTimeline}>
+                        {savingTimeline ? 'Guardando…' : 'Guardar en bitácora'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Inline Form 2: Money Request to Admin OR Purchase Ticket */}
+                {timelineActionMode === 'money' && (
+                  <form className="asset-inline-form" onSubmit={(e) => void handleSaveTimelineMoney(e)}>
+                    <div className="asset-inline-form-title">
+                      Petición de dinero o ticket de compra
+                    </div>
+                    <div className="preset-group" style={{ marginBottom: 10 }}>
+                      <button
+                        type="button"
+                        className={`preset-tab ${moneyTipo === 'PETICION_DINERO' ? 'active' : ''}`}
+                        onClick={() => setMoneyTipo('PETICION_DINERO')}
+                      >
+                        Pedir dinero al Admin
+                      </button>
+                      <button
+                        type="button"
+                        className={`preset-tab ${moneyTipo === 'TICKET_COMPRA' ? 'active' : ''}`}
+                        onClick={() => setMoneyTipo('TICKET_COMPRA')}
+                      >
+                        Subir ticket de compra
+                      </button>
+                    </div>
+
+                    <div className="form-row-2">
+                      <div className="form-group">
+                        <label htmlFor="mon-conc">Refacción / Concepto</label>
+                        <input
+                          id="mon-conc"
+                          className="input"
+                          placeholder='Ej. Disco diamante 14" nuevo'
+                          value={moneyConcepto}
+                          onChange={(e) => setMoneyConcepto(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="mon-monto">Monto (MXN)</label>
+                        <input
+                          id="mon-monto"
+                          type="number"
+                          min={1}
+                          step="0.01"
+                          className="input num"
+                          placeholder="0.00"
+                          value={moneyMonto}
+                          onChange={(e) => setMoneyMonto(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="mon-foto">
+                        {moneyTipo === 'TICKET_COMPRA'
+                          ? 'Foto del ticket de compra'
+                          : 'Foto de evidencia / cotización (opcional)'}
+                      </label>
+                      <input
+                        id="mon-foto"
+                        type="file"
+                        accept="image/*"
+                        className="input"
+                        onChange={(e) => void handleUploadMoneyPhoto(e)}
+                      />
+                    </div>
+
+                    <div className="geo-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => setTimelineActionMode('none')}
+                      >
+                        Cancelar
+                      </button>
+                      <button type="submit" className="btn btn-primary" disabled={savingTimeline}>
+                        {savingTimeline
+                          ? 'Enviando…'
+                          : moneyTipo === 'PETICION_DINERO'
+                            ? 'Enviar petición de dinero'
+                            : 'Guardar ticket vinculado'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Unified Chronological Timeline Feed */}
+                <div className="asset-timeline-section-head">
+                  <Clock size={14} aria-hidden="true" />
+                  <span>Historial y continuidad ({entries.length})</span>
+                </div>
+
+                {entries.length === 0 ? (
+                  <div className="alerts-popover-empty cell-muted">
+                    Sin movimientos en la bitácora aún. Registra entregas de combustible,
+                    cambios de operador, fallas o peticiones de refacciones arriba.
+                  </div>
+                ) : (
+                  <div className="asset-timeline-feed">
+                    {entries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className={`asset-timeline-item kind-${entry.kind}`}
+                      >
+                        <div className="asset-timeline-item-top">
+                          <span
+                            className={`badge ${
+                              entry.kind === 'anomaly'
+                                ? 'badge-red'
+                                : entry.kind === 'money'
+                                  ? 'badge-amber'
+                                  : entry.kind === 'ticket'
+                                    ? 'badge-green'
+                                    : entry.kind === 'fuel'
+                                      ? 'badge-blue'
+                                      : 'badge-slate'
+                            }`}
+                          >
+                            {entry.badge}
+                          </span>
+                          <span className="cell-muted num" style={{ fontSize: 11 }}>
+                            {entry.fecha.toLocaleDateString('es-MX')}{' '}
+                            {entry.fecha.toLocaleTimeString('es-MX', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <div className="asset-timeline-item-title">{entry.title}</div>
+                        <div className="asset-timeline-item-detail cell-muted">
+                          {entry.detail}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {drawerOpen && (
         <div className="slide-overlay" onClick={() => setDrawerOpen(false)}>
@@ -2516,7 +3133,18 @@ export function GastosModuleView({
                     </td>
                     <td>
                       <div className="cell-strong">{g.concepto}</div>
-                      <div className="cell-muted">{g.categoria}</div>
+                      <div
+                        className="cell-muted"
+                        style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
+                      >
+                        <span>{g.categoria}</span>
+                        {g.tipoGasto === 'PETICION_DINERO' && (
+                          <span className="badge badge-amber">Petición dinero</span>
+                        )}
+                        {g.activoNombre && (
+                          <span className="badge badge-blue">{g.activoNombre}</span>
+                        )}
+                      </div>
                     </td>
                     <td className="cell-nowrap num cell-strong">
                       ${g.monto.toFixed(2)}

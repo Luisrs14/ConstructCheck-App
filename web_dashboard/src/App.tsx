@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   collection,
@@ -6,6 +6,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  setDoc,
   Timestamp,
   updateDoc,
 } from 'firebase/firestore';
@@ -14,6 +15,7 @@ import {
   BarChart3,
   Bell,
   CheckCircle2,
+  Clock,
   Construction,
   FolderKanban,
   HardHat,
@@ -23,6 +25,7 @@ import {
   Menu,
   Moon,
   Receipt,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   Truck,
@@ -33,11 +36,14 @@ import {
 import { auth, db, resolveWebRole } from './firebase';
 import {
   DEFAULT_CATALOGOS_OPERACION,
+  DEFAULT_CONFIG_NOTIFICACIONES,
   type Activo,
   type AlertaAdmin,
   type Asistencia,
   type AvanceObra,
+  type BitacoraActivoItem,
   type CatalogosOperacion,
+  type ConfigNotificaciones,
   type DevTicket,
   type Empleado,
   type GastoTicket,
@@ -48,7 +54,7 @@ import {
   type TurnoCatalogo,
   type WebUser,
 } from './types';
-import { enrichAsistencias } from './utils/analytics';
+import { buildEventualidadesGrupos, enrichAsistencias } from './utils/analytics';
 import { LoginView } from './components/LoginView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { AndroidEmulatorView } from './components/AndroidEmulatorView';
@@ -116,6 +122,7 @@ export default function App() {
   };
 
   const [obras, setObras] = useState<Obra[]>([]);
+  const [selectedObraId, setSelectedObraId] = useState<string>('obra_01');
   const [empleados, setEmpleados] = useState<Empleado[]>([]);
   const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
   const [tickets, setTickets] = useState<DevTicket[]>([]);
@@ -125,6 +132,17 @@ export default function App() {
   const [solicitudes, setSolicitudes] = useState<SolicitudCambio[]>([]);
   const [alertas, setAlertas] = useState<AlertaAdmin[]>([]);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<'eventualidades' | 'activos' | 'config'>('eventualidades');
+  const [eventMode, setEventMode] = useState<'day' | 'week'>('day');
+  const [configNotif, setConfigNotif] = useState<ConfigNotificaciones>(
+    DEFAULT_CONFIG_NOTIFICACIONES,
+  );
+  const [savingNotifConfig, setSavingNotifConfig] = useState(false);
+  const [notifConfigSavedMsg, setNotifConfigSavedMsg] = useState<string | null>(null);
+  const [browserNotifPerm, setBrowserNotifPerm] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+  );
+  const prevUnreadCountRef = useRef<number>(-1);
   const [catalogos, setCatalogos] = useState<CatalogosOperacion>(DEFAULT_CATALOGOS_OPERACION);
   const [modulesPermissionMissing, setModulesPermissionMissing] = useState(false);
 
@@ -168,9 +186,20 @@ export default function App() {
           radioMetros: Number(data.radioMetros ?? 100),
           horaEntrada: String(data.horaEntrada ?? '08:00'),
           horaSalida: String(data.horaSalida ?? '17:00'),
+          toleranciaAntesMinutos:
+            typeof data.toleranciaAntesMinutos === 'number'
+              ? data.toleranciaAntesMinutos
+              : 15,
+          toleranciaDespuesMinutos:
+            typeof data.toleranciaDespuesMinutos === 'number'
+              ? data.toleranciaDespuesMinutos
+              : 10,
         };
       });
       setObras(list);
+      setSelectedObraId((prev) =>
+        list.some((o) => o.id === prev) ? prev : (list[0]?.id ?? 'obra_01'),
+      );
     });
 
     const unsubEmpleados = onSnapshot(collection(db, 'empleados'), (snap) => {
@@ -215,6 +244,18 @@ export default function App() {
                 ? data.diasLaborablesSemana
                 : 6,
             puedeRegistrarGastos: Boolean(data.puedeRegistrarGastos ?? false),
+            dispositivoVinculadoId:
+              typeof data.dispositivoVinculadoId === 'string' &&
+              data.dispositivoVinculadoId.trim().length > 0
+                ? data.dispositivoVinculadoId
+                : undefined,
+            dispositivoVinculadoNombre:
+              typeof data.dispositivoVinculadoNombre === 'string'
+                ? data.dispositivoVinculadoNombre
+                : undefined,
+            dispositivoVinculadoFecha: data.dispositivoVinculadoFecha
+              ? parseFirestoreDate(data.dispositivoVinculadoFecha)
+              : undefined,
           };
         })
         .sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -248,6 +289,7 @@ export default function App() {
               typeof data.estadoAuditoria === 'string' ? data.estadoAuditoria : undefined,
             motivoExcepcion:
               typeof data.motivoExcepcion === 'string' ? data.motivoExcepcion : undefined,
+            origenDispositivo: data.origenDispositivo === 'PERSONAL' ? 'PERSONAL' : 'KIOSCO',
           };
         });
         setAsistencias(list);
@@ -315,6 +357,17 @@ export default function App() {
                 motivoAnomalia:
                   typeof m.motivoAnomalia === 'string' ? m.motivoAnomalia : undefined,
               }));
+            const rawHist = Array.isArray(data.historial) ? data.historial : [];
+            const historial: BitacoraActivoItem[] = rawHist
+              .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+              .map((h, idx) => ({
+                id: String(h.id ?? `ev_${idx}`),
+                tipo: String(h.tipo ?? 'Nota'),
+                descripcion: String(h.descripcion ?? ''),
+                kilometraje: typeof h.kilometraje === 'number' ? h.kilometraje : undefined,
+                costo: typeof h.costo === 'number' ? h.costo : undefined,
+                fechaIso: String(h.fechaIso ?? new Date().toISOString()),
+              }));
             return {
               id: d.id,
               nombre: String(data.nombre ?? 'Activo'),
@@ -358,6 +411,7 @@ export default function App() {
               ultimaMedicionFecha: data.ultimaMedicionFecha
                 ? parseFirestoreDate(data.ultimaMedicionFecha)
                 : undefined,
+              historial,
               historialCombustible,
             };
           })
@@ -390,6 +444,10 @@ export default function App() {
             fotoTicketBase64:
               typeof data.fotoTicketBase64 === 'string' ? data.fotoTicketBase64 : undefined,
             fecha: parseFirestoreDate(data.fecha),
+            activoId: typeof data.activoId === 'string' ? data.activoId : undefined,
+            activoNombre: typeof data.activoNombre === 'string' ? data.activoNombre : undefined,
+            tipoGasto:
+              data.tipoGasto === 'PETICION_DINERO' ? 'PETICION_DINERO' : 'TICKET_COMPRA',
           };
         });
         setGastos(list);
@@ -505,6 +563,37 @@ export default function App() {
       },
     );
 
+    const unsubConfigNotif = onSnapshot(
+      doc(db, 'config_notificaciones', 'admin'),
+      (snap) => {
+        if (!snap.exists()) {
+          setConfigNotif(DEFAULT_CONFIG_NOTIFICACIONES);
+          return;
+        }
+        const data = snap.data();
+        const freq = String(data.frecuencia ?? 'DIARIA');
+        setConfigNotif({
+          frecuencia:
+            freq === 'INMEDIATA' ||
+            freq === 'DIARIA' ||
+            freq === 'SEMANAL' ||
+            freq === 'DESACTIVADA'
+              ? freq
+              : 'DIARIA',
+          horaResumen: String(data.horaResumen ?? '19:00'),
+          diaResumenSemanal: String(data.diaResumenSemanal ?? 'Viernes'),
+          incluirRetardos: Boolean(data.incluirRetardos ?? true),
+          incluirFaltasSalida: Boolean(data.incluirFaltasSalida ?? true),
+          incluirAuditorias60s: Boolean(data.incluirAuditorias60s ?? true),
+          incluirAnomaliasCombustible: Boolean(data.incluirAnomaliasCombustible ?? true),
+          pushHabilitado: Boolean(data.pushHabilitado ?? true),
+        });
+      },
+      () => {
+        setConfigNotif(DEFAULT_CONFIG_NOTIFICACIONES);
+      },
+    );
+
     const unsubCatalogos = onSnapshot(
       doc(db, 'catalogos', 'operacion'),
       (snap) => {
@@ -552,6 +641,7 @@ export default function App() {
       unsubAvances();
       unsubSolicitudes();
       unsubAlertas();
+      unsubConfigNotif();
       unsubCatalogos();
     };
   }, [user]);
@@ -559,6 +649,17 @@ export default function App() {
   const enrichedAsistencias = useMemo(
     () => enrichAsistencias(asistencias, empleados, obras),
     [asistencias, empleados, obras],
+  );
+
+  const eventualidadesGrupos = useMemo(
+    () => buildEventualidadesGrupos(enrichedAsistencias, eventMode),
+    [enrichedAsistencias, eventMode],
+  );
+
+  const totalEventualidadesRecientes = useMemo(
+    () =>
+      eventualidadesGrupos.slice(0, 1).reduce((acc, g) => acc + g.items.length, 0),
+    [eventualidadesGrupos],
   );
 
   const openTicketCount = useMemo(
@@ -580,6 +681,71 @@ export default function App() {
     () => alertas.filter((a) => !a.leida).length,
     [alertas],
   );
+
+  // Fire live browser push notification when immediate mode is active and a new alert arrives
+  useEffect(() => {
+    if (prevUnreadCountRef.current < 0) {
+      prevUnreadCountRef.current = unreadAlertsCount;
+      return;
+    }
+    if (
+      unreadAlertsCount > prevUnreadCountRef.current &&
+      configNotif.pushHabilitado &&
+      configNotif.frecuencia === 'INMEDIATA' &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      const latest = alertas.find((a) => !a.leida);
+      if (latest) {
+        try {
+          new Notification(`ConstructCheck · ${latest.titulo}`, {
+            body: latest.mensaje,
+          });
+        } catch {
+          // Ignore browser notification restrictions
+        }
+      }
+    }
+    prevUnreadCountRef.current = unreadAlertsCount;
+  }, [unreadAlertsCount, alertas, configNotif]);
+
+  const handleSaveConfigNotif = async (next: ConfigNotificaciones) => {
+    setConfigNotif(next);
+    setSavingNotifConfig(true);
+    setNotifConfigSavedMsg(null);
+    try {
+      await setDoc(
+        doc(db, 'config_notificaciones', 'admin'),
+        {
+          ...next,
+          actualizadoPor: user?.displayName ?? 'Administrador',
+          actualizadoEn: Timestamp.now(),
+        },
+        { merge: true },
+      );
+      setNotifConfigSavedMsg('Preferencias guardadas');
+      window.setTimeout(() => setNotifConfigSavedMsg(null), 2400);
+    } catch {
+      setNotifConfigSavedMsg('Sin permisos para guardar');
+    } finally {
+      setSavingNotifConfig(false);
+    }
+  };
+
+  const handleRequestBrowserPush = async () => {
+    if (typeof Notification === 'undefined') return;
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserNotifPerm(perm);
+      if (perm === 'granted') {
+        new Notification('ConstructCheck', {
+          body: 'Notificaciones del navegador activadas correctamente.',
+        });
+      }
+    } catch {
+      // Ignore permission errors
+    }
+  };
 
   const markAlertRead = async (alertaId: string) => {
     try {
@@ -785,8 +951,22 @@ export default function App() {
             >
               <Menu size={20} aria-hidden="true" />
             </button>
-            <div className="topbar-title">
+            <div className="topbar-title topbar-title-row">
               <h2>{currentTitle}</h2>
+              {activeTab === 'obras' && obras.length > 0 && (
+                <select
+                  aria-label="Seleccionar obra activa"
+                  className="input topbar-obra-select"
+                  value={selectedObraId}
+                  onChange={(e) => setSelectedObraId(e.target.value)}
+                >
+                  {obras.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nombre}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -794,71 +974,342 @@ export default function App() {
             <div className="alerts-popover-wrap">
               <button
                 type="button"
-                className={`theme-toggle-btn ${unreadAlertsCount > 0 ? 'alerts-bell-active' : ''}`}
+                className={`theme-toggle-btn ${unreadAlertsCount > 0 || totalEventualidadesRecientes > 0 ? 'alerts-bell-active' : ''}`}
                 onClick={() => setAlertsOpen((prev) => !prev)}
-                aria-label="Notificaciones de anomalías"
+                aria-label="Centro de eventualidades y notificaciones"
               >
                 <Bell size={14} aria-hidden="true" />
-                {unreadAlertsCount > 0 && (
-                  <span className="alerts-bell-count">{unreadAlertsCount}</span>
+                {unreadAlertsCount + totalEventualidadesRecientes > 0 && (
+                  <span className="alerts-bell-count">
+                    {unreadAlertsCount + totalEventualidadesRecientes}
+                  </span>
                 )}
               </button>
               {alertsOpen && (
-                <div className="alerts-popover" role="dialog" aria-label="Alertas operativas">
+                <div
+                  className="alerts-popover alerts-popover-wide"
+                  role="dialog"
+                  aria-label="Eventualidades y notificaciones"
+                >
                   <div className="alerts-popover-head">
-                    <strong>Alertas operativas</strong>
+                    <strong>Notificaciones</strong>
                     <button
                       type="button"
                       className="icon-btn"
-                      aria-label="Cerrar alertas"
+                      aria-label="Cerrar notificaciones"
                       onClick={() => setAlertsOpen(false)}
                     >
                       <X size={15} aria-hidden="true" />
                     </button>
                   </div>
-                  {alertas.length === 0 ? (
-                    <div className="alerts-popover-empty cell-muted">
-                      Sin anomalías registradas.
+
+                  <div className="notif-tabs" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={notifTab === 'eventualidades'}
+                      className={`notif-tab-btn ${notifTab === 'eventualidades' ? 'active' : ''}`}
+                      onClick={() => setNotifTab('eventualidades')}
+                    >
+                      <Clock size={13} aria-hidden="true" /> Eventualidades
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={notifTab === 'activos'}
+                      className={`notif-tab-btn ${notifTab === 'activos' ? 'active' : ''}`}
+                      onClick={() => setNotifTab('activos')}
+                    >
+                      <AlertTriangle size={13} aria-hidden="true" /> Activos
+                      {unreadAlertsCount > 0 && (
+                        <span className="notif-tab-pill">{unreadAlertsCount}</span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={notifTab === 'config'}
+                      className={`notif-tab-btn ${notifTab === 'config' ? 'active' : ''}`}
+                      onClick={() => setNotifTab('config')}
+                    >
+                      <SlidersHorizontal size={13} aria-hidden="true" /> Configurar
+                    </button>
+                  </div>
+
+                  {notifTab === 'eventualidades' ? (
+                    <div className="notif-body">
+                      <div className="notif-mode-row">
+                        <span className="cell-muted" style={{ fontSize: 12 }}>
+                          Agrupar Check-In / Out
+                        </span>
+                        <div className="preset-group" style={{ gap: 4 }}>
+                          <button
+                            type="button"
+                            className={`preset-tab ${eventMode === 'day' ? 'active' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: 11.5 }}
+                            onClick={() => setEventMode('day')}
+                          >
+                            Por Día
+                          </button>
+                          <button
+                            type="button"
+                            className={`preset-tab ${eventMode === 'week' ? 'active' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: 11.5 }}
+                            onClick={() => setEventMode('week')}
+                          >
+                            Por Semana
+                          </button>
+                        </div>
+                      </div>
+
+                      {eventualidadesGrupos.length === 0 ? (
+                        <div className="alerts-popover-empty cell-muted">
+                          Sin eventualidades de Check-In/Out registradas.
+                        </div>
+                      ) : (
+                        <div className="alerts-popover-list">
+                          {eventualidadesGrupos.slice(0, 6).map((grupo) => (
+                            <div key={grupo.key} className="event-group-card">
+                              <div className="event-group-head">
+                                <strong>{grupo.label}</strong>
+                                <span className="badge badge-slate num">
+                                  {grupo.items.length}
+                                </span>
+                              </div>
+                              <div className="event-group-chips">
+                                {grupo.retardos > 0 && (
+                                  <span className="badge badge-red">
+                                    {grupo.retardos} retardo(s)
+                                  </span>
+                                )}
+                                {grupo.anticipados > 0 && (
+                                  <span className="badge badge-amber">
+                                    {grupo.anticipados} anticipado(s)
+                                  </span>
+                                )}
+                                {grupo.sinCheckout > 0 && (
+                                  <span className="badge badge-orange">
+                                    {grupo.sinCheckout} sin salida
+                                  </span>
+                                )}
+                                {grupo.auditorias > 0 && (
+                                  <span className="badge badge-blue">
+                                    {grupo.auditorias} auditoría(s)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="event-group-items">
+                                {grupo.items.slice(0, 4).map((ev) => (
+                                  <div key={ev.id} className="event-group-row">
+                                    <span className="cell-strong">{ev.empleadoNombre}</span>
+                                    <span className="cell-muted">{ev.detalle}</span>
+                                  </div>
+                                ))}
+                                {grupo.items.length > 4 && (
+                                  <button
+                                    type="button"
+                                    className="btn-link-subtle"
+                                    onClick={() => {
+                                      setAlertsOpen(false);
+                                      selectTab('analytics');
+                                    }}
+                                  >
+                                    Ver {grupo.items.length - 4} más en Reportes
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="alerts-popover-list">
-                      {alertas.slice(0, 8).map((al) => (
-                        <div
-                          key={al.id}
-                          className={`alert-feed-item ${al.leida ? 'is-read' : 'is-unread'}`}
-                        >
-                          <div className="alert-feed-top">
-                            <span className="alert-feed-title">
-                              <AlertTriangle size={13} aria-hidden="true" /> {al.titulo}
-                            </span>
-                            <span className="cell-muted num" style={{ fontSize: 11 }}>
-                              {al.fecha.toLocaleDateString('es-MX')}
-                            </span>
-                          </div>
-                          <p className="alert-feed-msg">{al.mensaje}</p>
-                          <div className="alert-feed-actions">
-                            <button
-                              type="button"
-                              className="btn-link-subtle"
-                              onClick={() => {
-                                setAlertsOpen(false);
-                                selectTab('activos');
-                              }}
-                            >
-                              Ver en Activos
-                            </button>
-                            {!al.leida && (
+                  ) : notifTab === 'activos' ? (
+                    alertas.length === 0 ? (
+                      <div className="alerts-popover-empty cell-muted">
+                        Sin anomalías registradas.
+                      </div>
+                    ) : (
+                      <div className="alerts-popover-list">
+                        {alertas.slice(0, 8).map((al) => (
+                          <div
+                            key={al.id}
+                            className={`alert-feed-item ${al.leida ? 'is-read' : 'is-unread'}`}
+                          >
+                            <div className="alert-feed-top">
+                              <span className="alert-feed-title">
+                                <AlertTriangle size={13} aria-hidden="true" /> {al.titulo}
+                              </span>
+                              <span className="cell-muted num" style={{ fontSize: 11 }}>
+                                {al.fecha.toLocaleDateString('es-MX')}
+                              </span>
+                            </div>
+                            <p className="alert-feed-msg">{al.mensaje}</p>
+                            <div className="alert-feed-actions">
                               <button
                                 type="button"
                                 className="btn-link-subtle"
-                                onClick={() => void markAlertRead(al.id)}
+                                onClick={() => {
+                                  setAlertsOpen(false);
+                                  selectTab('activos');
+                                }}
                               >
-                                Marcar atendida
+                                Ver en Activos
                               </button>
-                            )}
+                              {!al.leida && (
+                                <button
+                                  type="button"
+                                  className="btn-link-subtle"
+                                  onClick={() => void markAlertRead(al.id)}
+                                >
+                                  Marcar atendida
+                                </button>
+                              )}
+                            </div>
                           </div>
+                        ))}
+                      </div>
+                    )
+                  ) : (
+                    <div className="notif-config-body">
+                      <div className="form-group" style={{ marginBottom: 10 }}>
+                        <label htmlFor="notif-freq">Frecuencia de envío</label>
+                        <select
+                          id="notif-freq"
+                          className="input"
+                          value={configNotif.frecuencia}
+                          disabled={savingNotifConfig}
+                          onChange={(e) =>
+                            void handleSaveConfigNotif({
+                              ...configNotif,
+                              frecuencia: e.target.value as ConfigNotificaciones['frecuencia'],
+                            })
+                          }
+                        >
+                          <option value="INMEDIATA">Por cada eventualidad (Inmediata)</option>
+                          <option value="DIARIA">Resumen diario agrupado</option>
+                          <option value="SEMANAL">Resumen semanal agrupado</option>
+                          <option value="DESACTIVADA">Desactivadas</option>
+                        </select>
+                      </div>
+
+                      {(configNotif.frecuencia === 'DIARIA' ||
+                        configNotif.frecuencia === 'SEMANAL') && (
+                        <div className="form-row-2" style={{ marginBottom: 10 }}>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label htmlFor="notif-hora">Hora de corte</label>
+                            <input
+                              id="notif-hora"
+                              type="time"
+                              className="input"
+                              value={configNotif.horaResumen}
+                              onChange={(e) =>
+                                void handleSaveConfigNotif({
+                                  ...configNotif,
+                                  horaResumen: e.target.value || '19:00',
+                                })
+                              }
+                            />
+                          </div>
+                          {configNotif.frecuencia === 'SEMANAL' && (
+                            <div className="form-group" style={{ marginBottom: 0 }}>
+                              <label htmlFor="notif-dia">Día</label>
+                              <select
+                                id="notif-dia"
+                                className="input"
+                                value={configNotif.diaResumenSemanal}
+                                onChange={(e) =>
+                                  void handleSaveConfigNotif({
+                                    ...configNotif,
+                                    diaResumenSemanal: e.target.value,
+                                  })
+                                }
+                              >
+                                {['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map(
+                                  (dia) => (
+                                    <option key={dia} value={dia}>
+                                      {dia}
+                                    </option>
+                                  ),
+                                )}
+                              </select>
+                            </div>
+                          )}
                         </div>
-                      ))}
+                      )}
+
+                      <div className="notif-checks">
+                        <label className="col-picker-option">
+                          <input
+                            type="checkbox"
+                            checked={configNotif.incluirRetardos}
+                            onChange={(e) =>
+                              void handleSaveConfigNotif({
+                                ...configNotif,
+                                incluirRetardos: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Retardos y entradas fuera de ventana</span>
+                        </label>
+                        <label className="col-picker-option">
+                          <input
+                            type="checkbox"
+                            checked={configNotif.incluirFaltasSalida}
+                            onChange={(e) =>
+                              void handleSaveConfigNotif({
+                                ...configNotif,
+                                incluirFaltasSalida: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Faltas de Check-Out</span>
+                        </label>
+                        <label className="col-picker-option">
+                          <input
+                            type="checkbox"
+                            checked={configNotif.incluirAuditorias60s}
+                            onChange={(e) =>
+                              void handleSaveConfigNotif({
+                                ...configNotif,
+                                incluirAuditorias60s: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Contingencias 60s y auditorías</span>
+                        </label>
+                        <label className="col-picker-option">
+                          <input
+                            type="checkbox"
+                            checked={configNotif.incluirAnomaliasCombustible}
+                            onChange={(e) =>
+                              void handleSaveConfigNotif({
+                                ...configNotif,
+                                incluirAnomaliasCombustible: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Anomalías de gasolina y km</span>
+                        </label>
+                      </div>
+
+                      <div className="notif-push-box">
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-full"
+                          onClick={() => void handleRequestBrowserPush()}
+                          disabled={browserNotifPerm === 'unsupported'}
+                        >
+                          <Bell size={14} aria-hidden="true" />
+                          {browserNotifPerm === 'granted'
+                            ? 'Notificaciones del navegador activas'
+                            : browserNotifPerm === 'denied'
+                              ? 'Bloqueadas en el navegador'
+                              : 'Activar notificaciones push en este navegador'}
+                        </button>
+                        {notifConfigSavedMsg && (
+                          <div className="notif-saved-hint">{notifConfigSavedMsg}</div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -899,7 +1350,13 @@ export default function App() {
               onNavigate={selectTab}
             />
           ) : activeTab === 'obras' ? (
-            <ObrasGeofenceView user={user} obras={obras} catalogos={catalogos} />
+            <ObrasGeofenceView
+              user={user}
+              obras={obras}
+              catalogos={catalogos}
+              selectedObraId={selectedObraId}
+              onSelectObraId={setSelectedObraId}
+            />
           ) : activeTab === 'aprobaciones' ? (
             <AprobacionesView
               user={user}
@@ -927,6 +1384,7 @@ export default function App() {
               activos={activos}
               obras={obras}
               empleados={empleados}
+              gastos={gastos}
               alertas={alertas}
               onMarkAlertRead={markAlertRead}
               missingPermission={modulesPermissionMissing}

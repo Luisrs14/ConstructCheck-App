@@ -95,7 +95,7 @@ List<WorkerDayAttendance> buildWorkerDayAttendances({
     final int entrySchedMin = parseMinutes(obra.horaEntrada, 8 * 60);
     final int exitSchedMin = parseMinutes(obra.horaSalida, 17 * 60);
 
-    // Check-In status
+    // Check-In status using per-Obra configurable tolerance window
     final CheckSlotSummary checkIn;
     if (firstIn == null) {
       checkIn = const CheckSlotSummary(
@@ -105,13 +105,20 @@ List<WorkerDayAttendance> buildWorkerDayAttendances({
       );
     } else {
       final actualMin = firstIn.timestamp.hour * 60 + firstIn.timestamp.minute;
-      final bool isLate = actualMin > entrySchedMin + 10;
+      final bool isLate =
+          actualMin > entrySchedMin + obra.toleranciaDespuesMinutos;
+      final bool isTooEarly =
+          actualMin < entrySchedMin - obra.toleranciaAntesMinutos;
+      final bool outOfWindow = isLate || isTooEarly;
       checkIn = CheckSlotSummary(
         record: firstIn,
-        status: isLate ? CheckStatusColor.lateOrEarly : CheckStatusColor.onTime,
+        status:
+            outOfWindow ? CheckStatusColor.lateOrEarly : CheckStatusColor.onTime,
         label: isLate
             ? '${timeFmt.format(firstIn.timestamp)} · Tarde'
-            : '${timeFmt.format(firstIn.timestamp)} · A tiempo',
+            : isTooEarly
+                ? '${timeFmt.format(firstIn.timestamp)} · Antes'
+                : '${timeFmt.format(firstIn.timestamp)} · A tiempo',
       );
     }
 

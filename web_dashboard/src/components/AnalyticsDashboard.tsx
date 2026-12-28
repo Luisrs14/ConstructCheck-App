@@ -514,7 +514,7 @@ export function AnalyticsDashboard({
                 <Clock size={16} aria-hidden="true" />
               </div>
               <div className="kpi-value kpi-value-success">{metrics.puntualidadPct}%</div>
-              <div className="kpi-sub">{metrics.totalRetardos} retardo(s) &gt;10 min</div>
+              <div className="kpi-sub">{metrics.totalRetardos} retardo(s) fuera de ventana</div>
             </div>
 
             <div className="kpi-card">
@@ -860,6 +860,10 @@ export function AnalyticsDashboard({
                                 <span className="cell-muted">N/A</span>
                               ) : r.esRetardo ? (
                                 <span className="badge badge-red">+{r.minutosRetardo} min</span>
+                              ) : r.esAnticipado ? (
+                                <span className="badge badge-amber">
+                                  -{r.minutosAnticipado ?? 0} min · Antes
+                                </span>
                               ) : (
                                 <span className="cell-muted">A tiempo</span>
                               )}

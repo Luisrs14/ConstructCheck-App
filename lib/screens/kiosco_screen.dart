@@ -43,10 +43,70 @@ class _KioscoScreenState extends State<KioscoScreen> {
     super.dispose();
   }
 
+  Future<void> _confirmBindPersonalPhone(
+    BuildContext context,
+    AppProvider provider,
+    EmpleadoModel worker,
+  ) async {
+    if (worker.tieneDispositivoVinculado &&
+        worker.dispositivoVinculadoId != provider.deviceId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.bsDanger,
+          content: const Text(
+            'Este trabajador ya está vinculado a otro celular. Solicita al Administrador desvincularlo en RH.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Vincular este celular',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          '¿Deseas enlazar este teléfono únicamente al perfil de ${worker.nombre}?\n\n'
+          '• En este celular solo aparecerá tu perfil para hacer Check-In y Check-Out.\n'
+          '• Tus registros se sincronizan en tiempo real con el celular compartido del Supervisor.\n'
+          '• Si cambias de equipo, el Administrador puede desvincularlo desde RH.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Vincular mi celular'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true || !mounted) return;
+    final err = await provider.vincularEsteCelular(worker);
+    if (!mounted) return;
+    ScaffoldMessenger.of(this.context).showSnackBar(
+      SnackBar(
+        backgroundColor: err == null ? AppTheme.bsSuccess : AppTheme.bsDanger,
+        content: Text(
+          err ?? 'Celular vinculado a ${worker.nombre}. Ahora estás en modo personal.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final obra = provider.activeObra;
+    final linkedWorker = provider.linkedEmpleado;
+    final bool isPersonalMode =
+        provider.isPersonalPhoneMode && linkedWorker != null;
     final allWorkers = provider.empleadosObraActiva;
     final normalizedQuery = _query.trim().toLowerCase();
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -88,7 +148,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              obra.nombre,
+              isPersonalMode ? 'Mi Check-In Personal' : obra.nombre,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 16,
@@ -98,7 +158,9 @@ class _KioscoScreenState extends State<KioscoScreen> {
               ),
             ),
             Text(
-              'Check-In · ${obra.horaEntrada}–${obra.horaSalida}',
+              isPersonalMode
+                  ? '${obra.nombre} · ${obra.horaEntrada}–${obra.horaSalida}'
+                  : 'Check-In · ${obra.horaEntrada}–${obra.horaSalida}',
               style: TextStyle(
                 fontSize: 11.5,
                 color: AppTheme.textSecondary,
@@ -149,114 +211,178 @@ class _KioscoScreenState extends State<KioscoScreen> {
               onRefresh: provider.refreshLocation,
             ),
 
-          // Search + View mode toggle (Carrusel / Lista)
-          Padding(
-            padding: EdgeInsets.fromLTRB(12, keyboardOpen ? 10 : 2, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (value) => setState(() => _query = value),
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: 'Buscar trabajador...',
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 20,
-                        color: AppTheme.textSecondary,
+          if (isPersonalMode) ...[
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      suffixIcon: _query.isNotEmpty
-                          ? IconButton(
-                              tooltip: 'Limpiar búsqueda',
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                            )
-                          : null,
-                    ),
-                  ),
-                ),
-                if (!keyboardOpen && normalizedQuery.isEmpty) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: AppTheme.wellBg,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _ViewToggleBtn(
-                          icon: Icons.view_carousel_outlined,
-                          tooltip: 'Carrusel',
-                          selected: _useCarousel,
-                          onTap: () => setState(() => _useCarousel = true),
-                        ),
-                        _ViewToggleBtn(
-                          icon: Icons.view_list_rounded,
-                          tooltip: 'Lista',
-                          selected: !_useCarousel,
-                          onTap: () => setState(() => _useCarousel = false),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          // Main Worker Selection Area: Carousel OR List
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 240),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: filteredWorkers.isEmpty
-                  ? Center(
-                      key: const ValueKey('kiosco_empty'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.person_search_outlined,
-                              size: 44,
-                              color: AppTheme.textSecondary,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              _query.isEmpty
-                                  ? 'No hay trabajadores cargados para ${obra.nombre}.'
-                                  : 'Sin coincidencias para "$_query".',
-                              textAlign: TextAlign.center,
+                      decoration: BoxDecoration(
+                        color: AppTheme.bsSuccessSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.bsSuccessBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.phonelink_lock_rounded,
+                            size: 16,
+                            color: AppTheme.bsSuccessText,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Celular vinculado a tu perfil · Sincronizado con el Kiosco de obra',
                               style: TextStyle(
-                                fontSize: 14,
-                                color: AppTheme.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.bsSuccessText,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    )
-                  : showCarouselMode
-                      ? KeyedSubtree(
-                          key: const ValueKey('kiosco_carousel'),
-                          child:
-                              _buildWorkerCarousel(provider, filteredWorkers),
-                        )
-                      : KeyedSubtree(
-                          key: const ValueKey('kiosco_list'),
-                          child: _buildWorkerList(provider, filteredWorkers),
-                        ),
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: _WorkerCarouselCard(
+                        empleado: linkedWorker,
+                        lastAsistencia:
+                            provider.getLastAsistenciaToday(linkedWorker.id),
+                        onTap: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          context.push('/kiosco/escaner/${linkedWorker.id}');
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '¿Cambiaste de teléfono? El Administrador puede desvincular este dispositivo en RH.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
+          ] else ...[
+            // Search + View mode toggle (Carrusel / Lista)
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, keyboardOpen ? 10 : 2, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (value) => setState(() => _query = value),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: 'Buscar trabajador...',
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: AppTheme.textSecondary,
+                        ),
+                        suffixIcon: _query.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Limpiar búsqueda',
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _query = '');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                  if (!keyboardOpen && normalizedQuery.isEmpty) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: AppTheme.wellBg,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ViewToggleBtn(
+                            icon: Icons.view_carousel_outlined,
+                            tooltip: 'Carrusel',
+                            selected: _useCarousel,
+                            onTap: () => setState(() => _useCarousel = true),
+                          ),
+                          _ViewToggleBtn(
+                            icon: Icons.view_list_rounded,
+                            tooltip: 'Lista',
+                            selected: !_useCarousel,
+                            onTap: () => setState(() => _useCarousel = false),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            // Main Worker Selection Area: Carousel OR List
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 240),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: filteredWorkers.isEmpty
+                    ? Center(
+                        key: const ValueKey('kiosco_empty'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.person_search_outlined,
+                                size: 44,
+                                color: AppTheme.textSecondary,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                _query.isEmpty
+                                    ? 'No hay trabajadores cargados para ${obra.nombre}.'
+                                    : 'Sin coincidencias para "$_query".',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : showCarouselMode
+                        ? KeyedSubtree(
+                            key: const ValueKey('kiosco_carousel'),
+                            child:
+                                _buildWorkerCarousel(provider, filteredWorkers),
+                          )
+                        : KeyedSubtree(
+                            key: const ValueKey('kiosco_list'),
+                            child: _buildWorkerList(provider, filteredWorkers),
+                          ),
+              ),
+            ),
+          ],
 
           if (keyboardOpen)
             KeyboardSafeActionBar(
@@ -324,6 +450,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
                   child: _WorkerCarouselCard(
                     empleado: worker,
                     lastAsistencia: lastCheck,
+                    onBindPhone: () =>
+                        _confirmBindPersonalPhone(context, provider, worker),
                     onTap: () {
                       FocusManager.instance.primaryFocus?.unfocus();
                       context.push('/kiosco/escaner/${worker.id}');
@@ -439,11 +567,13 @@ class _WorkerCarouselCard extends StatelessWidget {
   final EmpleadoModel empleado;
   final AsistenciaModel? lastAsistencia;
   final VoidCallback onTap;
+  final VoidCallback? onBindPhone;
 
   const _WorkerCarouselCard({
     required this.empleado,
     required this.lastAsistencia,
     required this.onTap,
+    this.onBindPhone,
   });
 
   @override
@@ -541,6 +671,28 @@ class _WorkerCarouselCard extends StatelessWidget {
               icon: const Icon(Icons.face_retouching_natural_rounded, size: 20),
               label: Text(nextAction),
             ),
+            if (onBindPhone != null) ...[
+              const SizedBox(height: 6),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.textSecondary,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onBindPhone,
+                icon: Icon(
+                  empleado.tieneDispositivoVinculado
+                      ? Icons.phonelink_lock_rounded
+                      : Icons.smartphone_rounded,
+                  size: 15,
+                ),
+                label: Text(
+                  empleado.tieneDispositivoVinculado
+                      ? 'Celular ya vinculado'
+                      : 'Vincular a este celular',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
           ],
         ),
       ),

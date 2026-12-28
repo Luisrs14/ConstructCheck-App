@@ -7,6 +7,7 @@ import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
+import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
@@ -44,6 +45,8 @@ class AppProvider extends ChangeNotifier {
   UserRole _currentRole = UserRole.kiosco;
   String _currentIdentity = 'Trabajador';
   String _activeObraId = 'obra_01';
+  String _deviceId = '';
+  String? _linkedEmpleadoId;
 
   List<ObraModel> _obras = [ObraModel.defaultObra];
   List<EmpleadoModel> _empleados = [];
@@ -54,6 +57,8 @@ class AppProvider extends ChangeNotifier {
   List<SolicitudCambioModel> _solicitudesCambio = [];
   List<AlertaAdminModel> _alertasAdmin = [];
   CatalogosOperacionModel _catalogos = CatalogosOperacionModel.defaults;
+  ConfigNotificacionesModel _configNotificaciones =
+      ConfigNotificacionesModel.defaults;
   Map<String, String> _demoPasswords = {};
   LocationSnapshot _location = const LocationSnapshot();
   AsistenciaModel? _lastComprobante;
@@ -68,6 +73,7 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<SolicitudCambioModel>>? _solicitudesSub;
   StreamSubscription<List<AlertaAdminModel>>? _alertasSub;
   StreamSubscription<CatalogosOperacionModel>? _catalogosSub;
+  StreamSubscription<ConfigNotificacionesModel>? _configNotifSub;
 
   // -------------------- GETTERS --------------------
 
@@ -82,6 +88,22 @@ class AppProvider extends ChangeNotifier {
   UserRole get currentRole => _currentRole;
   String get currentIdentity => _currentIdentity;
   String get activeObraId => _activeObraId;
+  String get deviceId => _deviceId;
+  String? get linkedEmpleadoId => _linkedEmpleadoId;
+  EmpleadoModel? get linkedEmpleado {
+    if (_linkedEmpleadoId == null || _deviceId.isEmpty) return null;
+    for (final e in _empleados) {
+      if (e.id == _linkedEmpleadoId &&
+          e.activo &&
+          (e.dispositivoVinculadoId == _deviceId ||
+              e.dispositivoVinculadoId == null)) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  bool get isPersonalPhoneMode => linkedEmpleado != null;
   List<ObraModel> get obras => List.unmodifiable(_obras);
   List<EmpleadoModel> get empleados => List.unmodifiable(_empleados);
   List<AsistenciaModel> get asistencias => List.unmodifiable(_asistencias);
@@ -95,6 +117,7 @@ class AppProvider extends ChangeNotifier {
   List<EmpleadoModel> get empleadosAutorizadosGastos =>
       _empleados.where((e) => e.activo && e.puedeRegistrarGastos).toList();
   CatalogosOperacionModel get catalogos => _catalogos;
+  ConfigNotificacionesModel get configNotificaciones => _configNotificaciones;
   List<SolicitudCambioModel> get solicitudesPendientes =>
       _solicitudesCambio.where((s) => s.isPendiente).toList();
   int get solicitudesPendientesCount =>
@@ -228,6 +251,8 @@ class AppProvider extends ChangeNotifier {
 
     // 1. Ensure default SHA-256 PIN hash & load local cache immediately (offline-first).
     await cacheService.ensureDefaultPinHash();
+    _deviceId = await cacheService.getOrCreateDeviceId();
+    _linkedEmpleadoId = await cacheService.loadLinkedEmpleadoId();
     _isDuskTheme = await cacheService.loadIsDuskTheme();
     AppTheme.setDusk(_isDuskTheme);
     _isTestMode = await cacheService.loadTestMode();
@@ -284,6 +309,28 @@ class AppProvider extends ChangeNotifier {
         if (list.isNotEmpty) {
           _empleados = list;
           cacheService.saveEmpleados(list);
+          // Reconcile 1-to-1 personal phone binding with Firestore authority.
+          if (_deviceId.isNotEmpty) {
+            final serverBound = list.cast<EmpleadoModel?>().firstWhere(
+              (e) => e?.dispositivoVinculadoId == _deviceId,
+              orElse: () => null,
+            );
+            if (serverBound != null && _linkedEmpleadoId != serverBound.id) {
+              _linkedEmpleadoId = serverBound.id;
+              unawaited(cacheService.saveLinkedEmpleadoId(serverBound.id));
+            } else if (_linkedEmpleadoId != null) {
+              final currentLinked = list.cast<EmpleadoModel?>().firstWhere(
+                (e) => e?.id == _linkedEmpleadoId,
+                orElse: () => null,
+              );
+              if (currentLinked == null ||
+                  currentLinked.dispositivoVinculadoId != _deviceId) {
+                // Admin remotely unbound this phone or assigned another phone.
+                _linkedEmpleadoId = null;
+                unawaited(cacheService.saveLinkedEmpleadoId(null));
+              }
+            }
+          }
           notifyListeners();
         } else if (_empleados.isEmpty) {
           notifyListeners();
@@ -344,6 +391,14 @@ class AppProvider extends ChangeNotifier {
     _alertasSub = firestoreService.watchAlertasAdmin().listen(
       (list) {
         _alertasAdmin = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _configNotifSub = firestoreService.watchConfigNotificaciones().listen(
+      (cfg) {
+        _configNotificaciones = cfg;
         notifyListeners();
       },
       onError: (_) {},
@@ -531,6 +586,11 @@ class AppProvider extends ChangeNotifier {
     final dist = distanceToActiveObraMeters ?? 0.0;
     final syncStatus = _isOnline ? 'SINCRONIZADO' : 'PENDIENTE_SYNC';
 
+    final origen =
+        (_linkedEmpleadoId != null && _linkedEmpleadoId == empleado.id)
+            ? 'PERSONAL'
+            : 'KIOSCO';
+
     final draft = AsistenciaModel(
       id: '',
       empleadoId: empleado.id,
@@ -549,6 +609,7 @@ class AppProvider extends ChangeNotifier {
       motivoExcepcion: motivoExcepcion,
       fotoEvidenciaBase64: fotoEvidenciaBase64,
       metodoVerificacion: metodoVerificacion,
+      origenDispositivo: origen,
     );
 
     final saved = await firestoreService.createAsistencia(draft);
@@ -562,6 +623,143 @@ class AppProvider extends ChangeNotifier {
 
     notifyListeners();
     return saved;
+  }
+
+  // -------------------- 1-TO-1 PERSONAL PHONE BINDING --------------------
+
+  /// Binds this physical device 1-to-1 to the given worker.
+  /// Returns null on success or a Spanish error message if already bound elsewhere.
+  Future<String?> vincularEsteCelular(EmpleadoModel empleado) async {
+    if (_deviceId.isEmpty) {
+      _deviceId = await cacheService.getOrCreateDeviceId();
+    }
+    if (empleado.tieneDispositivoVinculado &&
+        empleado.dispositivoVinculadoId != _deviceId) {
+      return 'Este perfil ya está vinculado a otro celular. Pide al Administrador que lo desvincule en RH.';
+    }
+    // Prevent linking two different profiles on the same personal phone
+    for (final other in _empleados) {
+      if (other.id != empleado.id &&
+          other.dispositivoVinculadoId == _deviceId) {
+        return 'Este celular ya está vinculado a ${other.nombre}. Pide al Administrador desvincularlo primero.';
+      }
+    }
+
+    final label = kIsWeb
+        ? 'Navegador Web'
+        : 'Celular personal (${defaultTargetPlatform.name})';
+
+    try {
+      await firestoreService.bindDeviceToEmpleado(
+        empleadoId: empleado.id,
+        deviceId: _deviceId,
+        deviceLabel: label,
+      );
+      _linkedEmpleadoId = empleado.id;
+      await cacheService.saveLinkedEmpleadoId(empleado.id);
+      _empleados = _empleados
+          .map(
+            (e) => e.id == empleado.id
+                ? e.copyWith(
+                    dispositivoVinculadoId: _deviceId,
+                    dispositivoVinculadoNombre: label,
+                    dispositivoVinculadoFecha: DateTime.now(),
+                  )
+                : e,
+          )
+          .toList();
+      await cacheService.saveEmpleados(_empleados);
+      notifyListeners();
+      return null;
+    } catch (_) {
+      return 'No se pudo vincular el celular. Verifica conexión o contacta al Administrador.';
+    }
+  }
+
+  /// Admin-only: releases a worker's bound personal phone so they can link a new device.
+  Future<void> desvincularDispositivoEmpleado(EmpleadoModel empleado) async {
+    await firestoreService.unbindDeviceFromEmpleado(empleado.id);
+    if (_linkedEmpleadoId == empleado.id) {
+      _linkedEmpleadoId = null;
+      await cacheService.saveLinkedEmpleadoId(null);
+    }
+    _empleados = _empleados
+        .map(
+          (e) => e.id == empleado.id
+              ? e.copyWith(clearDispositivoVinculado: true)
+              : e,
+        )
+        .toList();
+    await cacheService.saveEmpleados(_empleados);
+    notifyListeners();
+  }
+
+  Future<void> guardarConfigNotificaciones(
+    ConfigNotificacionesModel config,
+  ) async {
+    await firestoreService.saveConfigNotificaciones(
+      config,
+      actualizadoPor: _currentIdentity,
+    );
+    _configNotificaciones = config;
+    notifyListeners();
+  }
+
+  /// Appends an operational timeline event to an asset and optionally creates
+  /// a linked expense request or purchase ticket in `gastos_tickets`.
+  Future<void> registrarEventoActivo({
+    required ActivoModel activo,
+    required String tipo,
+    required String descripcion,
+    String? nuevoEstado,
+    String? nuevoResponsableId,
+    String? nuevoResponsableNombre,
+    double? montoSolicitud,
+    String? tipoGasto, // PETICION_DINERO | TICKET_COMPRA
+    String? fotoTicketBase64,
+    bool requiereFactura = false,
+  }) async {
+    final now = DateTime.now();
+    final entry = BitacoraActivo(
+      id: 'ev_${now.millisecondsSinceEpoch}',
+      tipo: tipo,
+      descripcion: descripcion.trim(),
+      kilometraje: activo.kilometrajeActual,
+      costo: montoSolicitud,
+      fechaIso: now.toIso8601String(),
+    );
+
+    final updated = activo.copyWith(
+      estado: nuevoEstado ?? activo.estado,
+      responsableId: nuevoResponsableId ?? activo.responsableId,
+      responsableNombre: nuevoResponsableNombre ?? activo.responsableNombre,
+      fallasActuales: tipo == 'Falla' ? descripcion.trim() : activo.fallasActuales,
+      historial: [entry, ...activo.historial].take(120).toList(),
+      actualizadoEn: now,
+    );
+    await guardarActivo(updated);
+
+    if (montoSolicitud != null && montoSolicitud > 0 && tipoGasto != null) {
+      await crearGastoTicket(
+        GastoTicketModel(
+          id: '',
+          empleadoId: nuevoResponsableId ?? activo.responsableId ?? 'admin',
+          empleadoNombre: nuevoResponsableNombre ??
+              activo.responsableNombre ??
+              _currentIdentity,
+          obraId: activo.obraId,
+          concepto: '${activo.nombre}: ${descripcion.trim()}',
+          categoria: 'Refacción',
+          monto: montoSolicitud,
+          requiereFactura: requiereFactura,
+          fotoTicketBase64: fotoTicketBase64,
+          fecha: now,
+          activoId: activo.id,
+          activoNombre: activo.nombre,
+          tipoGasto: tipoGasto,
+        ),
+      );
+    }
   }
 
   // -------------------- CRUD: EMPLEADOS --------------------
@@ -1157,6 +1355,7 @@ class AppProvider extends ChangeNotifier {
     _solicitudesSub?.cancel();
     _alertasSub?.cancel();
     _catalogosSub?.cancel();
+    _configNotifSub?.cancel();
     super.dispose();
   }
 }

@@ -6,6 +6,7 @@ import 'package:constructcheck/data/demo_catalog_seed.dart';
 import 'package:constructcheck/models/activo_model.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/catalogos_operacion_model.dart';
+import 'package:constructcheck/models/config_notificaciones_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
@@ -602,4 +603,140 @@ void main() {
       expect(restored.puedeRegistrarGastos, isTrue);
     },
   );
+
+  test(
+    'buildWorkerDayAttendances honors configurable per-Obra check-in before/after tolerances',
+    () {
+      const customObra = ObraModel(
+        id: 'obra_tol',
+        nombre: 'Obra Tolerancias',
+        latitud: 20.58,
+        longitud: -100.38,
+        radioMetros: 100,
+        horaEntrada: '08:00',
+        horaSalida: '17:00',
+        toleranciaAntesMinutos: 10, // Valid start: 07:50
+        toleranciaDespuesMinutos: 5, // Valid end: 08:05
+      );
+      final day = DateTime(2026, 12, 28);
+      final workers = [
+        const EmpleadoModel(
+          id: 'w1',
+          nombre: 'Muy Temprano',
+          puesto: 'Albañil',
+          cuadrilla: 'A',
+          obraId: 'obra_tol',
+        ),
+        const EmpleadoModel(
+          id: 'w2',
+          nombre: 'Dentro Ventana',
+          puesto: 'Albañil',
+          cuadrilla: 'A',
+          obraId: 'obra_tol',
+        ),
+        const EmpleadoModel(
+          id: 'w3',
+          nombre: 'Retardo 6 Min',
+          puesto: 'Albañil',
+          cuadrilla: 'A',
+          obraId: 'obra_tol',
+        ),
+      ];
+      final records = [
+        AsistenciaModel(
+          id: 'r1',
+          empleadoId: 'w1',
+          empleadoNombre: 'Muy Temprano',
+          obraId: 'obra_tol',
+          tipo: 'ENTRADA',
+          timestamp: DateTime(2026, 12, 28, 7, 45), // 15 min before (>10 min tol)
+          latitud: 20.58,
+          longitud: -100.38,
+          distanciaMetros: 4,
+          confianzaFacial: 95,
+          estadoSync: 'SINCRONIZADO',
+        ),
+        AsistenciaModel(
+          id: 'r2',
+          empleadoId: 'w2',
+          empleadoNombre: 'Dentro Ventana',
+          obraId: 'obra_tol',
+          tipo: 'ENTRADA',
+          timestamp: DateTime(2026, 12, 28, 8, 5), // exactly +5 min (valid)
+          latitud: 20.58,
+          longitud: -100.38,
+          distanciaMetros: 4,
+          confianzaFacial: 95,
+          estadoSync: 'SINCRONIZADO',
+        ),
+        AsistenciaModel(
+          id: 'r3',
+          empleadoId: 'w3',
+          empleadoNombre: 'Retardo 6 Min',
+          obraId: 'obra_tol',
+          tipo: 'ENTRADA',
+          timestamp: DateTime(2026, 12, 28, 8, 6), // +6 min (>5 min tol)
+          latitud: 20.58,
+          longitud: -100.38,
+          distanciaMetros: 4,
+          confianzaFacial: 95,
+          estadoSync: 'SINCRONIZADO',
+        ),
+      ];
+
+      final rows = buildWorkerDayAttendances(
+        empleados: workers,
+        asistencias: records,
+        date: day,
+        resolveObra: (_) => customObra,
+        fallbackObra: customObra,
+      );
+
+      expect(rows[0].checkIn.status, CheckStatusColor.lateOrEarly);
+      expect(rows[0].checkIn.label, contains('Antes'));
+      expect(rows[1].checkIn.status, CheckStatusColor.onTime);
+      expect(rows[2].checkIn.status, CheckStatusColor.lateOrEarly);
+      expect(rows[2].checkIn.label, contains('Tarde'));
+    },
+  );
+
+  test(
+    'EmpleadoModel 1-to-1 personal phone binding serializes and unbinds cleanly',
+    () {
+      final bound = EmpleadoModel(
+        id: 'emp_dev',
+        nombre: 'Sofía Personal',
+        puesto: 'Residente',
+        cuadrilla: 'A',
+        obraId: 'obra_01',
+        dispositivoVinculadoId: 'dev_abc123456',
+        dispositivoVinculadoNombre: 'Celular Android',
+        dispositivoVinculadoFecha: DateTime(2026, 12, 28, 8, 0),
+      );
+      expect(bound.tieneDispositivoVinculado, isTrue);
+      final restored = EmpleadoModel.fromMap('emp_dev', bound.toMap());
+      expect(restored.dispositivoVinculadoId, 'dev_abc123456');
+
+      final unbound = restored.copyWith(clearDispositivoVinculado: true);
+      expect(unbound.tieneDispositivoVinculado, isFalse);
+      expect(unbound.dispositivoVinculadoId, isNull);
+    },
+  );
+
+  test('ConfigNotificacionesModel round-trips frequency and toggles cleanly', () {
+    const cfg = ConfigNotificacionesModel(
+      frecuencia: 'SEMANAL',
+      horaResumen: '18:30',
+      diaResumenSemanal: 'Viernes',
+      incluirRetardos: true,
+      incluirFaltasSalida: false,
+      incluirAuditorias60s: true,
+      incluirAnomaliasCombustible: true,
+      pushHabilitado: true,
+    );
+    final restored = ConfigNotificacionesModel.fromMap(cfg.toMap());
+    expect(restored.frecuencia, 'SEMANAL');
+    expect(restored.horaResumen, '18:30');
+    expect(restored.incluirFaltasSalida, isFalse);
+  });
 }

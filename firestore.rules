@@ -21,6 +21,8 @@ rules_version = '2';
 //    - radioMetros: number (required, > 0 && <= 50000)
 //    - horaEntrada: string (required, 1..20)
 //    - horaSalida: string (required, 1..20)
+//    - toleranciaAntesMinutos: number (optional, 0..180)
+//    - toleranciaDespuesMinutos: number (optional, 0..180)
 //    - id: string (optional, <= 100)
 //
 // 2. Collection: empleados/{empleadoId}
@@ -46,6 +48,9 @@ rules_version = '2';
 //    - pagoSemanal: number (optional, 0..10000000)
 //    - diasLaborablesSemana: number (optional, 1..7)
 //    - puedeRegistrarGastos: bool (optional)
+//    - dispositivoVinculadoId: string (optional, <= 120; 6..120 on one-time non-admin self-bind)
+//    - dispositivoVinculadoNombre: string (optional, <= 120)
+//    - dispositivoVinculadoFecha: timestamp | ISO string (optional)
 //    - id: string (optional, <= 100)
 //
 // 3. Collection: asistencias/{asistenciaId}
@@ -67,6 +72,7 @@ rules_version = '2';
 //    - motivoExcepcion: string (optional, <= 500)
 //    - fotoEvidenciaBase64: string (optional, <= 750000)
 //    - metodoVerificacion: string (optional, <= 64)
+//    - origenDispositivo: string (optional, 'PERSONAL' | 'KIOSCO')
 //    - id: string (optional, <= 100)
 //
 // 4. Collection: solicitudes_cambio/{solicitudId}
@@ -116,6 +122,9 @@ rules_version = '2';
 //    - notaAdmin: string (optional, Admin/Dev only on create, <= 1000)
 //    - fotoTicketBase64: string (optional, <= 750000)
 //    - fecha: timestamp | ISO string (required)
+//    - activoId: string (optional, <= 100)
+//    - activoNombre: string (optional, <= 150)
+//    - tipoGasto: string (optional, 'TICKET_COMPRA' | 'PETICION_DINERO')
 //    - id: string (optional, <= 100)
 //
 // 7. Collection: avances_obra/{avanceId}
@@ -178,6 +187,18 @@ rules_version = '2';
 //    - resueltaPor: string (optional, <= 150)
 //    - fechaResolucion: timestamp | ISO string (optional)
 //    - id: string (optional, <= 100)
+//
+// 12. Collection: config_notificaciones/{configId}
+//    - frecuencia: string (required, 'INMEDIATA' | 'DIARIA' | 'SEMANAL' | 'DESACTIVADA')
+//    - horaResumen: string (optional, <= 16)
+//    - diaResumenSemanal: string (optional, <= 24)
+//    - incluirRetardos: bool (optional)
+//    - incluirFaltasSalida: bool (optional)
+//    - incluirAuditorias60s: bool (optional)
+//    - incluirAnomaliasCombustible: bool (optional)
+//    - pushHabilitado: bool (required)
+//    - actualizadoEn: timestamp | ISO string (optional)
+//    - actualizadoPor: string (optional, <= 150)
 //
 // ===============================================================
 
@@ -286,7 +307,8 @@ service cloud.firestore {
 
     function isValidObra(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada', 'horaSalida'
+          'id', 'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada',
+          'horaSalida', 'toleranciaAntesMinutos', 'toleranciaDespuesMinutos'
         ])
         && hasRequiredFields(data, [
           'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada', 'horaSalida'
@@ -297,7 +319,9 @@ service cloud.firestore {
         && isRequiredNumberInRange(data, 'longitud', -180, 180)
         && data.radioMetros is number && data.radioMetros > 0 && data.radioMetros <= 50000
         && isRequiredString(data, 'horaEntrada', 1, 20)
-        && isRequiredString(data, 'horaSalida', 1, 20);
+        && isRequiredString(data, 'horaSalida', 1, 20)
+        && isOptionalNumberInRange(data, 'toleranciaAntesMinutos', 0, 180)
+        && isOptionalNumberInRange(data, 'toleranciaDespuesMinutos', 0, 180);
     }
 
     function isValidEmpleado(data) {
@@ -308,7 +332,8 @@ service cloud.firestore {
           'jornada', 'numeroImss', 'vacacionesDisponibles', 'permisosResumen',
           'contactoEmergenciaNombre', 'contactoEmergenciaTelefono',
           'salarioDiario', 'pagoSemanal', 'diasLaborablesSemana',
-          'puedeRegistrarGastos'
+          'puedeRegistrarGastos', 'dispositivoVinculadoId',
+          'dispositivoVinculadoNombre', 'dispositivoVinculadoFecha'
         ])
         && hasRequiredFields(data, ['nombre', 'puesto', 'cuadrilla', 'obraId'])
         && isOptionalString(data, 'id', 100)
@@ -333,7 +358,21 @@ service cloud.firestore {
         && isOptionalNumberInRange(data, 'salarioDiario', 0, 1000000)
         && isOptionalNumberInRange(data, 'pagoSemanal', 0, 10000000)
         && isOptionalNumberInRange(data, 'diasLaborablesSemana', 1, 7)
-        && isOptionalBool(data, 'puedeRegistrarGastos');
+        && isOptionalBool(data, 'puedeRegistrarGastos')
+        && isOptionalString(data, 'dispositivoVinculadoId', 120)
+        && isOptionalString(data, 'dispositivoVinculadoNombre', 120)
+        && isOptionalDateField(data, 'dispositivoVinculadoFecha');
+    }
+
+    function isValidSelfDeviceBind() {
+      return (isNullOrAbsent(resource.data, 'dispositivoVinculadoId')
+              || resource.data.dispositivoVinculadoId == '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'dispositivoVinculadoId', 'dispositivoVinculadoNombre', 'dispositivoVinculadoFecha'
+        ])
+        && isRequiredString(request.resource.data, 'dispositivoVinculadoId', 6, 120)
+        && isOptionalString(request.resource.data, 'dispositivoVinculadoNombre', 120)
+        && isOptionalDateField(request.resource.data, 'dispositivoVinculadoFecha');
     }
 
     function isValidAsistencia(data) {
@@ -342,7 +381,7 @@ service cloud.firestore {
           'latitud', 'longitud', 'distanciaMetros', 'confianzaFacial',
           'estadoSync', 'editadoPor', 'motivoAuditoria', 'fechaEdicion',
           'requiereAuditoria', 'estadoAuditoria', 'motivoExcepcion',
-          'fotoEvidenciaBase64', 'metodoVerificacion'
+          'fotoEvidenciaBase64', 'metodoVerificacion', 'origenDispositivo'
         ])
         && hasRequiredFields(data, [
           'empleadoId', 'empleadoNombre', 'obraId', 'tipo', 'timestamp',
@@ -367,7 +406,9 @@ service cloud.firestore {
             || data.estadoAuditoria in ['PENDIENTE_AUDITORIA', 'APROBADO', 'RECHAZADO'])
         && isOptionalString(data, 'motivoExcepcion', 500)
         && isOptionalString(data, 'fotoEvidenciaBase64', 750000)
-        && isOptionalString(data, 'metodoVerificacion', 64);
+        && isOptionalString(data, 'metodoVerificacion', 64)
+        && (isNullOrAbsent(data, 'origenDispositivo')
+            || data.origenDispositivo in ['PERSONAL', 'KIOSCO']);
     }
 
     function isValidSolicitudCambio(data) {
@@ -440,7 +481,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
           'id', 'empleadoId', 'empleadoNombre', 'obraId', 'concepto',
           'categoria', 'monto', 'requiereFactura', 'rfcFactura',
-          'estado', 'notaAdmin', 'fotoTicketBase64', 'fecha'
+          'estado', 'notaAdmin', 'fotoTicketBase64', 'fecha',
+          'activoId', 'activoNombre', 'tipoGasto'
         ])
         && hasRequiredFields(data, [
           'empleadoId', 'empleadoNombre', 'obraId', 'concepto',
@@ -458,7 +500,11 @@ service cloud.firestore {
         && data.estado in ['Pendiente', 'Aprobado', 'Reembolsado', 'Rechazado']
         && isOptionalString(data, 'notaAdmin', 1000)
         && isOptionalString(data, 'fotoTicketBase64', 750000)
-        && isValidDateField(data, 'fecha');
+        && isValidDateField(data, 'fecha')
+        && isOptionalString(data, 'activoId', 100)
+        && isOptionalString(data, 'activoNombre', 150)
+        && (isNullOrAbsent(data, 'tipoGasto')
+            || data.tipoGasto in ['TICKET_COMPRA', 'PETICION_DINERO']);
     }
 
     function isValidAvanceObra(data) {
@@ -566,6 +612,26 @@ service cloud.firestore {
         && isOptionalDateField(data, 'fechaResolucion');
     }
 
+    function isValidConfigNotificaciones(data) {
+      return hasOnlyAllowedFields(data, [
+          'frecuencia', 'horaResumen', 'diaResumenSemanal', 'incluirRetardos',
+          'incluirFaltasSalida', 'incluirAuditorias60s',
+          'incluirAnomaliasCombustible', 'pushHabilitado',
+          'actualizadoEn', 'actualizadoPor'
+        ])
+        && hasRequiredFields(data, ['frecuencia', 'pushHabilitado'])
+        && data.frecuencia in ['INMEDIATA', 'DIARIA', 'SEMANAL', 'DESACTIVADA']
+        && isOptionalString(data, 'horaResumen', 16)
+        && isOptionalString(data, 'diaResumenSemanal', 24)
+        && isOptionalBool(data, 'incluirRetardos')
+        && isOptionalBool(data, 'incluirFaltasSalida')
+        && isOptionalBool(data, 'incluirAuditorias60s')
+        && isOptionalBool(data, 'incluirAnomaliasCombustible')
+        && data.pushHabilitado is bool
+        && isOptionalDateField(data, 'actualizadoEn')
+        && isOptionalString(data, 'actualizadoPor', 150);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -578,11 +644,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 2. Empleados (roster & biometric templates) - Read by signed-in kiosk/roles; Admin-only mutations
+    // 2. Empleados (roster & biometric templates) - Read by signed-in kiosk/roles;
+    //    Admin-only create/delete; Admin full update OR signed-in one-time self device binding
     match /empleados/{empleadoId} {
       allow read: if isSignedIn();
       allow create: if isAdmin() && isValidEmpleado(request.resource.data);
-      allow update: if isAdmin() && isValidEmpleado(request.resource.data);
+      allow update: if (isAdmin() && isValidEmpleado(request.resource.data))
+        || (isSignedIn() && isValidSelfDeviceBind());
       allow delete: if isAdmin();
     }
 
@@ -699,7 +767,14 @@ service cloud.firestore {
       allow delete: if isAdminOrDev();
     }
 
-    // 12. Default Deny Fallback
+    // 12. Configuración de Notificaciones y Resúmenes - Admin & Dev read/write; Admin-only delete
+    match /config_notificaciones/{configId} {
+      allow read: if isAdminOrDev();
+      allow create, update: if isAdminOrDev() && isValidConfigNotificaciones(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 13. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

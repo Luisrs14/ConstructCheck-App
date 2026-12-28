@@ -12,6 +12,9 @@ class GastoTicketModel {
   final String? notaAdmin;
   final String? fotoTicketBase64;
   final DateTime fecha;
+  final String? activoId;
+  final String? activoNombre;
+  final String tipoGasto; // TICKET_COMPRA | PETICION_DINERO
 
   const GastoTicketModel({
     required this.id,
@@ -27,6 +30,9 @@ class GastoTicketModel {
     this.notaAdmin,
     this.fotoTicketBase64,
     required this.fecha,
+    this.activoId,
+    this.activoNombre,
+    this.tipoGasto = 'TICKET_COMPRA',
   });
 
   factory GastoTicketModel.fromMap(String id, Map<String, dynamic> map) {
@@ -52,6 +58,11 @@ class GastoTicketModel {
       notaAdmin: map['notaAdmin'] as String?,
       fotoTicketBase64: map['fotoTicketBase64'] as String?,
       fecha: parsedFecha,
+      activoId: map['activoId'] as String?,
+      activoNombre: map['activoNombre'] as String?,
+      tipoGasto: (map['tipoGasto'] as String?) == 'PETICION_DINERO'
+          ? 'PETICION_DINERO'
+          : 'TICKET_COMPRA',
     );
   }
 
@@ -69,6 +80,9 @@ class GastoTicketModel {
       'notaAdmin': ?notaAdmin,
       'fotoTicketBase64': ?fotoTicketBase64,
       'fecha': fecha.toIso8601String(),
+      'activoId': ?activoId,
+      'activoNombre': ?activoNombre,
+      'tipoGasto': tipoGasto,
     };
   }
 
@@ -91,6 +105,9 @@ class GastoTicketModel {
       notaAdmin: notaAdmin ?? this.notaAdmin,
       fotoTicketBase64: fotoTicketBase64,
       fecha: fecha,
+      activoId: activoId,
+      activoNombre: activoNombre,
+      tipoGasto: tipoGasto,
     );
   }
 }

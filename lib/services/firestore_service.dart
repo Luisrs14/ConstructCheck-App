@@ -6,6 +6,7 @@ import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
+import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
@@ -32,6 +33,8 @@ class FirestoreService {
       _db.collection('catalogos');
   CollectionReference<Map<String, dynamic>> get _alertasRef =>
       _db.collection('alertas_admin');
+  CollectionReference<Map<String, dynamic>> get _configNotifRef =>
+      _db.collection('config_notificaciones');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -524,6 +527,56 @@ class FirestoreService {
         },
         SetOptions(merge: true),
       ),
+    );
+  }
+
+  // -------------------- VINCULACIÓN 1:1 DE DISPOSITIVO PERSONAL --------------------
+
+  /// One-time self-binding allowed by Firestore Security Rules ONLY when the worker
+  /// has no previously linked device.
+  Future<void> bindDeviceToEmpleado({
+    required String empleadoId,
+    required String deviceId,
+    required String deviceLabel,
+  }) async {
+    await _empleadosRef.doc(empleadoId).update({
+      'dispositivoVinculadoId': deviceId,
+      'dispositivoVinculadoNombre': deviceLabel,
+      'dispositivoVinculadoFecha': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// Admin-only unbinding so a worker can switch phones safely.
+  Future<void> unbindDeviceFromEmpleado(String empleadoId) async {
+    await _offlineSafeWrite(
+      _empleadosRef.doc(empleadoId).set(
+        {
+          'dispositivoVinculadoId': null,
+          'dispositivoVinculadoNombre': null,
+          'dispositivoVinculadoFecha': null,
+        },
+        SetOptions(merge: true),
+      ),
+    );
+  }
+
+  // -------------------- CONFIGURACIÓN DE NOTIFICACIONES ADMIN --------------------
+
+  Stream<ConfigNotificacionesModel> watchConfigNotificaciones() {
+    return _configNotifRef.doc('admin').snapshots().map((snap) {
+      if (!snap.exists) return ConfigNotificacionesModel.defaults;
+      return ConfigNotificacionesModel.fromMap(snap.data());
+    });
+  }
+
+  Future<void> saveConfigNotificaciones(
+    ConfigNotificacionesModel config, {
+    String? actualizadoPor,
+  }) async {
+    await _offlineSafeWrite(
+      _configNotifRef
+          .doc('admin')
+          .set(config.toMap(actualizadoPor: actualizadoPor)),
     );
   }
 }

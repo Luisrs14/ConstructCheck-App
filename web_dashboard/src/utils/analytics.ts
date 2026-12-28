@@ -57,10 +57,13 @@ export function enrichAsistencias(
     const expectedMinutes = parseTimeToMinutes(expectedTime);
     const actualMinutes = a.timestamp.getHours() * 60 + a.timestamp.getMinutes();
 
-    // 10-minute operational grace window for tardiness reporting
+    // Configurable per-obra check-in tolerance window (before & after entry time)
+    const tolAntes = obra?.toleranciaAntesMinutos ?? 15;
+    const tolDespues = obra?.toleranciaDespuesMinutos ?? 10;
     const isEntrada = a.tipo === 'ENTRADA';
     const diffMinutes = actualMinutes - expectedMinutes;
-    const esRetardo = isEntrada && diffMinutes > 10;
+    const esRetardo = isEntrada && diffMinutes > tolDespues;
+    const esAnticipado = isEntrada && diffMinutes < -tolAntes;
 
     return {
       ...a,
@@ -70,6 +73,8 @@ export function enrichAsistencias(
       horaEntradaEsperada: expectedTime,
       esRetardo,
       minutosRetardo: esRetardo ? diffMinutes : 0,
+      esAnticipado,
+      minutosAnticipado: esAnticipado ? Math.abs(diffMinutes) : 0,
     };
   });
 }
@@ -340,7 +345,7 @@ export function generateSmartInsights(
 
   if (metrics.totalRetardos > 0) {
     insights.push(
-      `Alerta de puntualidad: se detectaron ${metrics.totalRetardos} retardo(s) (>10 min después de la hora oficial de entrada).`,
+      `Alerta de puntualidad: se detectaron ${metrics.totalRetardos} retardo(s) fuera de la ventana de tolerancia configurada.`,
     );
   } else if (metrics.totalEntradas > 0) {
     insights.push('Excelente disciplina: 100% de las entradas en este periodo se registraron a tiempo.');
@@ -357,4 +362,162 @@ export function generateSmartInsights(
   }
 
   return insights;
+}
+
+export type EventualidadTipo = 'RETARDO' | 'ANTICIPADO' | 'SIN_CHECKOUT' | 'AUDITORIA_60S';
+
+export interface EventualidadItem {
+  id: string;
+  tipo: EventualidadTipo;
+  empleadoNombre: string;
+  obraNombre: string;
+  detalle: string;
+  fecha: Date;
+}
+
+export interface EventualidadGrupo {
+  key: string;
+  label: string;
+  items: EventualidadItem[];
+  retardos: number;
+  anticipados: number;
+  sinCheckout: number;
+  auditorias: number;
+}
+
+function getIsoWeekRangeLabel(d: Date): { key: string; label: string } {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = copy.getDay();
+  const diffToMon = (day === 0 ? -6 : 1) - day;
+  const mon = new Date(copy);
+  mon.setDate(copy.getDate() + diffToMon);
+  const sun = new Date(mon);
+  sun.setDate(mon.getDate() + 6);
+  const fmt = (dt: Date) =>
+    `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  const key = `${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
+  return { key, label: `Semana ${fmt(mon)} – ${fmt(sun)}` };
+}
+
+export function buildEventualidadesGrupos(
+  records: EnrichedAsistencia[],
+  mode: 'day' | 'week',
+): EventualidadGrupo[] {
+  const items: EventualidadItem[] = [];
+  const byWorkerDay = new Map<string, { inRec?: EnrichedAsistencia; hasOut: boolean }>();
+
+  const todayKey = toDateInputValue(new Date());
+
+  for (const r of records) {
+    const dayKey = toDateInputValue(r.timestamp);
+    const wdKey = `${r.empleadoId}_${dayKey}`;
+    const entry = byWorkerDay.get(wdKey) ?? { hasOut: false };
+    if (r.tipo === 'ENTRADA') {
+      if (!entry.inRec || r.timestamp < entry.inRec.timestamp) {
+        entry.inRec = r;
+      }
+      if (r.esRetardo) {
+        items.push({
+          id: `ret_${r.id}`,
+          tipo: 'RETARDO',
+          empleadoNombre: r.empleadoNombre,
+          obraNombre: r.obraNombre,
+          detalle: `Retardo +${r.minutosRetardo} min (${r.timestamp.toLocaleTimeString('es-MX', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })})`,
+          fecha: r.timestamp,
+        });
+      } else if (r.esAnticipado) {
+        items.push({
+          id: `ant_${r.id}`,
+          tipo: 'ANTICIPADO',
+          empleadoNombre: r.empleadoNombre,
+          obraNombre: r.obraNombre,
+          detalle: `Entrada anticipada -${r.minutosAnticipado ?? 0} min (${r.timestamp.toLocaleTimeString('es-MX', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })})`,
+          fecha: r.timestamp,
+        });
+      }
+    } else {
+      entry.hasOut = true;
+    }
+
+    if (r.requiereAuditoria || r.editadoPor) {
+      items.push({
+        id: `aud_${r.id}`,
+        tipo: 'AUDITORIA_60S',
+        empleadoNombre: r.empleadoNombre,
+        obraNombre: r.obraNombre,
+        detalle: r.requiereAuditoria
+          ? `Contingencia 60s (${r.estadoAuditoria ?? 'Pendiente'})`
+          : `Registro auditado por ${r.editadoPor}`,
+        fecha: r.timestamp,
+      });
+    }
+
+    byWorkerDay.set(wdKey, entry);
+  }
+
+  const nowHour = new Date().getHours();
+  for (const [wdKey, info] of byWorkerDay.entries()) {
+    if (!info.inRec || info.hasOut) continue;
+    const dayKey = wdKey.slice(wdKey.lastIndexOf('_') + 1);
+    if (dayKey < todayKey || (dayKey === todayKey && nowHour >= 19)) {
+      items.push({
+        id: `noout_${info.inRec.id}`,
+        tipo: 'SIN_CHECKOUT',
+        empleadoNombre: info.inRec.empleadoNombre,
+        obraNombre: info.inRec.obraNombre,
+        detalle: `Sin registro de salida (entró ${info.inRec.timestamp.toLocaleTimeString('es-MX', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })})`,
+        fecha: info.inRec.timestamp,
+      });
+    }
+  }
+
+  const groupMap = new Map<string, EventualidadGrupo>();
+  for (const it of items) {
+    const { key, label } =
+      mode === 'week'
+        ? getIsoWeekRangeLabel(it.fecha)
+        : {
+            key: toDateInputValue(it.fecha),
+            label:
+              toDateInputValue(it.fecha) === todayKey
+                ? `Hoy · ${it.fecha.toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}`
+                : it.fecha.toLocaleDateString('es-MX', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                  }),
+          };
+
+    const g = groupMap.get(key) ?? {
+      key,
+      label,
+      items: [],
+      retardos: 0,
+      anticipados: 0,
+      sinCheckout: 0,
+      auditorias: 0,
+    };
+    g.items.push(it);
+    if (it.tipo === 'RETARDO') g.retardos += 1;
+    if (it.tipo === 'ANTICIPADO') g.anticipados += 1;
+    if (it.tipo === 'SIN_CHECKOUT') g.sinCheckout += 1;
+    if (it.tipo === 'AUDITORIA_60S') g.auditorias += 1;
+    groupMap.set(key, g);
+  }
+
+  return Array.from(groupMap.values())
+    .sort((a, b) => b.key.localeCompare(a.key))
+    .map((g) => ({
+      ...g,
+      items: g.items.sort((a, b) => b.fecha.getTime() - a.fecha.getTime()),
+    }));
 }

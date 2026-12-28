@@ -29,6 +29,11 @@ class EmpleadoModel {
   final int diasLaborablesSemana;
   final bool puedeRegistrarGastos;
 
+  // 1-to-1 Personal Phone Binding
+  final String? dispositivoVinculadoId;
+  final String? dispositivoVinculadoNombre;
+  final DateTime? dispositivoVinculadoFecha;
+
   const EmpleadoModel({
     required this.id,
     required this.nombre,
@@ -53,7 +58,13 @@ class EmpleadoModel {
     this.pagoSemanal,
     this.diasLaborablesSemana = 6,
     this.puedeRegistrarGastos = false,
+    this.dispositivoVinculadoId,
+    this.dispositivoVinculadoNombre,
+    this.dispositivoVinculadoFecha,
   });
+
+  bool get tieneDispositivoVinculado =>
+      dispositivoVinculadoId != null && dispositivoVinculadoId!.trim().isNotEmpty;
 
   double get pagoSemanalEfectivo {
     if (pagoSemanal != null && pagoSemanal! > 0) return pagoSemanal!;
@@ -102,17 +113,18 @@ class EmpleadoModel {
     return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
 
-  factory EmpleadoModel.fromMap(String id, Map<String, dynamic> map) {
-    DateTime? parsedFecha;
-    final rawFecha = map['fechaAlta'];
-    if (rawFecha is DateTime) {
-      parsedFecha = rawFecha;
-    } else if (rawFecha is String) {
-      parsedFecha = DateTime.tryParse(rawFecha);
-    } else if (rawFecha != null &&
-        rawFecha.runtimeType.toString() == 'Timestamp') {
-      parsedFecha = (rawFecha as dynamic).toDate() as DateTime?;
+  static DateTime? _parseOptionalDate(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return raw;
+    if (raw is String) return DateTime.tryParse(raw);
+    if (raw.runtimeType.toString() == 'Timestamp') {
+      return (raw as dynamic).toDate() as DateTime?;
     }
+    return null;
+  }
+
+  factory EmpleadoModel.fromMap(String id, Map<String, dynamic> map) {
+    final parsedFecha = _parseOptionalDate(map['fechaAlta']);
 
     List<double>? parsedDescriptor;
     final rawDescriptor = map['faceDescriptor'];
@@ -141,6 +153,8 @@ class EmpleadoModel {
       if (templates.isNotEmpty) parsedTemplates = templates;
     }
 
+    final rawDevId = map['dispositivoVinculadoId'] as String?;
+
     return EmpleadoModel(
       id: id,
       nombre: (map['nombre'] as String?) ?? 'Sin nombre',
@@ -166,6 +180,11 @@ class EmpleadoModel {
       diasLaborablesSemana:
           ((map['diasLaborablesSemana'] as num?)?.toInt() ?? 6).clamp(1, 7),
       puedeRegistrarGastos: (map['puedeRegistrarGastos'] as bool?) ?? false,
+      dispositivoVinculadoId:
+          (rawDevId != null && rawDevId.trim().isNotEmpty) ? rawDevId : null,
+      dispositivoVinculadoNombre: map['dispositivoVinculadoNombre'] as String?,
+      dispositivoVinculadoFecha:
+          _parseOptionalDate(map['dispositivoVinculadoFecha']),
     );
   }
 
@@ -200,6 +219,9 @@ class EmpleadoModel {
       'pagoSemanal': ?pagoSemanal,
       'diasLaborablesSemana': diasLaborablesSemana,
       'puedeRegistrarGastos': puedeRegistrarGastos,
+      'dispositivoVinculadoId': dispositivoVinculadoId,
+      'dispositivoVinculadoNombre': dispositivoVinculadoNombre,
+      'dispositivoVinculadoFecha': dispositivoVinculadoFecha?.toIso8601String(),
     };
   }
 
@@ -241,6 +263,10 @@ class EmpleadoModel {
     double? pagoSemanal,
     int? diasLaborablesSemana,
     bool? puedeRegistrarGastos,
+    String? dispositivoVinculadoId,
+    String? dispositivoVinculadoNombre,
+    DateTime? dispositivoVinculadoFecha,
+    bool clearDispositivoVinculado = false,
   }) {
     return EmpleadoModel(
       id: id ?? this.id,
@@ -270,6 +296,15 @@ class EmpleadoModel {
       pagoSemanal: pagoSemanal ?? this.pagoSemanal,
       diasLaborablesSemana: diasLaborablesSemana ?? this.diasLaborablesSemana,
       puedeRegistrarGastos: puedeRegistrarGastos ?? this.puedeRegistrarGastos,
+      dispositivoVinculadoId: clearDispositivoVinculado
+          ? null
+          : (dispositivoVinculadoId ?? this.dispositivoVinculadoId),
+      dispositivoVinculadoNombre: clearDispositivoVinculado
+          ? null
+          : (dispositivoVinculadoNombre ?? this.dispositivoVinculadoNombre),
+      dispositivoVinculadoFecha: clearDispositivoVinculado
+          ? null
+          : (dispositivoVinculadoFecha ?? this.dispositivoVinculadoFecha),
     );
   }
 }

@@ -729,6 +729,12 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
       text: existing?.id ?? 'obra_0${provider.obras.length + 1}',
     );
     final nombreCtrl = TextEditingController(text: existing?.nombre ?? '');
+    final tolAntesCtrl = TextEditingController(
+      text: (existing?.toleranciaAntesMinutos ?? 15).toString(),
+    );
+    final tolDespuesCtrl = TextEditingController(
+      text: (existing?.toleranciaDespuesMinutos ?? 10).toString(),
+    );
     double lat = existing?.latitud ?? 20.5881;
     double lng = existing?.longitud ?? -100.3899;
     double radio = existing?.radioMetros ?? 100;
@@ -795,6 +801,30 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                       },
                     ),
                   const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: tolAntesCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Antes (min)',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: tolDespuesCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Después / Late (min)',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   GeofenceMapPicker(
                     height: 175,
                     latitude: lat,
@@ -857,12 +887,18 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
         radioMetros: radio.roundToDouble(),
         horaEntrada: turnoObj.horaEntrada,
         horaSalida: turnoObj.horaSalida,
+        toleranciaAntesMinutos:
+            (int.tryParse(tolAntesCtrl.text.trim()) ?? 15).clamp(0, 180),
+        toleranciaDespuesMinutos:
+            (int.tryParse(tolDespuesCtrl.text.trim()) ?? 10).clamp(0, 180),
       );
       await provider.guardarObra(obra);
     }
 
     idCtrl.dispose();
     nombreCtrl.dispose();
+    tolAntesCtrl.dispose();
+    tolDespuesCtrl.dispose();
   }
 
   Future<bool> _confirmDelete(String label) async {
@@ -1045,6 +1081,59 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                             ],
                           ),
                         ),
+                        if (emp.tieneDispositivoVinculado)
+                          IconButton(
+                            tooltip: 'Desvincular celular personal',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.phonelink_erase_rounded,
+                              size: 19,
+                              color: AppTheme.bsDanger,
+                            ),
+                            onPressed: () async {
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text(
+                                    'Desvincular celular',
+                                    style: TextStyle(fontWeight: FontWeight.w800),
+                                  ),
+                                  content: Text(
+                                    '¿Desvincular el teléfono personal de ${emp.nombre}?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(false),
+                                      child: const Text('Cancelar'),
+                                    ),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppTheme.bsDanger,
+                                      ),
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(true),
+                                      child: const Text('Desvincular'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (ok == true && context.mounted) {
+                                await provider
+                                    .desvincularDispositivoEmpleado(emp);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: AppTheme.bsSuccess,
+                                      content: Text(
+                                        'Celular desvinculado de ${emp.nombre}.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                          ),
                         IconButton(
                           tooltip: 'Cambiar obra',
                           visualDensity: VisualDensity.compact,
@@ -1076,6 +1165,12 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                           const BsBadge(
                             text: 'Comisión gastos',
                             variant: BsVariant.info,
+                          ),
+                        if (emp.tieneDispositivoVinculado)
+                          const BsBadge(
+                            text: 'Celular personal',
+                            variant: BsVariant.success,
+                            icon: Icons.phonelink_lock_rounded,
                           ),
                         if ((emp.jornada ?? '').isNotEmpty)
                           BsBadge(

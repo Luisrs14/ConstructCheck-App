@@ -724,6 +724,12 @@ class _AdminScreenState extends State<AdminScreen> {
         TextEditingController(text: existing?.horaEntrada ?? '08:00');
     final salidaCtrl =
         TextEditingController(text: existing?.horaSalida ?? '17:00');
+    final tolAntesCtrl = TextEditingController(
+      text: (existing?.toleranciaAntesMinutos ?? 15).toString(),
+    );
+    final tolDespuesCtrl = TextEditingController(
+      text: (existing?.toleranciaDespuesMinutos ?? 10).toString(),
+    );
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
@@ -887,6 +893,44 @@ class _AdminScreenState extends State<AdminScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: tolAntesCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Antes (min)',
+                              helperText: 'Válido antes',
+                            ),
+                            validator: (v) {
+                              final n = int.tryParse(v?.trim() ?? '');
+                              return (n == null || n < 0 || n > 180)
+                                  ? '0–180'
+                                  : null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            controller: tolDespuesCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Después / Late (min)',
+                              helperText: 'Tolerancia retardo',
+                            ),
+                            validator: (v) {
+                              final n = int.tryParse(v?.trim() ?? '');
+                              return (n == null || n < 0 || n > 180)
+                                  ? '0–180'
+                                  : null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -927,6 +971,10 @@ class _AdminScreenState extends State<AdminScreen> {
         horaSalida: salidaCtrl.text.trim().isEmpty
             ? '17:00'
             : salidaCtrl.text.trim(),
+        toleranciaAntesMinutos:
+            (int.tryParse(tolAntesCtrl.text.trim()) ?? 15).clamp(0, 180),
+        toleranciaDespuesMinutos:
+            (int.tryParse(tolDespuesCtrl.text.trim()) ?? 10).clamp(0, 180),
       );
 
       final bool locationChanged = existing == null ||
@@ -947,7 +995,8 @@ class _AdminScreenState extends State<AdminScreen> {
               '¿Confirmas aplicar de inmediato la nueva ubicación de "${obra.nombre}"?\n\n'
               '• Coordenadas: ${obra.latitud.toStringAsFixed(6)}, ${obra.longitud.toStringAsFixed(6)}\n'
               '• Radio geocerca: ${obra.radioMetros.round()} m\n'
-              '• Horario: ${obra.horaEntrada} – ${obra.horaSalida}',
+              '• Horario: ${obra.horaEntrada} – ${obra.horaSalida}\n'
+              '• Ventana Check-In: -${obra.toleranciaAntesMinutos} / +${obra.toleranciaDespuesMinutos} min',
             ),
             actions: [
               TextButton(
@@ -988,6 +1037,8 @@ class _AdminScreenState extends State<AdminScreen> {
     radioCtrl.dispose();
     entradaCtrl.dispose();
     salidaCtrl.dispose();
+    tolAntesCtrl.dispose();
+    tolDespuesCtrl.dispose();
   }
 
   @override

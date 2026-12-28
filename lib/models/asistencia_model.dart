@@ -20,7 +20,8 @@ class AsistenciaModel {
   final String? estadoAuditoria; // "PENDIENTE_AUDITORIA", "APROBADO", "RECHAZADO"
   final String? motivoExcepcion;
   final String? fotoEvidenciaBase64;
-  final String metodoVerificacion; // "FACIAL_1A1", "HUELLA_DIGITAL", "CONTINGENCIA_60S", "SIMULACION"
+  final String metodoVerificacion; // "FACIAL_1A1", "CONTINGENCIA_60S"
+  final String origenDispositivo; // "PERSONAL" | "KIOSCO"
 
   const AsistenciaModel({
     required this.id,
@@ -43,6 +44,7 @@ class AsistenciaModel {
     this.motivoExcepcion,
     this.fotoEvidenciaBase64,
     this.metodoVerificacion = 'FACIAL_1A1',
+    this.origenDispositivo = 'KIOSCO',
   });
 
   bool get fueEditado =>
@@ -100,6 +102,10 @@ class AsistenciaModel {
       fotoEvidenciaBase64: data['fotoEvidenciaBase64'] as String?,
       metodoVerificacion:
           (data['metodoVerificacion'] as String?) ?? 'FACIAL_1A1',
+      origenDispositivo:
+          (data['origenDispositivo'] as String?) == 'PERSONAL'
+              ? 'PERSONAL'
+              : 'KIOSCO',
     );
   }
 
@@ -125,6 +131,7 @@ class AsistenciaModel {
       if (fotoEvidenciaBase64 != null)
         'fotoEvidenciaBase64': fotoEvidenciaBase64,
       'metodoVerificacion': metodoVerificacion,
+      'origenDispositivo': origenDispositivo,
     };
   }
 
@@ -152,6 +159,7 @@ class AsistenciaModel {
       if (fotoEvidenciaBase64 != null)
         'fotoEvidenciaBase64': fotoEvidenciaBase64,
       'metodoVerificacion': metodoVerificacion,
+      'origenDispositivo': origenDispositivo,
     };
   }
 
@@ -180,6 +188,10 @@ class AsistenciaModel {
       fotoEvidenciaBase64: json['fotoEvidenciaBase64'] as String?,
       metodoVerificacion:
           (json['metodoVerificacion'] as String?) ?? 'FACIAL_1A1',
+      origenDispositivo:
+          (json['origenDispositivo'] as String?) == 'PERSONAL'
+              ? 'PERSONAL'
+              : 'KIOSCO',
     );
   }
 
@@ -204,6 +216,7 @@ class AsistenciaModel {
     String? motivoExcepcion,
     String? fotoEvidenciaBase64,
     String? metodoVerificacion,
+    String? origenDispositivo,
   }) {
     return AsistenciaModel(
       id: id ?? this.id,
@@ -226,6 +239,7 @@ class AsistenciaModel {
       motivoExcepcion: motivoExcepcion ?? this.motivoExcepcion,
       fotoEvidenciaBase64: fotoEvidenciaBase64 ?? this.fotoEvidenciaBase64,
       metodoVerificacion: metodoVerificacion ?? this.metodoVerificacion,
+      origenDispositivo: origenDispositivo ?? this.origenDispositivo,
     );
   }
 }

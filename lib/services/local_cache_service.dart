@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,6 +16,8 @@ class LocalCacheService {
   static const String _keyDemoPasswords = 'cc_demo_passwords';
   static const String _keyThemeDusk = 'cc_theme_dusk';
   static const String _keyTestMode = 'cc_test_mode';
+  static const String _keyDeviceId = 'cc_device_installation_id';
+  static const String _keyLinkedEmpleadoId = 'cc_linked_empleado_id';
 
   /// Precomputed SHA-256 digest of default site PIN (never stored in plaintext).
   static const String _defaultPinSha256 =
@@ -38,6 +41,37 @@ class LocalCacheService {
     final storedHash =
         prefs.getString(_keySupervisorPinHash) ?? _defaultPinSha256;
     return hashPin(pin) == storedHash;
+  }
+
+  /// Generates and persists a unique device installation ID for 1-to-1 personal phone binding.
+  Future<String> getOrCreateDeviceId() async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(_keyDeviceId);
+    if (existing != null && existing.trim().length >= 8) {
+      return existing;
+    }
+    final rng = Random.secure();
+    final bytes = List<int>.generate(12, (_) => rng.nextInt(256));
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final generated = 'ccdev_$hex';
+    await prefs.setString(_keyDeviceId, generated);
+    return generated;
+  }
+
+  Future<String?> loadLinkedEmpleadoId() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString(_keyLinkedEmpleadoId);
+    if (id == null || id.trim().isEmpty) return null;
+    return id.trim();
+  }
+
+  Future<void> saveLinkedEmpleadoId(String? empleadoId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (empleadoId == null || empleadoId.trim().isEmpty) {
+      await prefs.remove(_keyLinkedEmpleadoId);
+    } else {
+      await prefs.setString(_keyLinkedEmpleadoId, empleadoId.trim());
+    }
   }
 
   Future<void> saveObras(List<ObraModel> obras) async {

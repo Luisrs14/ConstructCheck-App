@@ -553,6 +553,495 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
     kmCtrl.dispose();
   }
 
+  Future<void> _openBitacoraSheet(
+    BuildContext context,
+    ActivoModel initialActivo,
+  ) async {
+    final descCtrl = TextEditingController();
+    final conceptoCtrl = TextEditingController();
+    final montoCtrl = TextEditingController();
+    String eventTipo = 'Falla';
+    String nextEstado = initialActivo.estado;
+    String? nextRespId = initialActivo.responsableId;
+    String tipoGasto = 'PETICION_DINERO';
+    bool showEventForm = false;
+    bool showMoneyForm = false;
+    String? ticketFoto;
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final provider = ctx.watch<AppProvider>();
+          final activo = provider.activos.firstWhere(
+            (a) => a.id == initialActivo.id,
+            orElse: () => initialActivo,
+          );
+          final empleados = provider.empleados;
+          final linkedGastos = provider.gastosTickets
+              .where((g) => g.activoId == activo.id)
+              .toList();
+
+          // Build unified chronological timeline
+          final timeline = <({
+            String id,
+            DateTime fecha,
+            String badge,
+            BsVariant variant,
+            String title,
+            String subtitle,
+          })>[];
+
+          for (final m in activo.historialCombustible) {
+            timeline.add((
+              id: 'fuel_${m.id}',
+              fecha: DateTime.tryParse(m.fechaIso) ?? DateTime.now(),
+              badge: m.anomalia ? 'Anomalía' : 'Entrega / Combustible',
+              variant: m.anomalia ? BsVariant.danger : BsVariant.info,
+              title:
+                  '${m.empleadoNombre} entregó con ${m.nivelNuevoPct.round()}% tanque · ${m.kmNuevo.toStringAsFixed(0)} km',
+              subtitle: m.anomalia
+                  ? (m.motivoAnomalia ?? 'Consumo anómalo detectado')
+                  : 'Consumo ${m.consumoPorcentaje.toStringAsFixed(1)}% (~${m.litrosEstimados.toStringAsFixed(1)} L)',
+            ));
+          }
+
+          for (final ev in activo.historial) {
+            final v = ev.tipo == 'Falla'
+                ? BsVariant.danger
+                : ev.tipo == 'Petición de Dinero' || ev.tipo == 'Ticket de Compra'
+                    ? BsVariant.warning
+                    : ev.tipo == 'Asignación'
+                        ? BsVariant.info
+                        : BsVariant.secondary;
+            timeline.add((
+              id: 'ev_${ev.id}',
+              fecha: DateTime.tryParse(ev.fechaIso) ?? DateTime.now(),
+              badge: ev.tipo,
+              variant: v,
+              title: ev.descripcion,
+              subtitle: ev.costo != null
+                  ? 'Monto: \$${ev.costo!.toStringAsFixed(2)} MXN'
+                  : (ev.kilometraje != null
+                      ? '${ev.kilometraje!.toStringAsFixed(0)} km/hrs'
+                      : 'Registro de bitácora'),
+            ));
+          }
+
+          for (final g in linkedGastos) {
+            timeline.add((
+              id: 'gas_${g.id}',
+              fecha: g.fecha,
+              badge: g.tipoGasto == 'PETICION_DINERO'
+                  ? 'Petición dinero'
+                  : 'Ticket compra',
+              variant: g.estado == 'Aprobado' || g.estado == 'Reembolsado'
+                  ? BsVariant.success
+                  : BsVariant.warning,
+              title: '${g.concepto} · \$${g.monto.toStringAsFixed(2)}',
+              subtitle: '${g.empleadoNombre} · Estado: ${g.estado}',
+            ));
+          }
+
+          timeline.sort((a, b) => b.fecha.compareTo(a.fecha));
+
+          return DraggableScrollableSheet(
+            initialChildSize: 0.82,
+            minChildSize: 0.55,
+            maxChildSize: 0.94,
+            expand: false,
+            builder: (_, scrollCtrl) => Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 16,
+              ),
+              child: ListView(
+                controller: scrollCtrl,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              activo.nombre,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Bitácora operativa · ${activo.nivelTanquePorcentaje.round()}% tanque · ${activo.kilometrajeActual.toStringAsFixed(0)} km',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Editar ficha',
+                        icon: const Icon(Icons.edit_outlined, size: 19),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _openActivoEditor(this.context, existing: activo);
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _openFuelMeasurementSheet(this.context, activo);
+                        },
+                        icon: const Icon(Icons.local_gas_station_outlined, size: 16),
+                        label: const Text('Gasolina / Km'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => setModalState(() {
+                          showEventForm = !showEventForm;
+                          if (showEventForm) showMoneyForm = false;
+                        }),
+                        icon: const Icon(Icons.build_outlined, size: 16),
+                        label: const Text('Registrar evento / falla'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => setModalState(() {
+                          showMoneyForm = !showMoneyForm;
+                          if (showMoneyForm) showEventForm = false;
+                        }),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                        label: const Text('Pedir dinero / Ticket'),
+                      ),
+                    ],
+                  ),
+                  if (showEventForm) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.wellBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Nuevo registro en bitácora',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                            initialValue: eventTipo,
+                            decoration: const InputDecoration(labelText: 'Tipo de evento'),
+                            items: const [
+                              DropdownMenuItem(value: 'Falla', child: Text('Falla / Daño')),
+                              DropdownMenuItem(value: 'Asignación', child: Text('Cambio de operador')),
+                              DropdownMenuItem(value: 'Mantenimiento', child: Text('Mantenimiento')),
+                              DropdownMenuItem(value: 'Refacción', child: Text('Refacción requerida')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setModalState(() => eventTipo = v);
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String?>(
+                            initialValue: empleados.any((e) => e.id == nextRespId)
+                                ? nextRespId
+                                : null,
+                            decoration: const InputDecoration(labelText: 'Operador asignado'),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('Sin asignar'),
+                              ),
+                              ...empleados.map(
+                                (e) => DropdownMenuItem<String?>(
+                                  value: e.id,
+                                  child: Text(e.nombre),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) => setModalState(() => nextRespId = v),
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                            initialValue: nextEstado,
+                            decoration: const InputDecoration(labelText: 'Estado del activo'),
+                            items: _estados
+                                .map((st) => DropdownMenuItem(value: st, child: Text(st)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setModalState(() => nextEstado = v);
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: descCtrl,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: '¿Qué sucedió?',
+                              hintText: 'Ej. Se rompió el disco de corte de concreto',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ElevatedButton(
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    if (descCtrl.text.trim().isEmpty) return;
+                                    setModalState(() => saving = true);
+                                    final emp = nextRespId == null
+                                        ? null
+                                        : provider.getEmpleadoById(nextRespId!);
+                                    await provider.registrarEventoActivo(
+                                      activo: activo,
+                                      tipo: eventTipo,
+                                      descripcion: descCtrl.text.trim(),
+                                      nuevoEstado: nextEstado,
+                                      nuevoResponsableId: emp?.id,
+                                      nuevoResponsableNombre: emp?.nombre,
+                                    );
+                                    descCtrl.clear();
+                                    setModalState(() {
+                                      saving = false;
+                                      showEventForm = false;
+                                    });
+                                  },
+                            child: Text(saving ? 'Guardando…' : 'Guardar en bitácora'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (showMoneyForm) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.wellBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Petición de dinero o ticket de refacción',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 'PETICION_DINERO',
+                                label: Text('Pedir dinero'),
+                              ),
+                              ButtonSegment(
+                                value: 'TICKET_COMPRA',
+                                label: Text('Ya compré (Ticket)'),
+                              ),
+                            ],
+                            selected: {tipoGasto},
+                            onSelectionChanged: (s) =>
+                                setModalState(() => tipoGasto = s.first),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: conceptoCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Concepto / Refacción',
+                              hintText: 'Ej. Disco diamante 14" para cortadora',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: montoCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Monto estimado / pagado (MXN)',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final captured = await showModalBottomSheet<String?>(
+                                context: ctx,
+                                isScrollControlled: true,
+                                builder: (_) => const QuickPhotoSheet(
+                                  title: 'Foto de ticket o evidencia',
+                                  preferBackCamera: true,
+                                ),
+                              );
+                              if (captured != null) {
+                                setModalState(() => ticketFoto = captured);
+                              }
+                            },
+                            icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                            label: Text(
+                              ticketFoto == null
+                                  ? 'Adjuntar foto (opcional)'
+                                  : 'Foto adjuntada ✓',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ElevatedButton(
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    final monto =
+                                        double.tryParse(montoCtrl.text.trim()) ?? 0;
+                                    if (conceptoCtrl.text.trim().isEmpty ||
+                                        monto <= 0) {
+                                      return;
+                                    }
+                                    setModalState(() => saving = true);
+                                    await provider.registrarEventoActivo(
+                                      activo: activo,
+                                      tipo: tipoGasto == 'PETICION_DINERO'
+                                          ? 'Petición de Dinero'
+                                          : 'Ticket de Compra',
+                                      descripcion: conceptoCtrl.text.trim(),
+                                      montoSolicitud: monto,
+                                      tipoGasto: tipoGasto,
+                                      fotoTicketBase64: ticketFoto,
+                                    );
+                                    conceptoCtrl.clear();
+                                    montoCtrl.clear();
+                                    setModalState(() {
+                                      saving = false;
+                                      ticketFoto = null;
+                                      showMoneyForm = false;
+                                    });
+                                  },
+                            child: Text(
+                              saving
+                                  ? 'Enviando…'
+                                  : (tipoGasto == 'PETICION_DINERO'
+                                      ? 'Enviar petición al Admin'
+                                      : 'Subir ticket vinculado'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Text(
+                    'Historial cronológico (${timeline.length})',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (timeline.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppTheme.wellBg,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'Sin eventos registrados aún. Usa los botones de arriba para documentar entregas, fallas o refacciones.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    )
+                  else
+                    for (final item in timeline) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                BsBadge(text: item.badge, variant: item.variant),
+                                Text(
+                                  '${item.fecha.day.toString().padLeft(2, '0')}/${item.fecha.month.toString().padLeft(2, '0')} ${item.fecha.hour.toString().padLeft(2, '0')}:${item.fecha.minute.toString().padLeft(2, '0')}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              item.title,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              item.subtitle,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    descCtrl.dispose();
+    conceptoCtrl.dispose();
+    montoCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
@@ -709,152 +1198,156 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                               ? BsVariant.warning
                               : BsVariant.danger;
 
-                      return BsCard(
-                        bodyPadding: const EdgeInsets.all(14),
-                        body: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (a.fotoBase64 != null &&
-                                    a.fotoBase64!.isNotEmpty) ...[
-                                  GestureDetector(
-                                    onTap: () => _verFoto(context, a),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(11),
-                                      child: Image.memory(
-                                        base64Decode(a.fotoBase64!),
-                                        width: 62,
-                                        height: 62,
-                                        fit: BoxFit.cover,
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => _openBitacoraSheet(context, a),
+                        child: BsCard(
+                          bodyPadding: const EdgeInsets.all(14),
+                          body: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (a.fotoBase64 != null &&
+                                      a.fotoBase64!.isNotEmpty) ...[
+                                    GestureDetector(
+                                      onTap: () => _verFoto(context, a),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(11),
+                                        child: Image.memory(
+                                          base64Decode(a.fotoBase64!),
+                                          width: 62,
+                                          height: 62,
+                                          fit: BoxFit.cover,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                ],
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        a.nombre,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.textPrimary,
-                                        ),
-                                      ),
-                                      Text(
-                                        '${a.categoria} · ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.textSecondary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          BsBadge(
-                                            text: a.estado,
-                                            variant: statusVariant,
+                                    const SizedBox(width: 12),
+                                  ],
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          a.nombre,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.textPrimary,
                                           ),
-                                          if (a.alertaAnomalia)
+                                        ),
+                                        Text(
+                                          '${a.categoria} · ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: [
                                             BsBadge(
-                                              text:
-                                                  'Anomalía (${a.ultimoConsumoPorcentaje.toStringAsFixed(0)}%)',
-                                              variant: BsVariant.danger,
+                                              text: a.estado,
+                                              variant: statusVariant,
                                             ),
-                                        ],
-                                      ),
-                                    ],
+                                            if (a.alertaAnomalia)
+                                              BsBadge(
+                                                text:
+                                                    'Anomalía (${a.ultimoConsumoPorcentaje.toStringAsFixed(0)}%)',
+                                                variant: BsVariant.danger,
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Gasolina y kilometraje',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.local_gas_station_outlined,
-                                    size: 19,
+                                  IconButton(
+                                    tooltip: 'Gasolina y kilometraje',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.local_gas_station_outlined,
+                                      size: 19,
+                                    ),
+                                    onPressed: () =>
+                                        _openFuelMeasurementSheet(context, a),
                                   ),
-                                  onPressed: () =>
-                                      _openFuelMeasurementSheet(context, a),
-                                ),
-                                IconButton(
-                                  tooltip: 'Editar activo',
-                                  visualDensity: VisualDensity.compact,
-                                  icon:
-                                      const Icon(Icons.edit_outlined, size: 18),
-                                  onPressed: () =>
-                                      _openActivoEditor(context, existing: a),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                BsBadge(
-                                  text:
-                                      'Tanque ${a.nivelTanquePorcentaje.round()}%',
-                                  variant: a.nivelTanquePorcentaje <= 20
-                                      ? BsVariant.danger
-                                      : BsVariant.info,
-                                ),
-                                BsBadge(
-                                  text:
-                                      '${a.kilometrajeActual.toStringAsFixed(0)} km/hrs',
-                                  variant: BsVariant.secondary,
-                                ),
-                                BsBadge(
-                                  text: obra?.nombre ?? a.obraId,
-                                  variant: BsVariant.info,
-                                ),
-                                if ((a.responsableNombre ?? '').isNotEmpty)
+                                  IconButton(
+                                    tooltip: 'Editar ficha',
+                                    visualDensity: VisualDensity.compact,
+                                    icon:
+                                        const Icon(Icons.edit_outlined, size: 18),
+                                    onPressed: () =>
+                                        _openActivoEditor(context, existing: a),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
                                   BsBadge(
-                                    text: a.responsableNombre!,
+                                    text:
+                                        'Tanque ${a.nivelTanquePorcentaje.round()}%',
+                                    variant: a.nivelTanquePorcentaje <= 20
+                                        ? BsVariant.danger
+                                        : BsVariant.info,
+                                  ),
+                                  BsBadge(
+                                    text:
+                                        '${a.kilometrajeActual.toStringAsFixed(0)} km/hrs',
                                     variant: BsVariant.secondary,
                                   ),
+                                  BsBadge(
+                                    text: obra?.nombre ?? a.obraId,
+                                    variant: BsVariant.info,
+                                  ),
+                                  if ((a.responsableNombre ?? '').isNotEmpty)
+                                    BsBadge(
+                                      text: a.responsableNombre!,
+                                      variant: BsVariant.secondary,
+                                    ),
+                                ],
+                              ),
+                              if (a.alertaAnomalia &&
+                                  (a.motivoAnomalia ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Alerta: ${a.motivoAnomalia}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.bsDangerText,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ],
-                            ),
-                            if (a.alertaAnomalia &&
-                                (a.motivoAnomalia ?? '').isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                'Alerta: ${a.motivoAnomalia}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.bsDangerText,
-                                  fontWeight: FontWeight.w700,
+                              if ((a.fallasActuales ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Falla: ${a.fallasActuales}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppTheme.bsDangerText,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              ),
-                            ],
-                            if ((a.fallasActuales ?? '').isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                'Falla: ${a.fallasActuales}',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppTheme.bsDangerText,
-                                  fontWeight: FontWeight.w600,
+                              ],
+                              if ((a.refaccionesPendientes ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Refacciones: ${a.refaccionesPendientes}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppTheme.textSecondary,
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
-                            if ((a.refaccionesPendientes ?? '').isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Refacciones: ${a.refaccionesPendientes}',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ],
+                          ),
                         ),
                       );
                     },

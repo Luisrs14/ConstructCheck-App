@@ -29,12 +29,25 @@ interface ObrasGeofenceViewProps {
   user: WebUser;
   obras: Obra[];
   catalogos: CatalogosOperacion;
+  selectedObraId: string;
+  onSelectObraId: (obraId: string) => void;
 }
 
 const DEFAULT_COORDS = {
   lat: 20.5881,
   lng: -100.3899,
 };
+
+function shiftHhmm(hhmm: string, deltaMinutes: number): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const total = ((h * 60 + m + deltaMinutes) % (24 * 60) + 24 * 60) % (24 * 60);
+  const hh = String(Math.floor(total / 60)).padStart(2, '0');
+  const mm = String(total % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
 const PIN_ICON = L.divIcon({
   className: 'cc-leaflet-pin',
@@ -53,12 +66,15 @@ const PIN_ICON = L.divIcon({
   iconAnchor: [18, 42],
 });
 
-export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewProps) {
+export function ObrasGeofenceView({
+  user,
+  obras,
+  catalogos,
+  selectedObraId,
+  onSelectObraId,
+}: ObrasGeofenceViewProps) {
   const isAdmin = user.role === 'admin';
 
-  const [selectedObraId, setSelectedObraId] = useState<string>(
-    () => obras[0]?.id ?? 'obra_01',
-  );
   const selectedObra = useMemo(
     () => obras.find((o) => o.id === selectedObraId) ?? obras[0] ?? null,
     [obras, selectedObraId],
@@ -71,6 +87,12 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
   const [radioMetros, setRadioMetros] = useState<number>(selectedObra?.radioMetros ?? 100);
   const [horaEntrada, setHoraEntrada] = useState<string>(selectedObra?.horaEntrada ?? '08:00');
   const [horaSalida, setHoraSalida] = useState<string>(selectedObra?.horaSalida ?? '17:00');
+  const [toleranciaAntesMinutos, setToleranciaAntesMinutos] = useState<number>(
+    selectedObra?.toleranciaAntesMinutos ?? 15,
+  );
+  const [toleranciaDespuesMinutos, setToleranciaDespuesMinutos] = useState<number>(
+    selectedObra?.toleranciaDespuesMinutos ?? 10,
+  );
 
   // Map UI controls
   const [satelliteMode, setSatelliteMode] = useState(false);
@@ -97,12 +119,16 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
   // Sync form when selected obra changes
   useEffect(() => {
     if (!selectedObra) return;
-    setSelectedObraId(selectedObra.id);
+    if (selectedObra.id !== selectedObraId) {
+      onSelectObraId(selectedObra.id);
+    }
     setLat(selectedObra.latitud);
     setLng(selectedObra.longitud);
     setRadioMetros(selectedObra.radioMetros);
     setHoraEntrada(selectedObra.horaEntrada);
     setHoraSalida(selectedObra.horaSalida);
+    setToleranciaAntesMinutos(selectedObra.toleranciaAntesMinutos ?? 15);
+    setToleranciaDespuesMinutos(selectedObra.toleranciaDespuesMinutos ?? 10);
   }, [selectedObra?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Initialize Leaflet map once
@@ -288,9 +314,20 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
       Math.abs(lng - selectedObra.longitud) > 0.000005 ||
       Math.round(radioMetros) !== Math.round(selectedObra.radioMetros) ||
       horaEntrada !== selectedObra.horaEntrada ||
-      horaSalida !== selectedObra.horaSalida
+      horaSalida !== selectedObra.horaSalida ||
+      Math.round(toleranciaAntesMinutos) !== (selectedObra.toleranciaAntesMinutos ?? 15) ||
+      Math.round(toleranciaDespuesMinutos) !== (selectedObra.toleranciaDespuesMinutos ?? 10)
     );
-  }, [selectedObra, lat, lng, radioMetros, horaEntrada, horaSalida]);
+  }, [
+    selectedObra,
+    lat,
+    lng,
+    radioMetros,
+    horaEntrada,
+    horaSalida,
+    toleranciaAntesMinutos,
+    toleranciaDespuesMinutos,
+  ]);
 
   const handleOpenConfirm = () => {
     setFeedback(null);
@@ -313,6 +350,8 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
     const safeRadius = Math.max(30, Math.min(1000, Math.round(radioMetros)));
     const safeEntrada = horaEntrada.trim() || '08:00';
     const safeSalida = horaSalida.trim() || '17:00';
+    const safeTolAntes = Math.max(0, Math.min(180, Math.round(toleranciaAntesMinutos)));
+    const safeTolDespues = Math.max(0, Math.min(180, Math.round(toleranciaDespuesMinutos)));
 
     try {
       if (isAdmin) {
@@ -326,13 +365,15 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
             radioMetros: safeRadius,
             horaEntrada: safeEntrada,
             horaSalida: safeSalida,
+            toleranciaAntesMinutos: safeTolAntes,
+            toleranciaDespuesMinutos: safeTolDespues,
           },
           { merge: true },
         );
         setShowConfirmModal(false);
         setFeedback({
           kind: 'success',
-          text: `Ubicación de Check-In y geocerca de "${selectedObra.nombre}" actualizadas de inmediato.`,
+          text: `Parámetros de Check-In y geocerca de "${selectedObra.nombre}" actualizados.`,
         });
       } else {
         await addDoc(collection(db, 'solicitudes_cambio'), {
@@ -340,13 +381,15 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
           obraId: selectedObra.id,
           targetId: selectedObra.id,
           obraNombre: selectedObra.nombre,
-          resumen: `Propuesta desde Dev: nueva ubicación (${lat.toFixed(5)}, ${lng.toFixed(5)}) · ${safeRadius} m · ${safeEntrada}–${safeSalida}`,
+          resumen: `Propuesta desde Dev: ubicación (${lat.toFixed(5)}, ${lng.toFixed(5)}) · ${safeRadius} m · ${safeEntrada}–${safeSalida} · Ventana -${safeTolAntes}/+${safeTolDespues} min`,
           datosAnteriores: {
             latitud: selectedObra.latitud,
             longitud: selectedObra.longitud,
             radioMetros: selectedObra.radioMetros,
             horaEntrada: selectedObra.horaEntrada,
             horaSalida: selectedObra.horaSalida,
+            toleranciaAntesMinutos: selectedObra.toleranciaAntesMinutos ?? 15,
+            toleranciaDespuesMinutos: selectedObra.toleranciaDespuesMinutos ?? 10,
           },
           datosPropuestos: {
             nombre: selectedObra.nombre,
@@ -355,6 +398,8 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
             radioMetros: safeRadius,
             horaEntrada: safeEntrada,
             horaSalida: safeSalida,
+            toleranciaAntesMinutos: safeTolAntes,
+            toleranciaDespuesMinutos: safeTolDespues,
           },
           solicitadoPor: user.displayName,
           solicitadoPorUid: user.uid,
@@ -381,6 +426,10 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
   const clampedRadio = Math.min(500, Math.max(30, Math.round(radioMetros)));
   const radioProgress = ((clampedRadio - 30) / (500 - 30)) * 100;
+  const safeAntesPreview = Math.max(0, Math.min(180, Math.round(toleranciaAntesMinutos || 0)));
+  const safeDespuesPreview = Math.max(0, Math.min(180, Math.round(toleranciaDespuesMinutos || 0)));
+  const validWindowStart = shiftHhmm(horaEntrada, -safeAntesPreview);
+  const validWindowEnd = shiftHhmm(horaEntrada, safeDespuesPreview);
 
   return (
     <div className="geo-page">
@@ -522,30 +571,9 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
           )}
         </div>
 
-        {/* Side Parameters Form */}
+        {/* Side Parameters Form (Obra selector moved to topbar) */}
         <div className="card geo-form-card">
           <h3>Parámetros de Check-In</h3>
-
-          <div className="form-group">
-            <label htmlFor="geo-obra-select">Obra</label>
-            <select
-              id="geo-obra-select"
-              className="input"
-              value={selectedObra?.id ?? ''}
-              onChange={(e) => setSelectedObraId(e.target.value)}
-              disabled={obras.length === 0}
-            >
-              {obras.length === 0 ? (
-                <option value="">Sin obras registradas</option>
-              ) : (
-                obras.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
 
           <div className="form-group">
             <div className="geo-slider-head">
@@ -671,6 +699,49 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
             </div>
           </div>
 
+          <div className="geo-tolerance-box">
+            <div className="geo-slider-head">
+              <span className="geo-tolerance-title">Tolerancia Check-In</span>
+              <span className="badge badge-green num">
+                {validWindowStart} – {validWindowEnd}
+              </span>
+            </div>
+            <div className="form-row-2">
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="geo-tol-antes">Antes (min)</label>
+                <input
+                  id="geo-tol-antes"
+                  type="number"
+                  min={0}
+                  max={180}
+                  className="input num"
+                  value={toleranciaAntesMinutos}
+                  onChange={(e) =>
+                    setToleranciaAntesMinutos(
+                      Math.max(0, Math.min(180, Number(e.target.value) || 0)),
+                    )
+                  }
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="geo-tol-despues">Después / Late (min)</label>
+                <input
+                  id="geo-tol-despues"
+                  type="number"
+                  min={0}
+                  max={180}
+                  className="input num"
+                  value={toleranciaDespuesMinutos}
+                  onChange={(e) =>
+                    setToleranciaDespuesMinutos(
+                      Math.max(0, Math.min(180, Number(e.target.value) || 0)),
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="geo-form-actions">
             <button
               type="button"
@@ -692,6 +763,8 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                   setRadioMetros(selectedObra.radioMetros);
                   setHoraEntrada(selectedObra.horaEntrada);
                   setHoraSalida(selectedObra.horaSalida);
+                  setToleranciaAntesMinutos(selectedObra.toleranciaAntesMinutos ?? 15);
+                  setToleranciaDespuesMinutos(selectedObra.toleranciaDespuesMinutos ?? 10);
                 }}
               >
                 Restaurar
@@ -722,13 +795,13 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                 <div>
                   <h3>
                     {isAdmin
-                      ? 'Confirmar cambio de ubicación de Check-In'
-                      : 'Enviar propuesta de ubicación al Administrador'}
+                      ? 'Confirmar cambio de Check-In'
+                      : 'Enviar propuesta al Administrador'}
                   </h3>
                   <p className="cell-muted">
                     {isAdmin
                       ? 'Este cambio se aplicará de inmediato sin requerir autorización de otra persona.'
-                      : 'La ubicación actual permanecerá intacta hasta que el Administrador la apruebe.'}
+                      : 'La configuración actual permanecerá intacta hasta que el Administrador la apruebe.'}
                   </p>
                 </div>
               </div>
@@ -774,6 +847,16 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                   </strong>
                 </span>
               </div>
+              <div className="geo-diff-row">
+                <span className="cell-muted">Ventana Check-In</span>
+                <span>
+                  -{selectedObra.toleranciaAntesMinutos ?? 15} / +
+                  {selectedObra.toleranciaDespuesMinutos ?? 10} min →{' '}
+                  <strong>
+                    {validWindowStart} – {validWindowEnd}
+                  </strong>
+                </span>
+              </div>
             </div>
 
             <div className="geo-confirm-actions">
@@ -795,7 +878,7 @@ export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewP
                 {saving
                   ? 'Guardando…'
                   : isAdmin
-                    ? 'Sí, aplicar ubicación ahora'
+                    ? 'Sí, aplicar ahora'
                     : 'Enviar a aprobación'}
               </button>
             </div>
