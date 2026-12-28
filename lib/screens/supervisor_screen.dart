@@ -185,10 +185,27 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
   }
 
   Future<void> _solicitarEditarTrabajadorSheet(EmpleadoModel empleado) async {
+    final provider = context.read<AppProvider>();
+    final cat = provider.catalogos;
+    final puestoOpts = cat.opcionesConActual(cat.puestos, empleado.puesto);
+    final cuadrillaOpts =
+        cat.opcionesConActual(cat.cuadrillas, empleado.cuadrilla);
+    final turnoOpts = cat.opcionesConActual(
+      cat.turnoEtiquetas,
+      empleado.jornada,
+    );
+
     final formKey = GlobalKey<FormState>();
     final nombreCtrl = TextEditingController(text: empleado.nombre);
-    final puestoCtrl = TextEditingController(text: empleado.puesto);
-    final cuadrillaCtrl = TextEditingController(text: empleado.cuadrilla);
+    String selectedPuesto = empleado.puesto.isNotEmpty
+        ? empleado.puesto
+        : (puestoOpts.isNotEmpty ? puestoOpts.first : 'Oficial Albañil');
+    String selectedCuadrilla = empleado.cuadrilla.isNotEmpty
+        ? empleado.cuadrilla
+        : (cuadrillaOpts.isNotEmpty ? cuadrillaOpts.first : 'Cuadrilla A');
+    String selectedTurno = empleado.jornada?.trim().isNotEmpty == true
+        ? empleado.jornada!.trim()
+        : (turnoOpts.isNotEmpty ? turnoOpts.first : '');
     bool saving = false;
 
     await showModalBottomSheet<void>(
@@ -241,24 +258,71 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                             : null,
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: puestoCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(labelText: 'Puesto'),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Ingresa el puesto'
-                            : null,
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedPuesto,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Puesto (catálogo)',
+                        ),
+                        items: puestoOpts
+                            .map(
+                              (p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(p, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setSheetState(() => selectedPuesto = v);
+                          }
+                        },
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: cuadrillaCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration:
-                            const InputDecoration(labelText: 'Cuadrilla'),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Ingresa la cuadrilla'
-                            : null,
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedCuadrilla,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Cuadrilla (catálogo)',
+                        ),
+                        items: cuadrillaOpts
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setSheetState(() => selectedCuadrilla = v);
+                          }
+                        },
                       ),
+                      if (turnoOpts.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedTurno,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Turno oficial',
+                          ),
+                          items: turnoOpts
+                              .map(
+                                (t) => DropdownMenuItem(
+                                  value: t,
+                                  child:
+                                      Text(t, overflow: TextOverflow.ellipsis),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setSheetState(() => selectedTurno = v);
+                            }
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       ElevatedButton(
                         onPressed: saving
@@ -272,8 +336,9 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                                       .solicitarEdicionEmpleado(
                                         actual: empleado,
                                         nombre: nombreCtrl.text,
-                                        puesto: puestoCtrl.text,
-                                        cuadrilla: cuadrillaCtrl.text,
+                                        puesto: selectedPuesto,
+                                        cuadrilla: selectedCuadrilla,
+                                        jornada: selectedTurno,
                                       );
                                   if (sheetCtx.mounted) {
                                     Navigator.of(sheetCtx).pop();
@@ -315,15 +380,22 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     );
 
     nombreCtrl.dispose();
-    puestoCtrl.dispose();
-    cuadrillaCtrl.dispose();
   }
 
   Future<void> _abrirAltaTrabajadorSheet() async {
+    final provider = context.read<AppProvider>();
+    final cat = provider.catalogos;
+    final puestoOpts = cat.puestos;
+    final cuadrillaOpts = cat.cuadrillas;
+    final turnoOpts = cat.turnoEtiquetas;
+
     final formKey = GlobalKey<FormState>();
     final nombreCtrl = TextEditingController();
-    final puestoCtrl = TextEditingController();
-    final cuadrillaCtrl = TextEditingController();
+    String selectedPuesto =
+        puestoOpts.isNotEmpty ? puestoOpts.first : 'Oficial Albañil';
+    String selectedCuadrilla =
+        cuadrillaOpts.isNotEmpty ? cuadrillaOpts.first : 'Cuadrilla A';
+    String selectedTurno = turnoOpts.isNotEmpty ? turnoOpts.first : '';
 
     String? photoBase64;
     List<double>? faceDescriptor;
@@ -383,29 +455,74 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                             : null,
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: puestoCtrl,
-                        textCapitalization: TextCapitalization.words,
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedPuesto,
+                        isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'Puesto (ej. Oficial Albañil)',
+                          labelText: 'Puesto (catálogo)',
                           prefixIcon: Icon(Icons.work_outline_rounded),
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Ingresa el puesto'
-                            : null,
+                        items: puestoOpts
+                            .map(
+                              (p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(p, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setSheetState(() => selectedPuesto = v);
+                          }
+                        },
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: cuadrillaCtrl,
-                        textCapitalization: TextCapitalization.words,
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedCuadrilla,
+                        isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'Cuadrilla (ej. Cuadrilla A)',
+                          labelText: 'Cuadrilla (catálogo)',
                           prefixIcon: Icon(Icons.engineering_outlined),
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Ingresa la cuadrilla'
-                            : null,
+                        items: cuadrillaOpts
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setSheetState(() => selectedCuadrilla = v);
+                          }
+                        },
                       ),
+                      if (turnoOpts.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedTurno,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Turno oficial',
+                            prefixIcon: Icon(Icons.schedule_rounded),
+                          ),
+                          items: turnoOpts
+                              .map(
+                                (t) => DropdownMenuItem(
+                                  value: t,
+                                  child:
+                                      Text(t, overflow: TextOverflow.ellipsis),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setSheetState(() => selectedTurno = v);
+                            }
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
@@ -476,12 +593,14 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                                 }
                                 setSheetState(() => saving = true);
                                 try {
-                                  final provider = context.read<AppProvider>();
-                                  await provider.solicitarAltaEmpleado(
+                                  final appProvider =
+                                      context.read<AppProvider>();
+                                  await appProvider.solicitarAltaEmpleado(
                                     nombre: nombreCtrl.text,
-                                    puesto: puestoCtrl.text,
-                                    cuadrilla: cuadrillaCtrl.text,
-                                    obraId: provider.activeObra.id,
+                                    puesto: selectedPuesto,
+                                    cuadrilla: selectedCuadrilla,
+                                    obraId: appProvider.activeObra.id,
+                                    jornada: selectedTurno,
                                     perfilFacialRegistrado: true,
                                     fotoBase64: photoBase64,
                                     faceDescriptor: faceDescriptor,
@@ -527,33 +646,6 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     );
 
     nombreCtrl.dispose();
-    puestoCtrl.dispose();
-    cuadrillaCtrl.dispose();
-  }
-
-  Future<void> _pickHora({required bool isEntrada}) async {
-    final current = isEntrada ? _horaEntrada : _horaSalida;
-    final parts = current.split(':');
-    final initial = TimeOfDay(
-      hour: int.tryParse(parts.isNotEmpty ? parts[0] : '8') ?? 8,
-      minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0,
-    );
-
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initial,
-    );
-    if (picked != null) {
-      final formatted =
-          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-      setState(() {
-        if (isEntrada) {
-          _horaEntrada = formatted;
-        } else {
-          _horaSalida = formatted;
-        }
-      });
-    }
   }
 
   Future<void> _usarUbicacionActual() async {
@@ -1055,26 +1147,76 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _TimeSelectorCard(
-                  label: 'Entrada',
-                  timeText: _horaEntrada,
-                  icon: Icons.wb_sunny_outlined,
-                  onTap: () => _pickHora(isEntrada: true),
+          Builder(
+            builder: (ctx) {
+              final turnos = ctx.watch<AppProvider>().catalogos.turnos;
+              final matched = ctx
+                  .read<AppProvider>()
+                  .catalogos
+                  .findTurnoByHorario(_horaEntrada, _horaSalida);
+              return BsCard(
+                body: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Turno oficial de obra',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: matched?.id,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Seleccionar turno (catálogo RH)',
+                        prefixIcon: Icon(Icons.schedule_rounded),
+                      ),
+                      hint: Text('Actual: $_horaEntrada–$_horaSalida'),
+                      items: turnos
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t.id,
+                              child: Text(
+                                t.etiqueta,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        final found =
+                            turnos.where((t) => t.id == val).firstOrNull;
+                        if (found != null) {
+                          setState(() {
+                            _horaEntrada = found.horaEntrada;
+                            _horaSalida = found.horaSalida;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        BsBadge(
+                          text: 'Entrada: $_horaEntrada',
+                          variant: BsVariant.success,
+                        ),
+                        BsBadge(
+                          text: 'Salida: $_horaSalida',
+                          variant: BsVariant.info,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _TimeSelectorCard(
-                  label: 'Salida',
-                  timeText: _horaSalida,
-                  icon: Icons.nights_stay_outlined,
-                  onTap: () => _pickHora(isEntrada: false),
-                ),
-              ),
-            ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
@@ -1197,65 +1339,6 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
         rows: rows,
         showObraName: false,
         isAdmin: false,
-      ),
-    );
-  }
-}
-
-class _TimeSelectorCard extends StatelessWidget {
-  final String label;
-  final String timeText;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _TimeSelectorCard({
-    required this.label,
-    required this.timeText,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TactileScale(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppTheme.cardBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppTheme.borderSubtle),
-          boxShadow: AppTheme.bsShadowSm,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 16, color: AppTheme.textSecondary),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              timeText,
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

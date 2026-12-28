@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:constructcheck/data/demo_catalog_seed.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
+import 'package:constructcheck/models/catalogos_operacion_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
@@ -516,6 +517,29 @@ void main() {
       expect(centeredRes.stepNumber, 2);
       expect(centeredRes.target, isNotNull);
       expect(centeredRes.target, isNot(firstTarget));
+    },
+  );
+
+  test(
+    'CatalogosOperacionModel serializes cleanly and matches shifts with Obra schedule',
+    () {
+      const cat = CatalogosOperacionModel.defaults;
+      final roundTrip = CatalogosOperacionModel.fromMap(cat.toMap());
+
+      expect(roundTrip.puestos.length, cat.puestos.length);
+      expect(roundTrip.cuadrillas.length, cat.cuadrillas.length);
+      expect(roundTrip.turnos.length, cat.turnos.length);
+
+      final matched = roundTrip.findTurnoByHorario('08:00', '17:00');
+      expect(matched, isNotNull);
+      expect(matched!.nombre, 'Matutino');
+
+      final withLegacy = roundTrip.opcionesConActual(
+        roundTrip.cuadrillas,
+        'Cuadrilla Histórica',
+      );
+      expect(withLegacy.first, 'Cuadrilla Histórica');
+      expect(withLegacy.length, roundTrip.cuadrillas.length + 1);
     },
   );
 }

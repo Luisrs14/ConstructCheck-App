@@ -426,10 +426,25 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _showEmpleadoFormDialog({EmpleadoModel? existing}) async {
     final provider = context.read<AppProvider>();
     final obras = provider.obras;
+    final cat = provider.catalogos;
+    final puestoOpts = cat.opcionesConActual(cat.puestos, existing?.puesto);
+    final cuadrillaOpts =
+        cat.opcionesConActual(cat.cuadrillas, existing?.cuadrilla);
+    final turnoOpts = cat.opcionesConActual(
+      cat.turnoEtiquetas,
+      existing?.jornada,
+    );
+
     final nombreCtrl = TextEditingController(text: existing?.nombre ?? '');
-    final puestoCtrl = TextEditingController(text: existing?.puesto ?? '');
-    final cuadrillaCtrl =
-        TextEditingController(text: existing?.cuadrilla ?? '');
+    String selectedPuesto = existing?.puesto.isNotEmpty == true
+        ? existing!.puesto
+        : (puestoOpts.isNotEmpty ? puestoOpts.first : 'Oficial Albañil');
+    String selectedCuadrilla = existing?.cuadrilla.isNotEmpty == true
+        ? existing!.cuadrilla
+        : (cuadrillaOpts.isNotEmpty ? cuadrillaOpts.first : 'Cuadrilla A');
+    String selectedTurno = existing?.jornada?.trim().isNotEmpty == true
+        ? existing!.jornada!.trim()
+        : (turnoOpts.isNotEmpty ? turnoOpts.first : '');
     String selectedObraId = existing?.obraId ??
         (obras.isNotEmpty ? obras.first.id : ObraModel.defaultObra.id);
     if (!obras.any((o) => o.id == selectedObraId) && obras.isNotEmpty) {
@@ -464,24 +479,47 @@ class _AdminScreenState extends State<AdminScreen> {
                           : null,
                     ),
                     const SizedBox(height: 10),
-                    TextFormField(
-                      controller: puestoCtrl,
-                      textCapitalization: TextCapitalization.words,
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedPuesto,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Puesto'),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Requerido' : null,
+                      items: puestoOpts
+                          .map(
+                            (p) => DropdownMenuItem(
+                              value: p,
+                              child: Text(p, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setModalState(() => selectedPuesto = val);
+                        }
+                      },
                     ),
                     const SizedBox(height: 10),
-                    TextFormField(
-                      controller: cuadrillaCtrl,
-                      textCapitalization: TextCapitalization.words,
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedCuadrilla,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Cuadrilla'),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Requerido' : null,
+                      items: cuadrillaOpts
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setModalState(() => selectedCuadrilla = val);
+                        }
+                      },
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: selectedObraId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Obra asignada',
                       ),
@@ -489,7 +527,10 @@ class _AdminScreenState extends State<AdminScreen> {
                           .map(
                             (o) => DropdownMenuItem(
                               value: o.id,
-                              child: Text(o.nombre),
+                              child: Text(
+                                o.nombre,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           )
                           .toList(),
@@ -499,6 +540,29 @@ class _AdminScreenState extends State<AdminScreen> {
                         }
                       },
                     ),
+                    if (turnoOpts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedTurno,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Turno oficial',
+                        ),
+                        items: turnoOpts
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t,
+                                child: Text(t, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setModalState(() => selectedTurno = val);
+                          }
+                        },
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -528,19 +592,25 @@ class _AdminScreenState extends State<AdminScreen> {
 
     if (confirmed == true && mounted) {
       if (existing == null) {
-        await provider.crearEmpleado(
+        final created = await provider.crearEmpleado(
           nombre: nombreCtrl.text,
-          puesto: puestoCtrl.text,
-          cuadrilla: cuadrillaCtrl.text,
+          puesto: selectedPuesto,
+          cuadrilla: selectedCuadrilla,
           obraId: selectedObraId,
         );
+        if (selectedTurno.isNotEmpty) {
+          await provider.actualizarEmpleado(
+            created.copyWith(jornada: selectedTurno),
+          );
+        }
       } else {
         await provider.actualizarEmpleado(
           existing.copyWith(
             nombre: nombreCtrl.text.trim(),
-            puesto: puestoCtrl.text.trim(),
-            cuadrilla: cuadrillaCtrl.text.trim(),
+            puesto: selectedPuesto,
+            cuadrilla: selectedCuadrilla,
             obraId: selectedObraId,
+            jornada: selectedTurno.isEmpty ? existing.jornada : selectedTurno,
           ),
         );
       }
@@ -559,8 +629,6 @@ class _AdminScreenState extends State<AdminScreen> {
     }
 
     nombreCtrl.dispose();
-    puestoCtrl.dispose();
-    cuadrillaCtrl.dispose();
   }
 
   Future<void> _enrolarRostroEmpleado(EmpleadoModel emp) async {
@@ -757,11 +825,51 @@ class _AdminScreenState extends State<AdminScreen> {
                           double.tryParse(v ?? '') == null ? 'Inválido' : null,
                     ),
                     const SizedBox(height: 10),
+                    if (provider.catalogos.turnos.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: provider.catalogos
+                            .findTurnoByHorario(
+                              entradaCtrl.text.trim(),
+                              salidaCtrl.text.trim(),
+                            )
+                            ?.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Turno oficial (catálogo RH)',
+                        ),
+                        hint: const Text('Seleccionar turno oficial…'),
+                        items: provider.catalogos.turnos
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(
+                                  t.etiqueta,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val == null) return;
+                          final found = provider.catalogos.turnos
+                              .where((t) => t.id == val)
+                              .firstOrNull;
+                          if (found != null) {
+                            setModalState(() {
+                              entradaCtrl.text = found.horaEntrada;
+                              salidaCtrl.text = found.horaSalida;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     Row(
                       children: [
                         Expanded(
                           child: TextFormField(
                             controller: entradaCtrl,
+                            readOnly: true,
                             decoration: const InputDecoration(
                               labelText: 'Entrada (HH:mm)',
                             ),
@@ -771,6 +879,7 @@ class _AdminScreenState extends State<AdminScreen> {
                         Expanded(
                           child: TextFormField(
                             controller: salidaCtrl,
+                            readOnly: true,
                             decoration: const InputDecoration(
                               labelText: 'Salida (HH:mm)',
                             ),

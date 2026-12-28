@@ -232,3 +232,69 @@ export interface AgentProposal {
   impactoArquitectura: string;
   criteriosAceptacion: string;
 }
+
+// ==================== CATÁLOGOS MAESTROS DE OPERACIÓN ====================
+
+export interface TurnoCatalogo {
+  id: string;
+  nombre: string;
+  dias: string;
+  horaEntrada: string; // HH:mm
+  horaSalida: string; // HH:mm
+}
+
+export interface CatalogosOperacion {
+  puestos: string[];
+  cuadrillas: string[];
+  turnos: TurnoCatalogo[];
+}
+
+export const DEFAULT_CATALOGOS_OPERACION: CatalogosOperacion = {
+  puestos: [
+    'Residente de Obra',
+    'Maestro Albañil',
+    'Oficial Albañil',
+    'Ayudante General',
+    'Fierrero',
+    'Carpintero de Obra Negra',
+    'Electricista',
+    'Plomero',
+    'Operador de Maquinaria',
+  ],
+  cuadrillas: ['Cuadrilla A', 'Cuadrilla B', 'Cuadrilla C', 'Instalaciones'],
+  turnos: [
+    {
+      id: 'turno_matutino',
+      nombre: 'Matutino',
+      dias: 'Lunes a Sábado',
+      horaEntrada: '08:00',
+      horaSalida: '17:00',
+    },
+    {
+      id: 'turno_temprano',
+      nombre: 'Obra Temprano',
+      dias: 'Lunes a Sábado',
+      horaEntrada: '07:00',
+      horaSalida: '16:00',
+    },
+    {
+      id: 'turno_vespertino',
+      nombre: 'Vespertino',
+      dias: 'Lunes a Sábado',
+      horaEntrada: '13:00',
+      horaSalida: '21:00',
+    },
+    {
+      id: 'turno_admin',
+      nombre: 'Administrativo',
+      dias: 'Lunes a Viernes',
+      horaEntrada: '09:00',
+      horaSalida: '18:30',
+    },
+  ],
+};
+
+export function formatTurnoLabel(t: TurnoCatalogo): string {
+  return `${t.nombre} · ${t.dias} ${t.horaEntrada}–${t.horaSalida}`;
+}
+

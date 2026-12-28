@@ -3,13 +3,18 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/catalogos_operacion_model.dart';
 import '../models/empleado_model.dart';
+import '../models/obra_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
+import '../widgets/geofence_map_picker.dart';
 import '../widgets/quick_photo_sheet.dart';
+import '../widgets/smooth_segmented_control.dart';
 
-/// Módulo A: Recursos Humanos (RH) — Expediente integral vinculado a `empleados`
+/// Módulo A: Recursos Humanos (RH) — Expediente integral + Catálogos Maestros
+/// (Turnos, Puestos, Cuadrillas y Obras) sincronizados con Supervisor y Admin.
 class AdminRhScreen extends StatefulWidget {
   const AdminRhScreen({super.key});
 
@@ -18,20 +23,31 @@ class AdminRhScreen extends StatefulWidget {
 }
 
 class _AdminRhScreenState extends State<AdminRhScreen> {
+  int _sectionIndex = 0; // 0 = Expedientes, 1 = Catálogos
+  int _catalogTab = 0; // 0 = Turnos, 1 = Puestos, 2 = Cuadrillas, 3 = Obras
   String _query = '';
 
-  Future<void> _openRhEditor(BuildContext context, {EmpleadoModel? existing}) async {
+  // -------------------- EXPEDIENTE RH (SELECTORES ESTRICTOS) --------------------
+
+  Future<void> _openRhEditor(
+    BuildContext context, {
+    EmpleadoModel? existing,
+  }) async {
     final provider = context.read<AppProvider>();
     final obras = provider.obras;
+    final cat = provider.catalogos;
+
+    final puestoOpts = cat.opcionesConActual(cat.puestos, existing?.puesto);
+    final cuadrillaOpts =
+        cat.opcionesConActual(cat.cuadrillas, existing?.cuadrilla);
+    final turnoOpts = cat.opcionesConActual(
+      cat.turnoEtiquetas,
+      existing?.jornada,
+    );
 
     final nombreCtrl = TextEditingController(text: existing?.nombre ?? '');
-    final puestoCtrl = TextEditingController(text: existing?.puesto ?? '');
-    final cuadrillaCtrl = TextEditingController(text: existing?.cuadrilla ?? '');
     final direccionCtrl = TextEditingController(text: existing?.direccion ?? '');
     final telefonoCtrl = TextEditingController(text: existing?.telefono ?? '');
-    final jornadaCtrl = TextEditingController(
-      text: existing?.jornada ?? 'Lunes a Sábado 08:00 a 17:00',
-    );
     final imssCtrl = TextEditingController(text: existing?.numeroImss ?? '');
     final vacCtrl = TextEditingController(
       text: '${existing?.vacacionesDisponibles ?? 12}',
@@ -46,8 +62,23 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
       text: existing?.contactoEmergenciaTelefono ?? '',
     );
 
+    String selectedPuesto = existing?.puesto.isNotEmpty == true
+        ? existing!.puesto
+        : (puestoOpts.isNotEmpty ? puestoOpts.first : 'Oficial Albañil');
+    String selectedCuadrilla = existing?.cuadrilla.isNotEmpty == true
+        ? existing!.cuadrilla
+        : (cuadrillaOpts.isNotEmpty ? cuadrillaOpts.first : 'Cuadrilla A');
     String selectedObraId = existing?.obraId ??
         (obras.isNotEmpty ? obras.first.id : provider.activeObra.id);
+    if (!obras.any((o) => o.id == selectedObraId) && obras.isNotEmpty) {
+      selectedObraId = obras.first.id;
+    }
+    String selectedTurno = (existing?.jornada?.trim().isNotEmpty == true)
+        ? existing!.jornada!.trim()
+        : (turnoOpts.isNotEmpty
+            ? turnoOpts.first
+            : CatalogosOperacionModel.defaults.turnos.first.etiqueta);
+
     String? fotoBase64 = existing?.fotoBase64;
     bool saving = false;
 
@@ -128,9 +159,12 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                 setModalState(() => fotoBase64 = captured);
                               }
                             },
-                            icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                            icon:
+                                const Icon(Icons.camera_alt_outlined, size: 18),
                             label: Text(
-                              fotoBase64 == null ? 'Tomar foto' : 'Cambiar foto',
+                              fotoBase64 == null
+                                  ? 'Tomar foto'
+                                  : 'Cambiar foto',
                             ),
                           ),
                         ),
@@ -140,46 +174,108 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
 
                     TextField(
                       controller: nombreCtrl,
-                      decoration: const InputDecoration(labelText: 'Nombre completo'),
+                      decoration:
+                          const InputDecoration(labelText: 'Nombre completo'),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedPuesto,
+                      isExpanded: true,
+                      decoration:
+                          const InputDecoration(labelText: 'Puesto (catálogo)'),
+                      items: puestoOpts
+                          .map(
+                            (p) => DropdownMenuItem(
+                              value: p,
+                              child: Text(p, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setModalState(() => selectedPuesto = v);
+                      },
                     ),
                     const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
-                          child: TextField(
-                            controller: puestoCtrl,
-                            decoration: const InputDecoration(labelText: 'Puesto'),
+                          child: DropdownButtonFormField<String>(
+                            initialValue: selectedCuadrilla,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Cuadrilla',
+                            ),
+                            items: cuadrillaOpts
+                                .map(
+                                  (c) => DropdownMenuItem(
+                                    value: c,
+                                    child: Text(
+                                      c,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => selectedCuadrilla = v);
+                              }
+                            },
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: TextField(
-                            controller: cuadrillaCtrl,
-                            decoration: const InputDecoration(labelText: 'Cuadrilla'),
+                          child: DropdownButtonFormField<String>(
+                            initialValue: selectedObraId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Obra',
+                            ),
+                            items: obras
+                                .map(
+                                  (o) => DropdownMenuItem(
+                                    value: o.id,
+                                    child: Text(
+                                      o.nombre,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => selectedObraId = v);
+                              }
+                            },
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: selectedObraId,
-                      decoration: const InputDecoration(labelText: 'Obra asignada'),
-                      items: obras
+                      initialValue: selectedTurno,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Turno / Jornada oficial',
+                      ),
+                      items: turnoOpts
                           .map(
-                            (o) => DropdownMenuItem(
-                              value: o.id,
-                              child: Text(o.nombre),
+                            (t) => DropdownMenuItem(
+                              value: t,
+                              child: Text(t, overflow: TextOverflow.ellipsis),
                             ),
                           )
                           .toList(),
                       onChanged: (v) {
-                        if (v != null) setModalState(() => selectedObraId = v);
+                        if (v != null) setModalState(() => selectedTurno = v);
                       },
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: direccionCtrl,
-                      decoration: const InputDecoration(labelText: 'Dirección completa'),
+                      decoration: const InputDecoration(
+                        labelText: 'Dirección completa',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -188,14 +284,16 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                           child: TextField(
                             controller: telefonoCtrl,
                             keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(labelText: 'Teléfono'),
+                            decoration:
+                                const InputDecoration(labelText: 'Teléfono'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: TextField(
                             controller: imssCtrl,
-                            decoration: const InputDecoration(labelText: 'Número IMSS'),
+                            decoration:
+                                const InputDecoration(labelText: 'Número IMSS'),
                           ),
                         ),
                       ],
@@ -204,29 +302,26 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                     Row(
                       children: [
                         Expanded(
-                          flex: 2,
                           child: TextField(
-                            controller: jornadaCtrl,
-                            decoration: const InputDecoration(labelText: 'Jornada laboral'),
+                            controller: vacCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Vacaciones (días)',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
+                          flex: 2,
                           child: TextField(
-                            controller: vacCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Vacaciones (días)'),
+                            controller: permisosCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Permisos / incidencias',
+                              hintText: 'Ej. Permiso médico 12/dic',
+                            ),
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: permisosCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Permisos / incidencias RH',
-                        hintText: 'Ej. Permiso médico 12/dic',
-                      ),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -259,17 +354,14 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                           : () async {
                               if (nombreCtrl.text.trim().isEmpty) return;
                               setModalState(() => saving = true);
-                              final vac = int.tryParse(vacCtrl.text.trim()) ?? 12;
+                              final vac =
+                                  int.tryParse(vacCtrl.text.trim()) ?? 12;
                               try {
                                 if (existing == null) {
                                   final created = await provider.crearEmpleado(
                                     nombre: nombreCtrl.text.trim(),
-                                    puesto: puestoCtrl.text.trim().isEmpty
-                                        ? 'Operario'
-                                        : puestoCtrl.text.trim(),
-                                    cuadrilla: cuadrillaCtrl.text.trim().isEmpty
-                                        ? 'General'
-                                        : cuadrillaCtrl.text.trim(),
+                                    puesto: selectedPuesto,
+                                    cuadrilla: selectedCuadrilla,
                                     obraId: selectedObraId,
                                     fotoBase64: fotoBase64,
                                   );
@@ -277,10 +369,11 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                     created.copyWith(
                                       direccion: direccionCtrl.text.trim(),
                                       telefono: telefonoCtrl.text.trim(),
-                                      jornada: jornadaCtrl.text.trim(),
+                                      jornada: selectedTurno,
                                       numeroImss: imssCtrl.text.trim(),
                                       vacacionesDisponibles: vac,
-                                      permisosResumen: permisosCtrl.text.trim(),
+                                      permisosResumen:
+                                          permisosCtrl.text.trim(),
                                       contactoEmergenciaNombre:
                                           emergNombreCtrl.text.trim(),
                                       contactoEmergenciaTelefono:
@@ -291,16 +384,17 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                   await provider.actualizarEmpleado(
                                     existing.copyWith(
                                       nombre: nombreCtrl.text.trim(),
-                                      puesto: puestoCtrl.text.trim(),
-                                      cuadrilla: cuadrillaCtrl.text.trim(),
+                                      puesto: selectedPuesto,
+                                      cuadrilla: selectedCuadrilla,
                                       obraId: selectedObraId,
                                       fotoBase64: fotoBase64,
                                       direccion: direccionCtrl.text.trim(),
                                       telefono: telefonoCtrl.text.trim(),
-                                      jornada: jornadaCtrl.text.trim(),
+                                      jornada: selectedTurno,
                                       numeroImss: imssCtrl.text.trim(),
                                       vacacionesDisponibles: vac,
-                                      permisosResumen: permisosCtrl.text.trim(),
+                                      permisosResumen:
+                                          permisosCtrl.text.trim(),
                                       contactoEmergenciaNombre:
                                           emergNombreCtrl.text.trim(),
                                       contactoEmergenciaTelefono:
@@ -310,10 +404,13 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
                                 }
                                 if (ctx.mounted) Navigator.of(ctx).pop();
                               } finally {
-                                if (ctx.mounted) setModalState(() => saving = false);
+                                if (ctx.mounted) {
+                                  setModalState(() => saving = false);
+                                }
                               }
                             },
-                      child: Text(saving ? 'Guardando…' : 'Guardar expediente RH'),
+                      child:
+                          Text(saving ? 'Guardando…' : 'Guardar expediente RH'),
                     ),
                   ],
                 ),
@@ -325,11 +422,8 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
     );
 
     nombreCtrl.dispose();
-    puestoCtrl.dispose();
-    cuadrillaCtrl.dispose();
     direccionCtrl.dispose();
     telefonoCtrl.dispose();
-    jornadaCtrl.dispose();
     imssCtrl.dispose();
     vacCtrl.dispose();
     permisosCtrl.dispose();
@@ -337,17 +431,334 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
     emergTelCtrl.dispose();
   }
 
+  // -------------------- CRUD: CATÁLOGOS DE OPERACIÓN --------------------
+
+  Future<void> _openStringCatalogDialog({
+    required String title,
+    required String fieldLabel,
+    String? initialValue,
+    required Future<void> Function(String newValue) onSave,
+  }) async {
+    final ctrl = TextEditingController(text: initialValue ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(labelText: fieldLabel),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    final value = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && value.isNotEmpty) {
+      await onSave(value);
+    }
+  }
+
+  Future<void> _openTurnoDialog({TurnoCatalogoModel? existing}) async {
+    final nombreCtrl = TextEditingController(text: existing?.nombre ?? '');
+    final diasCtrl =
+        TextEditingController(text: existing?.dias ?? 'Lunes a Sábado');
+    String horaEntrada = existing?.horaEntrada ?? '08:00';
+    String horaSalida = existing?.horaSalida ?? '17:00';
+
+    Future<String?> pickTimeStr(BuildContext ctx, String current) async {
+      final parts = current.split(':');
+      final picked = await showTimePicker(
+        context: ctx,
+        initialTime: TimeOfDay(
+          hour: int.tryParse(parts.isNotEmpty ? parts[0] : '8') ?? 8,
+          minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0,
+        ),
+      );
+      if (picked == null) return null;
+      return '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text(
+            existing == null ? 'Nuevo Turno Oficial' : 'Editar Turno',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nombreCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del turno (ej. Matutino)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: diasCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Días (ej. Lunes a Sábado)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final res = await pickTimeStr(ctx, horaEntrada);
+                        if (res != null) {
+                          setModalState(() => horaEntrada = res);
+                        }
+                      },
+                      icon: const Icon(Icons.wb_sunny_outlined, size: 16),
+                      label: Text('Ent: $horaEntrada'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final res = await pickTimeStr(ctx, horaSalida);
+                        if (res != null) {
+                          setModalState(() => horaSalida = res);
+                        }
+                      },
+                      icon: const Icon(Icons.nights_stay_outlined, size: 16),
+                      label: Text('Sal: $horaSalida'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (ok == true && nombreCtrl.text.trim().isNotEmpty && mounted) {
+      final provider = context.read<AppProvider>();
+      final current = provider.catalogos;
+      final item = TurnoCatalogoModel(
+        id: existing?.id ?? 'turno_${DateTime.now().millisecondsSinceEpoch}',
+        nombre: nombreCtrl.text.trim(),
+        dias: diasCtrl.text.trim().isEmpty
+            ? 'Lunes a Sábado'
+            : diasCtrl.text.trim(),
+        horaEntrada: horaEntrada,
+        horaSalida: horaSalida,
+      );
+      final updatedList = existing == null
+          ? [...current.turnos, item]
+          : current.turnos.map((t) => t.id == existing.id ? item : t).toList();
+      await provider.guardarCatalogosOperacion(
+        current.copyWith(turnos: updatedList),
+      );
+    }
+
+    nombreCtrl.dispose();
+    diasCtrl.dispose();
+  }
+
+  Future<void> _openObraDialog({ObraModel? existing}) async {
+    final provider = context.read<AppProvider>();
+    final cat = provider.catalogos;
+    final idCtrl = TextEditingController(
+      text: existing?.id ?? 'obra_0${provider.obras.length + 1}',
+    );
+    final nombreCtrl = TextEditingController(text: existing?.nombre ?? '');
+    double lat = existing?.latitud ?? 20.5881;
+    double lng = existing?.longitud ?? -100.3899;
+    double radio = existing?.radioMetros ?? 100;
+    final matchedTurno = existing != null
+        ? cat.findTurnoByHorario(existing.horaEntrada, existing.horaSalida)
+        : null;
+    String selectedTurnoId = matchedTurno?.id ??
+        (cat.turnos.isNotEmpty ? cat.turnos.first.id : '');
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text(
+            existing == null ? 'Nueva Obra' : 'Editar Obra',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (existing == null) ...[
+                    TextField(
+                      controller: idCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'ID de obra (ej. obra_02)',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: nombreCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Nombre de la obra'),
+                  ),
+                  const SizedBox(height: 10),
+                  if (cat.turnos.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          cat.turnos.any((t) => t.id == selectedTurnoId)
+                              ? selectedTurnoId
+                              : cat.turnos.first.id,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Turno oficial de obra',
+                      ),
+                      items: cat.turnos
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t.id,
+                              child: Text(
+                                t.etiqueta,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() => selectedTurnoId = v);
+                        }
+                      },
+                    ),
+                  const SizedBox(height: 10),
+                  GeofenceMapPicker(
+                    height: 175,
+                    latitude: lat,
+                    longitude: lng,
+                    radiusMeters: radio,
+                    onLocationSelected: (newLat, newLng) {
+                      setModalState(() {
+                        lat = newLat;
+                        lng = newLng;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Text('Radio:'),
+                      Expanded(
+                        child: Slider(
+                          value: radio.clamp(30.0, 500.0),
+                          min: 30,
+                          max: 500,
+                          divisions: 47,
+                          onChanged: (v) => setModalState(() => radio = v),
+                        ),
+                      ),
+                      Text('${radio.round()} m'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (ok == true && nombreCtrl.text.trim().isNotEmpty && mounted) {
+      final turnoObj = cat.turnos.firstWhere(
+        (t) => t.id == selectedTurnoId,
+        orElse: () => CatalogosOperacionModel.defaults.turnos.first,
+      );
+      final obra = ObraModel(
+        id: existing?.id ??
+            (idCtrl.text.trim().isEmpty
+                ? 'obra_${DateTime.now().millisecondsSinceEpoch}'
+                : idCtrl.text.trim()),
+        nombre: nombreCtrl.text.trim(),
+        latitud: lat,
+        longitud: lng,
+        radioMetros: radio.roundToDouble(),
+        horaEntrada: turnoObj.horaEntrada,
+        horaSalida: turnoObj.horaSalida,
+      );
+      await provider.guardarObra(obra);
+    }
+
+    idCtrl.dispose();
+    nombreCtrl.dispose();
+  }
+
+  Future<bool> _confirmDelete(String label) async {
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Confirmar eliminación',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text('¿Deseas eliminar "$label" del catálogo?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.redDanger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    return res == true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
-    final q = _query.trim().toLowerCase();
-    final list = q.isEmpty
-        ? provider.empleados
-        : provider.empleados.where((e) {
-            return e.nombre.toLowerCase().contains(q) ||
-                e.puesto.toLowerCase().contains(q) ||
-                (e.numeroImss ?? '').toLowerCase().contains(q);
-          }).toList();
+    final cat = provider.catalogos;
 
     return Scaffold(
       appBar: AppBar(
@@ -370,160 +781,508 @@ class _AdminRhScreenState extends State<AdminRhScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Agregar empleado RH',
-            icon: const Icon(Icons.person_add_alt_1_outlined),
-            onPressed: () => _openRhEditor(context),
-          ),
+          if (_sectionIndex == 0)
+            IconButton(
+              tooltip: 'Agregar empleado RH',
+              icon: const Icon(Icons.person_add_alt_1_outlined),
+              onPressed: () => _openRhEditor(context),
+            ),
         ],
       ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              onChanged: (v) => setState(() => _query = v),
-              decoration: const InputDecoration(
-                hintText: 'Buscar por nombre, puesto o IMSS…',
-                prefixIcon: Icon(Icons.search_rounded, size: 19),
-              ),
+            child: SmoothSegmentedControl(
+              selectedIndex: _sectionIndex,
+              onChanged: (v) => setState(() => _sectionIndex = v),
+              items: const [
+                SmoothSegmentItem(
+                  label: 'Expedientes',
+                  icon: Icons.badge_outlined,
+                ),
+                SmoothSegmentItem(
+                  label: 'Catálogos',
+                  icon: Icons.tune_rounded,
+                ),
+              ],
             ),
           ),
           Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-              itemCount: list.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final emp = list[index];
-                final obra = provider.getObraById(emp.obraId);
-                return BsCard(
-                  bodyPadding: const EdgeInsets.all(14),
-                  body: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (emp.fotoBase64 != null &&
-                              emp.fotoBase64!.isNotEmpty)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: Image.memory(
-                                base64Decode(emp.fotoBase64!),
-                                width: 42,
-                                height: 42,
-                                fit: BoxFit.cover,
-                              ),
-                            )
-                          else
-                            Container(
-                              width: 42,
-                              height: 42,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: AppTheme.wellBg,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                emp.iniciales,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                            ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  emp.nombre,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                                Text(
-                                  '${emp.puesto}, ${obra?.nombre ?? emp.obraId}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Editar expediente RH',
-                            icon: const Icon(Icons.edit_outlined, size: 19),
-                            onPressed: () =>
-                                _openRhEditor(context, existing: emp),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          BsBadge(
-                            text: 'IMSS: ${(emp.numeroImss ?? '').isEmpty ? 'Pendiente' : emp.numeroImss}',
-                            variant: (emp.numeroImss ?? '').isEmpty
-                                ? BsVariant.warning
-                                : BsVariant.success,
-                          ),
-                          BsBadge(
-                            text: 'Vacaciones: ${emp.vacacionesDisponibles} d',
-                            variant: BsVariant.info,
-                          ),
-                          if ((emp.jornada ?? '').isNotEmpty)
-                            BsBadge(
-                              text: emp.jornada!,
-                              variant: BsVariant.secondary,
-                            ),
-                        ],
-                      ),
-                      if ((emp.direccion ?? '').isNotEmpty ||
-                          (emp.contactoEmergenciaNombre ?? '').isNotEmpty ||
-                          (emp.permisosResumen ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        const Divider(),
-                        const SizedBox(height: 8),
-                        if ((emp.direccion ?? '').isNotEmpty)
-                          Text(
-                            'Dirección: ${emp.direccion}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        if ((emp.contactoEmergenciaNombre ?? '').isNotEmpty)
-                          Text(
-                            'Emergencia: ${emp.contactoEmergenciaNombre} (${emp.contactoEmergenciaTelefono ?? ''})',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        if ((emp.permisosResumen ?? '').isNotEmpty)
-                          Text(
-                            'Permisos: ${emp.permisosResumen}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                );
-              },
+            child: SmoothContentSwitcher(
+              child: _sectionIndex == 0
+                  ? _buildExpedientesTab(provider)
+                  : _buildCatalogosTab(provider, cat),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildExpedientesTab(AppProvider provider) {
+    final q = _query.trim().toLowerCase();
+    final list = q.isEmpty
+        ? provider.empleados
+        : provider.empleados.where((e) {
+            return e.nombre.toLowerCase().contains(q) ||
+                e.puesto.toLowerCase().contains(q) ||
+                e.cuadrilla.toLowerCase().contains(q) ||
+                (e.numeroImss ?? '').toLowerCase().contains(q);
+          }).toList();
+
+    return Column(
+      key: const ValueKey('rh_expedientes'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            onChanged: (v) => setState(() => _query = v),
+            decoration: const InputDecoration(
+              hintText: 'Buscar por nombre, puesto, cuadrilla o IMSS…',
+              prefixIcon: Icon(Icons.search_rounded, size: 19),
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+            itemCount: list.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final emp = list[index];
+              final obra = provider.getObraById(emp.obraId);
+              return BsCard(
+                bodyPadding: const EdgeInsets.all(14),
+                body: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (emp.fotoBase64 != null &&
+                            emp.fotoBase64!.isNotEmpty)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.memory(
+                              base64Decode(emp.fotoBase64!),
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                            ),
+                          )
+                        else
+                          Container(
+                            width: 42,
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: AppTheme.wellBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              emp.iniciales,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                emp.nombre,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                '${emp.puesto} · ${emp.cuadrilla} · ${obra?.nombre ?? emp.obraId}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Editar expediente RH',
+                          icon: const Icon(Icons.edit_outlined, size: 19),
+                          onPressed: () =>
+                              _openRhEditor(context, existing: emp),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        BsBadge(
+                          text:
+                              'IMSS: ${(emp.numeroImss ?? '').isEmpty ? 'Pendiente' : emp.numeroImss}',
+                          variant: (emp.numeroImss ?? '').isEmpty
+                              ? BsVariant.warning
+                              : BsVariant.success,
+                        ),
+                        BsBadge(
+                          text: 'Vacaciones: ${emp.vacacionesDisponibles} d',
+                          variant: BsVariant.info,
+                        ),
+                        if ((emp.jornada ?? '').isNotEmpty)
+                          BsBadge(
+                            text: emp.jornada!,
+                            variant: BsVariant.secondary,
+                          ),
+                      ],
+                    ),
+                    if ((emp.direccion ?? '').isNotEmpty ||
+                        (emp.contactoEmergenciaNombre ?? '').isNotEmpty ||
+                        (emp.permisosResumen ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      const Divider(),
+                      const SizedBox(height: 8),
+                      if ((emp.direccion ?? '').isNotEmpty)
+                        Text(
+                          'Dirección: ${emp.direccion}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      if ((emp.contactoEmergenciaNombre ?? '').isNotEmpty)
+                        Text(
+                          'Emergencia: ${emp.contactoEmergenciaNombre} (${emp.contactoEmergenciaTelefono ?? ''})',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      if ((emp.permisosResumen ?? '').isNotEmpty)
+                        Text(
+                          'Permisos: ${emp.permisosResumen}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCatalogosTab(
+    AppProvider provider,
+    CatalogosOperacionModel cat,
+  ) {
+    return Column(
+      key: const ValueKey('rh_catalogos'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+          child: SmoothSegmentedControl(
+            selectedIndex: _catalogTab,
+            onChanged: (v) => setState(() => _catalogTab = v),
+            items: const [
+              SmoothSegmentItem(label: 'Turnos'),
+              SmoothSegmentItem(label: 'Puestos'),
+              SmoothSegmentItem(label: 'Cuadrillas'),
+              SmoothSegmentItem(label: 'Obras'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: SmoothContentSwitcher(
+            child: _catalogTab == 0
+                ? _buildTurnosList(provider, cat)
+                : _catalogTab == 1
+                    ? _buildSimpleStringList(
+                        keyValue: 'cat_puestos',
+                        title: 'Puestos autorizados',
+                        emptyLabel: 'Agrega los puestos oficiales de tu obra.',
+                        items: cat.puestos,
+                        onAdd: () => _openStringCatalogDialog(
+                          title: 'Nuevo puesto',
+                          fieldLabel: 'Nombre del puesto',
+                          onSave: (val) async {
+                            if (cat.puestos.contains(val)) return;
+                            await provider.guardarCatalogosOperacion(
+                              cat.copyWith(puestos: [...cat.puestos, val]),
+                            );
+                          },
+                        ),
+                        onEdit: (idx, current) => _openStringCatalogDialog(
+                          title: 'Editar puesto',
+                          fieldLabel: 'Nombre del puesto',
+                          initialValue: current,
+                          onSave: (val) async {
+                            final next = [...cat.puestos];
+                            next[idx] = val;
+                            await provider.guardarCatalogosOperacion(
+                              cat.copyWith(puestos: next),
+                            );
+                          },
+                        ),
+                        onDelete: (idx, current) async {
+                          if (cat.puestos.length <= 1) return;
+                          if (!await _confirmDelete(current)) return;
+                          final next = [...cat.puestos]..removeAt(idx);
+                          await provider.guardarCatalogosOperacion(
+                            cat.copyWith(puestos: next),
+                          );
+                        },
+                      )
+                    : _catalogTab == 2
+                        ? _buildSimpleStringList(
+                            keyValue: 'cat_cuadrillas',
+                            title: 'Cuadrillas oficiales',
+                            emptyLabel:
+                                'Define las cuadrillas para evitar errores de captura.',
+                            items: cat.cuadrillas,
+                            onAdd: () => _openStringCatalogDialog(
+                              title: 'Nueva cuadrilla',
+                              fieldLabel: 'Nombre de cuadrilla',
+                              onSave: (val) async {
+                                if (cat.cuadrillas.contains(val)) return;
+                                await provider.guardarCatalogosOperacion(
+                                  cat.copyWith(
+                                    cuadrillas: [...cat.cuadrillas, val],
+                                  ),
+                                );
+                              },
+                            ),
+                            onEdit: (idx, current) => _openStringCatalogDialog(
+                              title: 'Editar cuadrilla',
+                              fieldLabel: 'Nombre de cuadrilla',
+                              initialValue: current,
+                              onSave: (val) async {
+                                final next = [...cat.cuadrillas];
+                                next[idx] = val;
+                                await provider.guardarCatalogosOperacion(
+                                  cat.copyWith(cuadrillas: next),
+                                );
+                              },
+                            ),
+                            onDelete: (idx, current) async {
+                              if (cat.cuadrillas.length <= 1) return;
+                              if (!await _confirmDelete(current)) return;
+                              final next = [...cat.cuadrillas]..removeAt(idx);
+                              await provider.guardarCatalogosOperacion(
+                                cat.copyWith(cuadrillas: next),
+                              );
+                            },
+                          )
+                        : _buildObrasCatalogList(provider),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTurnosList(AppProvider provider, CatalogosOperacionModel cat) {
+    return ListView(
+      key: const ValueKey('cat_turnos'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        ElevatedButton.icon(
+          onPressed: () => _openTurnoDialog(),
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: const Text('Nuevo turno oficial'),
+        ),
+        const SizedBox(height: 10),
+        for (final turno in cat.turnos) ...[
+          BsCard(
+            bodyPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            body: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        turno.nombre,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${turno.dias} · ${turno.horaEntrada}–${turno.horaSalida}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Editar turno',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () => _openTurnoDialog(existing: turno),
+                ),
+                if (cat.turnos.length > 1)
+                  IconButton(
+                    tooltip: 'Eliminar turno',
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: AppTheme.redDanger,
+                    ),
+                    onPressed: () async {
+                      if (!await _confirmDelete(turno.nombre)) return;
+                      await provider.guardarCatalogosOperacion(
+                        cat.copyWith(
+                          turnos: cat.turnos
+                              .where((t) => t.id != turno.id)
+                              .toList(),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSimpleStringList({
+    required String keyValue,
+    required String title,
+    required String emptyLabel,
+    required List<String> items,
+    required VoidCallback onAdd,
+    required void Function(int idx, String current) onEdit,
+    required Future<void> Function(int idx, String current) onDelete,
+  }) {
+    return ListView(
+      key: ValueKey(keyValue),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        ElevatedButton.icon(
+          onPressed: onAdd,
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: Text('Agregar a $title'),
+        ),
+        const SizedBox(height: 10),
+        if (items.isEmpty)
+          Text(emptyLabel, style: TextStyle(color: AppTheme.textSecondary)),
+        for (int i = 0; i < items.length; i++) ...[
+          BsCard(
+            bodyPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            body: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    items[i],
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Editar',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () => onEdit(i, items[i]),
+                ),
+                if (items.length > 1)
+                  IconButton(
+                    tooltip: 'Eliminar',
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: AppTheme.redDanger,
+                    ),
+                    onPressed: () => onDelete(i, items[i]),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildObrasCatalogList(AppProvider provider) {
+    return ListView(
+      key: const ValueKey('cat_obras'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        ElevatedButton.icon(
+          onPressed: () => _openObraDialog(),
+          icon: const Icon(Icons.add_business_rounded, size: 18),
+          label: const Text('Nueva obra'),
+        ),
+        const SizedBox(height: 10),
+        for (final obra in provider.obras) ...[
+          BsCard(
+            bodyPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            body: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        obra.nombre,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${obra.horaEntrada}–${obra.horaSalida} · Radio ${obra.radioMetros.round()} m',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Editar obra',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () => _openObraDialog(existing: obra),
+                ),
+                if (provider.obras.length > 1)
+                  IconButton(
+                    tooltip: 'Eliminar obra',
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: AppTheme.redDanger,
+                    ),
+                    onPressed: () async {
+                      if (!await _confirmDelete(obra.nombre)) return;
+                      await provider.eliminarObra(obra.id);
+                    },
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
     );
   }
 }

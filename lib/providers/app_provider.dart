@@ -5,6 +5,7 @@ import '../data/demo_catalog_seed.dart';
 import '../models/activo_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
+import '../models/catalogos_operacion_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
@@ -50,6 +51,7 @@ class AppProvider extends ChangeNotifier {
   List<GastoTicketModel> _gastosTickets = [];
   List<AvanceObraModel> _avancesObra = [];
   List<SolicitudCambioModel> _solicitudesCambio = [];
+  CatalogosOperacionModel _catalogos = CatalogosOperacionModel.defaults;
   Map<String, String> _demoPasswords = {};
   LocationSnapshot _location = const LocationSnapshot();
   AsistenciaModel? _lastComprobante;
@@ -62,6 +64,7 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<GastoTicketModel>>? _gastosSub;
   StreamSubscription<List<AvanceObraModel>>? _avancesSub;
   StreamSubscription<List<SolicitudCambioModel>>? _solicitudesSub;
+  StreamSubscription<CatalogosOperacionModel>? _catalogosSub;
 
   // -------------------- GETTERS --------------------
 
@@ -84,6 +87,7 @@ class AppProvider extends ChangeNotifier {
   List<AvanceObraModel> get avancesObra => List.unmodifiable(_avancesObra);
   List<SolicitudCambioModel> get solicitudesCambio =>
       List.unmodifiable(_solicitudesCambio);
+  CatalogosOperacionModel get catalogos => _catalogos;
   List<SolicitudCambioModel> get solicitudesPendientes =>
       _solicitudesCambio.where((s) => s.isPendiente).toList();
   int get solicitudesPendientesCount =>
@@ -317,6 +321,14 @@ class AppProvider extends ChangeNotifier {
     _solicitudesSub = firestoreService.watchSolicitudesCambio().listen(
       (list) {
         _solicitudesCambio = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _catalogosSub = firestoreService.watchCatalogosOperacion().listen(
+      (cat) {
+        _catalogos = cat;
         notifyListeners();
       },
       onError: (_) {},
@@ -607,6 +619,30 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> eliminarObra(String obraId) async {
+    if (_obras.length <= 1) return;
+    await firestoreService.deleteObra(obraId);
+    _obras = _obras.where((o) => o.id != obraId).toList();
+    if (_activeObraId == obraId && _obras.isNotEmpty) {
+      _activeObraId = _obras.first.id;
+    }
+    await cacheService.saveObras(_obras);
+    notifyListeners();
+  }
+
+  // -------------------- CRUD: CATÁLOGOS MAESTROS (ADMIN) --------------------
+
+  Future<void> guardarCatalogosOperacion(
+    CatalogosOperacionModel catalogos,
+  ) async {
+    await firestoreService.saveCatalogosOperacion(
+      catalogos,
+      actualizadoPor: _currentIdentity,
+    );
+    _catalogos = catalogos;
+    notifyListeners();
+  }
+
   // -------------------- CRUD: ASISTENCIAS (ADMIN) --------------------
 
   Future<void> actualizarAsistenciaConAuditoria({
@@ -825,6 +861,7 @@ class AppProvider extends ChangeNotifier {
     required String puesto,
     required String cuadrilla,
     required String obraId,
+    String? jornada,
     bool perfilFacialRegistrado = true,
     String? fotoBase64,
     List<double>? faceDescriptor,
@@ -833,12 +870,15 @@ class AppProvider extends ChangeNotifier {
     final cleanNombre = nombre.trim();
     final cleanPuesto = puesto.trim();
     final cleanCuadrilla = cuadrilla.trim();
+    final cleanJornada = jornada?.trim();
 
     final Map<String, dynamic> proposed = {
       'nombre': cleanNombre,
       'puesto': cleanPuesto,
       'cuadrilla': cleanCuadrilla,
       'obraId': obraId,
+      if (cleanJornada != null && cleanJornada.isNotEmpty)
+        'jornada': cleanJornada,
       'activo': true,
       'perfilFacialRegistrado': perfilFacialRegistrado,
       'fotoBase64': ?fotoBase64,
@@ -874,10 +914,12 @@ class AppProvider extends ChangeNotifier {
     required String nombre,
     required String puesto,
     required String cuadrilla,
+    String? jornada,
   }) async {
     final cleanNombre = nombre.trim();
     final cleanPuesto = puesto.trim();
     final cleanCuadrilla = cuadrilla.trim();
+    final cleanJornada = jornada?.trim();
 
     final solicitud = SolicitudCambioModel(
       id: '',
@@ -889,11 +931,15 @@ class AppProvider extends ChangeNotifier {
         'nombre': actual.nombre,
         'puesto': actual.puesto,
         'cuadrilla': actual.cuadrilla,
+        if (actual.jornada != null && actual.jornada!.isNotEmpty)
+          'jornada': actual.jornada,
       },
       datosPropuestos: {
         'nombre': cleanNombre,
         'puesto': cleanPuesto,
         'cuadrilla': cleanCuadrilla,
+        if (cleanJornada != null && cleanJornada.isNotEmpty)
+          'jornada': cleanJornada,
       },
       solicitadoPor: _currentIdentity,
       fechaSolicitud: DateTime.now(),
@@ -999,6 +1045,7 @@ class AppProvider extends ChangeNotifier {
     _gastosSub?.cancel();
     _avancesSub?.cancel();
     _solicitudesSub?.cancel();
+    _catalogosSub?.cancel();
     super.dispose();
   }
 }

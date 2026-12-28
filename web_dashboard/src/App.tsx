@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   collection,
+  doc,
   onSnapshot,
   orderBy,
   query,
@@ -27,17 +28,20 @@ import {
   X,
 } from 'lucide-react';
 import { auth, db, resolveWebRole } from './firebase';
-import type {
-  Activo,
-  Asistencia,
-  AvanceObra,
-  DevTicket,
-  Empleado,
-  GastoTicket,
-  Obra,
-  SolicitudCambio,
-  TicketComment,
-  WebUser,
+import {
+  DEFAULT_CATALOGOS_OPERACION,
+  type Activo,
+  type Asistencia,
+  type AvanceObra,
+  type CatalogosOperacion,
+  type DevTicket,
+  type Empleado,
+  type GastoTicket,
+  type Obra,
+  type SolicitudCambio,
+  type TicketComment,
+  type TurnoCatalogo,
+  type WebUser,
 } from './types';
 import { enrichAsistencias } from './utils/analytics';
 import { LoginView } from './components/LoginView';
@@ -114,6 +118,7 @@ export default function App() {
   const [gastos, setGastos] = useState<GastoTicket[]>([]);
   const [avances, setAvances] = useState<AvanceObra[]>([]);
   const [solicitudes, setSolicitudes] = useState<SolicitudCambio[]>([]);
+  const [catalogos, setCatalogos] = useState<CatalogosOperacion>(DEFAULT_CATALOGOS_OPERACION);
   const [modulesPermissionMissing, setModulesPermissionMissing] = useState(false);
 
   useEffect(() => {
@@ -404,6 +409,43 @@ export default function App() {
       },
     );
 
+    const unsubCatalogos = onSnapshot(
+      doc(db, 'catalogos', 'operacion'),
+      (snap) => {
+        if (!snap.exists()) {
+          setCatalogos(DEFAULT_CATALOGOS_OPERACION);
+          return;
+        }
+        const data = snap.data();
+        const puestos = Array.isArray(data.puestos)
+          ? data.puestos.map((x) => String(x).trim()).filter(Boolean)
+          : [];
+        const cuadrillas = Array.isArray(data.cuadrillas)
+          ? data.cuadrillas.map((x) => String(x).trim()).filter(Boolean)
+          : [];
+        const turnos: TurnoCatalogo[] = Array.isArray(data.turnos)
+          ? data.turnos
+              .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+              .map((t, idx) => ({
+                id: String(t.id ?? `turno_${idx}`),
+                nombre: String(t.nombre ?? 'Turno'),
+                dias: String(t.dias ?? 'Lunes a Sábado'),
+                horaEntrada: String(t.horaEntrada ?? '08:00'),
+                horaSalida: String(t.horaSalida ?? '17:00'),
+              }))
+          : [];
+        setCatalogos({
+          puestos: puestos.length > 0 ? puestos : DEFAULT_CATALOGOS_OPERACION.puestos,
+          cuadrillas:
+            cuadrillas.length > 0 ? cuadrillas : DEFAULT_CATALOGOS_OPERACION.cuadrillas,
+          turnos: turnos.length > 0 ? turnos : DEFAULT_CATALOGOS_OPERACION.turnos,
+        });
+      },
+      () => {
+        setCatalogos(DEFAULT_CATALOGOS_OPERACION);
+      },
+    );
+
     return () => {
       unsubObras();
       unsubEmpleados();
@@ -413,6 +455,7 @@ export default function App() {
       unsubGastos();
       unsubAvances();
       unsubSolicitudes();
+      unsubCatalogos();
     };
   }, [user]);
 
@@ -669,7 +712,7 @@ export default function App() {
               onNavigate={selectTab}
             />
           ) : activeTab === 'obras' ? (
-            <ObrasGeofenceView user={user} obras={obras} />
+            <ObrasGeofenceView user={user} obras={obras} catalogos={catalogos} />
           ) : activeTab === 'aprobaciones' ? (
             <AprobacionesView
               user={user}
@@ -684,7 +727,12 @@ export default function App() {
               enrichedAsistencias={enrichedAsistencias}
             />
           ) : activeTab === 'rh' ? (
-            <RhModuleView empleados={empleados} obras={obras} />
+            <RhModuleView
+              user={user}
+              empleados={empleados}
+              obras={obras}
+              catalogos={catalogos}
+            />
           ) : activeTab === 'activos' ? (
             <ActivosModuleView
               activos={activos}

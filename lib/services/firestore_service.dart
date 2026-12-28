@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/activo_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
+import '../models/catalogos_operacion_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
@@ -26,6 +27,8 @@ class FirestoreService {
       _db.collection('avances_obra');
   CollectionReference<Map<String, dynamic>> get _solicitudesRef =>
       _db.collection('solicitudes_cambio');
+  CollectionReference<Map<String, dynamic>> get _catalogosRef =>
+      _db.collection('catalogos');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -459,5 +462,29 @@ class FirestoreService {
     );
 
     await _offlineSafeWrite(batch.commit());
+  }
+
+  // -------------------- CATÁLOGOS MAESTROS (TURNOS, PUESTOS, CUADRILLAS) --------------------
+
+  Stream<CatalogosOperacionModel> watchCatalogosOperacion() {
+    return _catalogosRef.doc('operacion').snapshots().map((snap) {
+      if (!snap.exists) return CatalogosOperacionModel.defaults;
+      return CatalogosOperacionModel.fromMap(snap.data());
+    });
+  }
+
+  Future<void> saveCatalogosOperacion(
+    CatalogosOperacionModel catalogos, {
+    String? actualizadoPor,
+  }) async {
+    await _offlineSafeWrite(
+      _catalogosRef
+          .doc('operacion')
+          .set(catalogos.toMap(actualizadoPor: actualizadoPor)),
+    );
+  }
+
+  Future<void> deleteObra(String obraId) async {
+    await _offlineSafeWrite(_obrasRef.doc(obraId).delete());
   }
 }

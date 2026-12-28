@@ -34,13 +34,16 @@ import {
 } from 'lucide-react';
 import { db } from '../firebase';
 import { DEMO_ACTIVOS_SEED, DEMO_GASTOS_SEED } from '../data/demoCatalogSeed';
-import type {
-  Activo,
-  AvanceObra,
-  Empleado,
-  GastoTicket,
-  Obra,
-  WebUser,
+import { CatalogosOperacionPanel } from './CatalogosOperacionPanel';
+import {
+  formatTurnoLabel,
+  type Activo,
+  type AvanceObra,
+  type CatalogosOperacion,
+  type Empleado,
+  type GastoTicket,
+  type Obra,
+  type WebUser,
 } from '../types';
 
 export type WebTab =
@@ -344,11 +347,22 @@ export function AdminHubView({
 /* ==================== 2. RECURSOS HUMANOS (RH) ==================== */
 
 interface RhModuleProps {
+  user: WebUser;
   empleados: Empleado[];
   obras: Obra[];
+  catalogos: CatalogosOperacion;
 }
 
-export function RhModuleView({ empleados, obras }: RhModuleProps) {
+function ensureWithCurrent(options: string[], current: string): string[] {
+  const clean = options.filter((o) => o.trim().length > 0);
+  if (current.trim() && !clean.includes(current.trim())) {
+    return [current.trim(), ...clean];
+  }
+  return clean;
+}
+
+export function RhModuleView({ user, empleados, obras, catalogos }: RhModuleProps) {
+  const [rhView, setRhView] = useState<'expedientes' | 'catalogos'>('expedientes');
   const [search, setSearch] = useState('');
   const [obraFilter, setObraFilter] = useState('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -357,14 +371,19 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Form states
+  const turnoLabels = useMemo(
+    () => catalogos.turnos.map((t) => formatTurnoLabel(t)),
+    [catalogos.turnos],
+  );
+
+  // Form states (strictly backed by Admin catalogs)
   const [nombre, setNombre] = useState('');
-  const [puesto, setPuesto] = useState('');
-  const [cuadrilla, setCuadrilla] = useState('');
+  const [puesto, setPuesto] = useState(catalogos.puestos[0] ?? 'Oficial Albañil');
+  const [cuadrilla, setCuadrilla] = useState(catalogos.cuadrillas[0] ?? 'Cuadrilla A');
   const [obraId, setObraId] = useState(obras[0]?.id ?? 'obra_01');
   const [telefono, setTelefono] = useState('');
   const [direccion, setDireccion] = useState('');
-  const [jornada, setJornada] = useState('Lunes a Sábado 08:00 a 17:00');
+  const [jornada, setJornada] = useState(turnoLabels[0] ?? 'Matutino · Lunes a Sábado 08:00–17:00');
   const [numeroImss, setNumeroImss] = useState('');
   const [vacaciones, setVacaciones] = useState('12');
   const [permisos, setPermisos] = useState('');
@@ -385,6 +404,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
       return (
         e.nombre.toLowerCase().includes(q) ||
         e.puesto.toLowerCase().includes(q) ||
+        e.cuadrilla.toLowerCase().includes(q) ||
         (e.numeroImss ?? '').toLowerCase().includes(q)
       );
     });
@@ -393,12 +413,12 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
   const openEditor = (emp: Empleado | null) => {
     setEditing(emp);
     setNombre(emp?.nombre ?? '');
-    setPuesto(emp?.puesto ?? '');
-    setCuadrilla(emp?.cuadrilla ?? 'Cuadrilla A');
+    setPuesto(emp?.puesto || catalogos.puestos[0] || 'Oficial Albañil');
+    setCuadrilla(emp?.cuadrilla || catalogos.cuadrillas[0] || 'Cuadrilla A');
     setObraId(emp?.obraId ?? obras[0]?.id ?? 'obra_01');
     setTelefono(emp?.telefono ?? '');
     setDireccion(emp?.direccion ?? '');
-    setJornada(emp?.jornada ?? 'Lunes a Sábado 08:00 a 17:00');
+    setJornada(emp?.jornada || turnoLabels[0] || 'Matutino · Lunes a Sábado 08:00–17:00');
     setNumeroImss(emp?.numeroImss ?? '');
     setVacaciones(String(emp?.vacacionesDisponibles ?? 12));
     setPermisos(emp?.permisosResumen ?? '');
@@ -426,8 +446,8 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
     try {
       const payload = {
         nombre: nombre.trim(),
-        puesto: puesto.trim() || 'Operario',
-        cuadrilla: cuadrilla.trim() || 'General',
+        puesto: puesto.trim() || catalogos.puestos[0] || 'Oficial Albañil',
+        cuadrilla: cuadrilla.trim() || catalogos.cuadrillas[0] || 'Cuadrilla A',
         obraId,
         activo: true,
         telefono: telefono.trim(),
@@ -459,17 +479,64 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
     }
   };
 
+  const puestoSelectOpts = useMemo(
+    () => ensureWithCurrent(catalogos.puestos, puesto),
+    [catalogos.puestos, puesto],
+  );
+  const cuadrillaSelectOpts = useMemo(
+    () => ensureWithCurrent(catalogos.cuadrillas, cuadrilla),
+    [catalogos.cuadrillas, cuadrilla],
+  );
+  const turnoSelectOpts = useMemo(
+    () => ensureWithCurrent(turnoLabels, jornada),
+    [turnoLabels, jornada],
+  );
+
   return (
     <div>
       {feedback && <div className="alert-success">{feedback}</div>}
 
+      {/* Top RH Section Switch: Expedientes | Catálogos (Turnos, Puestos, Cuadrillas, Obras) */}
+      <div className="card filter-panel">
+        <div className="preset-row" style={{ marginBottom: 0, paddingBottom: 0, borderBottom: 'none' }}>
+          <div className="preset-group" role="tablist" aria-label="Secciones de RH">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rhView === 'expedientes'}
+              className={`preset-tab ${rhView === 'expedientes' ? 'active' : ''}`}
+              onClick={() => setRhView('expedientes')}
+            >
+              Expedientes RH ({empleados.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rhView === 'catalogos'}
+              className={`preset-tab ${rhView === 'catalogos' ? 'active' : ''}`}
+              onClick={() => setRhView('catalogos')}
+            >
+              Catálogos de Obra (Turnos, Puestos, Cuadrillas, Obras)
+            </button>
+          </div>
+          {rhView === 'expedientes' && (
+            <button type="button" className="btn btn-primary" onClick={() => openEditor(null)}>
+              <Plus size={15} aria-hidden="true" /> Nuevo Colaborador
+            </button>
+          )}
+        </div>
+      </div>
+
+      {rhView === 'catalogos' ? (
+        <CatalogosOperacionPanel user={user} catalogos={catalogos} obras={obras} />
+      ) : (
       <div className="card filter-panel">
         <div className="preset-row">
           <div className="action-group">
             <input
               type="text"
               className="input input-auto"
-              placeholder="Buscar por nombre, puesto o IMSS…"
+              placeholder="Buscar por nombre, puesto, cuadrilla o IMSS…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -487,9 +554,6 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
               ))}
             </select>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => openEditor(null)}>
-            <Plus size={15} aria-hidden="true" /> Nuevo Colaborador
-          </button>
         </div>
 
         <div className="table-wrap">
@@ -592,6 +656,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
           </table>
         </div>
       </div>
+      )}
 
       {/* RH Editor Drawer */}
       {drawerOpen && (
@@ -669,23 +734,34 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
 
               <div className="form-row-2">
                 <div className="form-group">
-                  <label htmlFor="rh-puesto">Puesto</label>
-                  <input
+                  <label htmlFor="rh-puesto">Puesto (catálogo)</label>
+                  <select
                     id="rh-puesto"
                     className="input"
                     value={puesto}
                     onChange={(e) => setPuesto(e.target.value)}
-                    required
-                  />
+                  >
+                    {puestoSelectOpts.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div className="form-group">
-                  <label htmlFor="rh-cuad">Cuadrilla</label>
-                  <input
+                  <label htmlFor="rh-cuad">Cuadrilla (catálogo)</label>
+                  <select
                     id="rh-cuad"
                     className="input"
                     value={cuadrilla}
                     onChange={(e) => setCuadrilla(e.target.value)}
-                  />
+                  >
+                    {cuadrillaSelectOpts.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -724,13 +800,19 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
                   />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="rh-jornada">Jornada laboral</label>
-                  <input
+                  <label htmlFor="rh-jornada">Turno oficial (catálogo RH)</label>
+                  <select
                     id="rh-jornada"
                     className="input"
                     value={jornada}
                     onChange={(e) => setJornada(e.target.value)}
-                  />
+                  >
+                    {turnoSelectOpts.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

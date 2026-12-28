@@ -144,6 +144,13 @@ rules_version = '2';
 //    - creadoEn: string (required, 1..64)
 //    - actualizadoEn: string (required, 1..64)
 //
+// 10. Collection: catalogos/{catalogId} (e.g., catalogos/operacion)
+//    - puestos: list (required, 1..100)
+//    - cuadrillas: list (required, 1..100)
+//    - turnos: list (required, 1..40)
+//    - actualizadoEn: timestamp | ISO string (optional)
+//    - actualizadoPor: string (optional, <= 150)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -476,6 +483,18 @@ service cloud.firestore {
         && isRequiredString(data, 'actualizadoEn', 1, 64);
     }
 
+    function isValidCatalogoOperacion(data) {
+      return hasOnlyAllowedFields(data, [
+          'puestos', 'cuadrillas', 'turnos', 'actualizadoEn', 'actualizadoPor'
+        ])
+        && hasRequiredFields(data, ['puestos', 'cuadrillas', 'turnos'])
+        && data.puestos is list && data.puestos.size() >= 1 && data.puestos.size() <= 100
+        && data.cuadrillas is list && data.cuadrillas.size() >= 1 && data.cuadrillas.size() <= 100
+        && data.turnos is list && data.turnos.size() >= 1 && data.turnos.size() <= 40
+        && isOptionalDateField(data, 'actualizadoEn')
+        && isOptionalString(data, 'actualizadoPor', 150);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -591,7 +610,15 @@ service cloud.firestore {
       allow delete: if isDev();
     }
 
-    // 10. Default Deny Fallback
+    // 10. Catálogos Maestros Operativos (e.g., catalogos/operacion) - Read by signed-in; Admin-only mutations
+    match /catalogos/{catalogId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidCatalogoOperacion(request.resource.data);
+      allow update: if isAdmin() && isValidCatalogoOperacion(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 11. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

@@ -3341,5 +3341,103 @@ html[data-mode="dark"] .geo-map-streets .leaflet-tile-pane {
   }
 }
 
+/* ==================== CATÁLOGOS MAESTROS DE OPERACIÓN (RH) ==================== */
+
+.cat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cat-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cat-section > p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.cat-turno-form {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 0.7fr 0.7fr auto;
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.cat-obra-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.cat-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.cat-inline-form .input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.cat-form-btns {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+}
+
+.cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.cat-row:hover {
+  border-color: var(--color-rule);
+}
+
+.cat-edit-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+}
+
+.cat-edit-inline .input {
+  flex: 1;
+}
+
+@media (max-width: 920px) {
+  .cat-turno-form,
+  .cat-obra-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .cat-turno-form,
+  .cat-obra-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 

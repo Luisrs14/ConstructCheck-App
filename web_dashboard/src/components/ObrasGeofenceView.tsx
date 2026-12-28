@@ -17,11 +17,17 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
-import type { Obra, WebUser } from '../types';
+import {
+  formatTurnoLabel,
+  type CatalogosOperacion,
+  type Obra,
+  type WebUser,
+} from '../types';
 
 interface ObrasGeofenceViewProps {
   user: WebUser;
   obras: Obra[];
+  catalogos: CatalogosOperacion;
 }
 
 const DEFAULT_COORDS = {
@@ -38,7 +44,7 @@ const PIN_ICON = L.divIcon({
   iconAnchor: [14, 14],
 });
 
-export function ObrasGeofenceView({ user, obras }: ObrasGeofenceViewProps) {
+export function ObrasGeofenceView({ user, obras, catalogos }: ObrasGeofenceViewProps) {
   const isAdmin = user.role === 'admin';
 
   const [selectedObraId, setSelectedObraId] = useState<string>(
@@ -604,25 +610,58 @@ export function ObrasGeofenceView({ user, obras }: ObrasGeofenceViewProps) {
             </div>
           </div>
 
+          <div className="form-group">
+            <label htmlFor="geo-turno">Turno oficial (catálogo RH)</label>
+            <select
+              id="geo-turno"
+              className="input"
+              value={
+                catalogos.turnos.find(
+                  (t) => t.horaEntrada === horaEntrada && t.horaSalida === horaSalida,
+                )?.id ?? ''
+              }
+              onChange={(e) => {
+                const chosen = catalogos.turnos.find((t) => t.id === e.target.value);
+                if (chosen) {
+                  setHoraEntrada(chosen.horaEntrada);
+                  setHoraSalida(chosen.horaSalida);
+                }
+              }}
+            >
+              {!catalogos.turnos.some(
+                (t) => t.horaEntrada === horaEntrada && t.horaSalida === horaSalida,
+              ) && (
+                <option value="">
+                  Actual ({horaEntrada}–{horaSalida})
+                </option>
+              )}
+              {catalogos.turnos.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {formatTurnoLabel(t)}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="form-row-2">
             <div className="form-group">
-              <label htmlFor="geo-entrada">Hora de entrada</label>
+              <label htmlFor="geo-entrada">Entrada</label>
               <input
                 id="geo-entrada"
                 type="time"
                 className="input"
                 value={horaEntrada}
-                onChange={(e) => setHoraEntrada(e.target.value)}
+                readOnly
               />
             </div>
             <div className="form-group">
-              <label htmlFor="geo-salida">Hora de salida</label>
+              <label htmlFor="geo-salida">Salida</label>
               <input
                 id="geo-salida"
                 type="time"
                 className="input"
                 value={horaSalida}
-                onChange={(e) => setHoraSalida(e.target.value)}
+                readOnly
               />
             </div>
           </div>
