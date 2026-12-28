@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  setDoc,
   Timestamp,
   updateDoc,
 } from 'firebase/firestore';
@@ -23,6 +24,7 @@ import {
   Plus,
   Receipt,
   Smartphone,
+  Sparkles,
   Trash2,
   Truck,
   Users,
@@ -30,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
+import { DEMO_ACTIVOS_SEED, DEMO_GASTOS_SEED } from '../data/demoCatalogSeed';
 import type {
   Activo,
   AvanceObra,
@@ -790,7 +793,7 @@ export function RhModuleView({ empleados, obras }: RhModuleProps) {
 
 /* ==================== 3. ACTIVOS Y MAQUINARIA ==================== */
 
-const ASSET_CATEGORIES = ['Camioneta', 'Maquinaria Pesada', 'Equipo Menor', 'Herramienta'];
+const ASSET_CATEGORIES = ['Camioneta', 'Maquinaria', 'Herramienta'];
 const ASSET_STATUSES = ['Operativo', 'En Mantenimiento', 'Con Falla'];
 
 interface ActivosModuleProps {
@@ -811,6 +814,7 @@ export function ActivosModuleView({
   const [editing, setEditing] = useState<Activo | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [seeding, setSeeding] = useState(false);
 
   const [nombre, setNombre] = useState('');
   const [categoria, setCategoria] = useState(ASSET_CATEGORIES[0]);
@@ -821,6 +825,7 @@ export function ActivosModuleView({
   const [estado, setEstado] = useState(ASSET_STATUSES[0]);
   const [fallas, setFallas] = useState('');
   const [refacciones, setRefacciones] = useState('');
+  const [fotoBase64, setFotoBase64] = useState<string | undefined>(undefined);
 
   const obraNames = useMemo(() => new Map(obras.map((o) => [o.id, o.nombre])), [obras]);
 
@@ -840,8 +845,56 @@ export function ActivosModuleView({
     setEstado(item?.estado ?? ASSET_STATUSES[0]);
     setFallas(item?.fallasActuales ?? '');
     setRefacciones(item?.refaccionesPendientes ?? '');
+    setFotoBase64(item?.fotoBase64);
     setOpenMenuId(null);
     setDrawerOpen(true);
+  };
+
+  const handleUploadAssetPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const b64 = await compressImageFileToBase64(file, 640, 0.72);
+      setFotoBase64(b64);
+    } catch {
+      setFeedback('No se pudo procesar la fotografía del activo.');
+    }
+  };
+
+  const seedDemoActivos = async () => {
+    setSeeding(true);
+    setFeedback(null);
+    try {
+      const targetObra = obras[0]?.id ?? 'obra_01';
+      let created = 0;
+      for (const item of DEMO_ACTIVOS_SEED) {
+        if (activos.some((a) => a.id === item.id)) continue;
+        await setDoc(doc(db, 'activos', item.id), {
+          nombre: item.nombre,
+          categoria: item.categoria,
+          placasSerie: item.placasSerie,
+          obraId: targetObra,
+          responsableNombre: item.responsableNombre,
+          kilometrajeActual: item.kilometrajeActual,
+          estado: item.estado,
+          fallasActuales: item.fallasActuales,
+          refaccionesPendientes: item.refaccionesPendientes,
+          fotoBase64: item.fotoBase64,
+          historial: [],
+          actualizadoEn: Timestamp.now(),
+        });
+        created++;
+      }
+      setFeedback(
+        created > 0
+          ? `Se cargaron ${created} activos de prueba con ilustraciones técnicas.`
+          : 'Los 7 activos de prueba ya estaban cargados.',
+      );
+    } catch {
+      setFeedback('Error de permisos en Firestore al cargar activos de prueba.');
+    } finally {
+      setSeeding(false);
+    }
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -859,6 +912,7 @@ export function ActivosModuleView({
       estado,
       fallasActuales: fallas.trim(),
       refaccionesPendientes: refacciones.trim(),
+      ...(fotoBase64 ? { fotoBase64 } : {}),
       actualizadoEn: Timestamp.now(),
     };
     try {
@@ -924,9 +978,22 @@ export function ActivosModuleView({
               </button>
             ))}
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => openEditor(null)}>
-            <Plus size={15} aria-hidden="true" /> Nuevo Activo
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {activos.length < 7 && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={seeding}
+                onClick={() => void seedDemoActivos()}
+              >
+                <Sparkles size={15} aria-hidden="true" />
+                {seeding ? 'Cargando…' : 'Cargar 7 ejemplos con fotos'}
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={() => openEditor(null)}>
+              <Plus size={15} aria-hidden="true" /> Nuevo Activo
+            </button>
+          </div>
         </div>
 
         <div className="table-wrap">
@@ -946,15 +1013,50 @@ export function ActivosModuleView({
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="cell-empty">
-                    Sin activos registrados. Usa “Nuevo Activo” para registrar camionetas o maquinaria.
+                    Sin activos registrados. Usa “Cargar 7 ejemplos con fotos” o “Nuevo Activo”.
                   </td>
                 </tr>
               ) : (
-                filtered.map((a) => (
+                filtered.map((a) => {
+                  const thumb = toImgSrc(a.fotoBase64);
+                  return (
                   <tr key={a.id} className="row-clickable" onClick={() => openEditor(a)}>
                     <td>
-                      <div className="cell-strong">{a.nombre}</div>
-                      <div className="cell-muted">{a.categoria}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={a.nombre}
+                            style={{
+                              width: 46,
+                              height: 46,
+                              borderRadius: 10,
+                              objectFit: 'cover',
+                              border: '1px solid var(--border-subtle)',
+                              background: '#F8F9FA',
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: 46,
+                              height: 46,
+                              borderRadius: 10,
+                              display: 'grid',
+                              placeItems: 'center',
+                              background: 'var(--well-bg)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Truck size={18} aria-hidden="true" />
+                          </div>
+                        )}
+                        <div>
+                          <div className="cell-strong">{a.nombre}</div>
+                          <div className="cell-muted">{a.categoria}</div>
+                        </div>
+                      </div>
                     </td>
                     <td className="cell-nowrap">
                       <span className="mono-code">{a.placasSerie || 'S/N'}</span>
@@ -1028,7 +1130,8 @@ export function ActivosModuleView({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1059,6 +1162,46 @@ export function ActivosModuleView({
             </div>
 
             <form className="slide-body" onSubmit={handleSave}>
+              <div className="form-group">
+                <label htmlFor="ac-foto">Fotografía del activo / maquinaria</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {toImgSrc(fotoBase64) ? (
+                    <img
+                      src={toImgSrc(fotoBase64)!}
+                      alt={nombre || 'Vista previa'}
+                      style={{
+                        width: 68,
+                        height: 68,
+                        borderRadius: 12,
+                        objectFit: 'cover',
+                        border: '1px solid var(--border-subtle)',
+                        background: '#F8F9FA',
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 68,
+                        height: 68,
+                        borderRadius: 12,
+                        display: 'grid',
+                        placeItems: 'center',
+                        background: 'var(--well-bg)',
+                      }}
+                    >
+                      <Camera size={20} aria-hidden="true" />
+                    </div>
+                  )}
+                  <input
+                    id="ac-foto"
+                    type="file"
+                    accept="image/*"
+                    className="input"
+                    onChange={(e) => void handleUploadAssetPhoto(e)}
+                  />
+                </div>
+              </div>
+
               <div className="form-group">
                 <label htmlFor="ac-nom">Nombre del activo</label>
                 <input
@@ -1218,6 +1361,7 @@ export function GastosModuleView({
   const [newDrawerOpen, setNewDrawerOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [seeding, setSeeding] = useState(false);
 
   // New ticket fields
   const [empId, setEmpId] = useState(empleados[0]?.id ?? '');
@@ -1245,6 +1389,44 @@ export function GastosModuleView({
       aprobMonto: aprobados.reduce((a, g) => a + g.monto, 0),
     };
   }, [gastos]);
+
+  const seedDemoGastos = async () => {
+    setSeeding(true);
+    setFeedback(null);
+    try {
+      const targetObra = obras[0]?.id ?? 'obra_01';
+      let created = 0;
+      const nowMs = Date.now();
+      for (let i = 0; i < DEMO_GASTOS_SEED.length; i++) {
+        const item = DEMO_GASTOS_SEED[i];
+        if (gastos.some((g) => g.id === item.id)) continue;
+        await setDoc(doc(db, 'gastos_tickets', item.id), {
+          empleadoId: item.empleadoId,
+          empleadoNombre: item.empleadoNombre,
+          obraId: targetObra,
+          concepto: item.concepto,
+          categoria: item.categoria,
+          monto: item.monto,
+          requiereFactura: item.requiereFactura,
+          rfcFactura: item.rfcFactura,
+          estado: item.estado,
+          ...(item.notaAdmin ? { notaAdmin: item.notaAdmin } : {}),
+          fotoTicketBase64: item.fotoTicketBase64,
+          fecha: Timestamp.fromMillis(nowMs - i * 8 * 3600 * 1000),
+        });
+        created++;
+      }
+      setFeedback(
+        created > 0
+          ? `Se cargaron ${created} tickets de obra de prueba con ilustraciones.`
+          : 'Los 7 tickets de prueba ya estaban cargados.',
+      );
+    } catch {
+      setFeedback('Error de permisos en Firestore al cargar tickets de prueba.');
+    } finally {
+      setSeeding(false);
+    }
+  };
 
   const updateTicketStatus = async (item: GastoTicket, estado: string, nota?: string) => {
     setOpenMenuId(null);
@@ -1364,13 +1546,26 @@ export function GastosModuleView({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setNewDrawerOpen(true)}
-          >
-            <Plus size={15} aria-hidden="true" /> Registrar Ticket
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {gastos.length < 7 && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={seeding}
+                onClick={() => void seedDemoGastos()}
+              >
+                <Sparkles size={15} aria-hidden="true" />
+                {seeding ? 'Cargando…' : 'Cargar 7 ejemplos con tickets'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setNewDrawerOpen(true)}
+            >
+              <Plus size={15} aria-hidden="true" /> Registrar Ticket
+            </button>
+          </div>
         </div>
 
         <div className="table-wrap">

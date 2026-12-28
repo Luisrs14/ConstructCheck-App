@@ -69,6 +69,8 @@ rules_version = '2';
 //    - tipo: string (required, immutable, 'OBRA_CONFIG' | 'EMPLEADO_CREAR' | 'EMPLEADO_EDITAR' | 'EMPLEADO_BIOMETRIA')
 //    - estado: string (required, 'PENDIENTE' on create; Admin updates to 'APROBADA' | 'RECHAZADA' | 'APROBADO' | 'RECHAZADO')
 //    - obraId: string (required, immutable, 1..100)
+//    - targetId: string (optional, <= 100)
+//    - datosAnteriores: map (optional, <= 40 keys)
 //    - datosPropuestos: map (required, immutable, <= 40 keys)
 //    - resueltoPor: null on create; string (optional, <= 150) on Admin resolution
 //    - Optional metadata fields (solicitadoPor, empleadoId, motivo, etc., capped at <= 25 total keys)
@@ -84,6 +86,7 @@ rules_version = '2';
 //    - estado: string (required, 'Operativo' | 'En Mantenimiento' | 'Con Falla')
 //    - fallasActuales: string (optional, <= 1000)
 //    - refaccionesPendientes: string (optional, <= 1000)
+//    - fotoBase64: string (optional, <= 750000)
 //    - historial: list (optional, <= 200)
 //    - actualizadoEn: timestamp | ISO string (required)
 //    - id: string (optional, <= 100)
@@ -333,7 +336,9 @@ service cloud.firestore {
         && data.estado in ['PENDIENTE', 'APROBADA', 'RECHAZADA', 'APROBADO', 'RECHAZADO']
         && isRequiredString(data, 'obraId', 1, 100)
         && data.datosPropuestos is map && data.datosPropuestos.keys().size() <= 40
+        && isOptionalMap(data, 'datosAnteriores', 40)
         && isOptionalMap(data, 'datosActuales', 40)
+        && isOptionalString(data, 'targetId', 100)
         && isOptionalString(data, 'empleadoId', 100)
         && isOptionalString(data, 'empleadoNombre', 150)
         && isOptionalString(data, 'obraNombre', 200)
@@ -357,7 +362,7 @@ service cloud.firestore {
           'id', 'nombre', 'categoria', 'placasSerie', 'obraId',
           'responsableId', 'responsableNombre', 'kilometrajeActual',
           'estado', 'fallasActuales', 'refaccionesPendientes',
-          'historial', 'actualizadoEn'
+          'fotoBase64', 'historial', 'actualizadoEn'
         ])
         && hasRequiredFields(data, [
           'nombre', 'categoria', 'obraId', 'kilometrajeActual', 'estado', 'actualizadoEn'
@@ -373,6 +378,7 @@ service cloud.firestore {
         && data.estado in ['Operativo', 'En Mantenimiento', 'Con Falla']
         && isOptionalString(data, 'fallasActuales', 1000)
         && isOptionalString(data, 'refaccionesPendientes', 1000)
+        && isOptionalString(data, 'fotoBase64', 750000)
         && isOptionalList(data, 'historial', 200)
         && isValidDateField(data, 'actualizadoEn');
     }

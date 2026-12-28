@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/user_role.dart';
 import '../providers/app_provider.dart';
@@ -10,9 +11,11 @@ import 'network_status_badge.dart';
 import 'smooth_segmented_control.dart';
 
 /// Minimalist Side Panel (Drawer) integrated with Cosmic Light / Hallmark Dusk.
-/// - Theme switcher (smooth sliding pill)
-/// - Active site, GPS refresh & sync
-/// - Minimalist Logout button (only when authenticated, no redundant navigation section)
+/// Zero redundant actions already available on user screens:
+/// - Clean header showing ONLY app name + clean role name (Trabajador / Supervisor / Administrador), no X button
+/// - Global visual theme switcher (Cosmic Light / Dusk)
+/// - Unique utility: "Cómo llegar a la obra" (opens site coordinates in Maps) + active site selector if >1 sites
+/// - Minimalist Logout button (only when authenticated)
 /// - Fixed global "Opciones de prueba" toggle pinned at the bottom for every profile
 class AppSidePanel extends StatelessWidget {
   final String currentRoute;
@@ -31,16 +34,15 @@ class AppSidePanel extends StatelessWidget {
     router.go('/');
   }
 
-  Future<void> _handleSync(BuildContext context) async {
-    final provider = context.read<AppProvider>();
-    final messenger = ScaffoldMessenger.of(context);
-    final res = await provider.sincronizarAhora();
-    messenger.showSnackBar(
-      SnackBar(
-        backgroundColor: res.success ? AppTheme.bsSuccess : AppTheme.bsWarning,
-        content: Text(res.message),
-      ),
+  Future<void> _openSiteDirections(
+    BuildContext context,
+    double lat,
+    double lng,
+  ) async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/search/?api=1&query=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}',
     );
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -48,12 +50,10 @@ class AppSidePanel extends StatelessWidget {
     final provider = context.watch<AppProvider>();
     final role = provider.currentRole;
     final obra = provider.activeObra;
-    final bool hasGps = provider.distanceToActiveObraMeters != null;
-    final bool gpsOk = provider.isWithinGeofence && hasGps;
     final bool isDusk = provider.isDuskTheme;
 
     return Drawer(
-      width: 304,
+      width: 296,
       backgroundColor: AppTheme.cardBg,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
@@ -65,11 +65,11 @@ class AppSidePanel extends StatelessWidget {
       child: SafeArea(
         child: Column(
           children: [
-            // Compact Brand Header
+            // Clean Brand Header: App Name + Role Name only (no email, no login method, no X button)
             Container(
               width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              padding: const EdgeInsets.all(15),
+              margin: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: isDusk ? AppTheme.wellBg : AppTheme.bsDark,
                 borderRadius: BorderRadius.circular(18),
@@ -108,22 +108,10 @@ class AppSidePanel extends StatelessWidget {
                             color: isDusk
                                 ? AppTheme.textPrimary
                                 : AppTheme.inkOnDark,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
                             letterSpacing: -0.3,
                           ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Cerrar',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: Icon(
-                          Icons.close_rounded,
-                          color: isDusk
-                              ? AppTheme.textSecondary
-                              : AppTheme.inkOnDark.withValues(alpha: 0.75),
-                          size: 20,
                         ),
                       ),
                     ],
@@ -156,20 +144,18 @@ class AppSidePanel extends StatelessWidget {
                                     ? AppTheme.bsAccent
                                     : AppTheme.inkOnDark,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 7),
                               Expanded(
                                 child: Text(
-                                  role == UserRole.kiosco
-                                      ? 'Trabajador'
-                                      : provider.currentIdentity,
+                                  role.label,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: isDusk
                                         ? AppTheme.textPrimary
                                         : AppTheme.inkOnDark,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
@@ -177,18 +163,21 @@ class AppSidePanel extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      NetworkStatusBadge(
-                        isOnline: provider.isOnline,
-                        pendingCount: provider.pendingSyncCount,
-                      ),
+                      if (!provider.isOnline ||
+                          provider.pendingSyncCount > 0) ...[
+                        const SizedBox(width: 8),
+                        NetworkStatusBadge(
+                          isOnline: provider.isOnline,
+                          pendingCount: provider.pendingSyncCount,
+                        ),
+                      ],
                     ],
                   ),
                 ],
               ),
             ),
 
-            // Scrollable Options
+            // Non-redundant global utilities only
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
@@ -213,152 +202,93 @@ class AppSidePanel extends StatelessWidget {
 
                   const SizedBox(height: 18),
 
-                  const _SectionLabel(label: 'OBRA Y UBICACIÓN'),
+                  const _SectionLabel(label: 'UTILIDADES'),
                   const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceBg,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.apartment_rounded,
-                              size: 17,
-                              color: AppTheme.textPrimary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                obra.nombre,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                            ),
-                            BsBadge(
-                              text: gpsOk
-                                  ? 'GPS OK'
-                                  : hasGps
-                                      ? 'Fuera radio'
-                                      : 'Sin GPS',
-                              variant: gpsOk
-                                  ? BsVariant.success
-                                  : hasGps
-                                      ? BsVariant.danger
-                                      : BsVariant.warning,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${obra.horaEntrada}–${obra.horaSalida} · ${provider.empleadosObraActiva.length} activos',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                        if (provider.obras.length > 1) ...[
-                          const SizedBox(height: 10),
-                          DropdownButtonFormField<String>(
-                            initialValue: obra.id,
-                            isDense: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Obra activa',
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
-                              ),
-                            ),
-                            items: provider.obras
-                                .map(
-                                  (o) => DropdownMenuItem(
-                                    value: o.id,
-                                    child: Text(
-                                      o.nombre,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) provider.setActiveObra(val);
-                            },
-                          ),
-                        ],
-                        if (provider.isTestMode) ...[
-                          const SizedBox(height: 8),
-                          const Divider(),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.gps_fixed_rounded,
-                                size: 17,
-                                color: AppTheme.bsWarning,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Simular GPS en Obra',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              Switch.adaptive(
-                                value: provider.simulateGpsInObra,
-                                activeTrackColor: AppTheme.bsAccent,
-                                onChanged: provider.toggleSimulateGps,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
+                  // Unique feature not present on normal screens: 1-tap navigation directions to site
                   _PanelActionRow(
-                    icon: Icons.my_location_rounded,
+                    icon: Icons.directions_outlined,
                     iconColor: AppTheme.bsAccent,
-                    title: provider.isRefreshingLocation
-                        ? 'Actualizando GPS…'
-                        : 'Actualizar GPS',
-                    trailingText: hasGps
-                        ? '${provider.distanceToActiveObraMeters!.toStringAsFixed(0)} m'
-                        : null,
-                    onTap: provider.isRefreshingLocation
-                        ? null
-                        : () => provider.refreshLocation(),
-                  ),
-                  _PanelActionRow(
-                    icon: Icons.sync_rounded,
-                    iconColor: provider.pendingSyncCount > 0
-                        ? AppTheme.bsWarning
-                        : AppTheme.bsInfo,
-                    title: provider.isSyncing
-                        ? 'Sincronizando…'
-                        : 'Sincronizar',
-                    trailingText: provider.pendingSyncCount > 0
-                        ? '${provider.pendingSyncCount}'
-                        : null,
-                    onTap: provider.isSyncing ? null : () => _handleSync(context),
+                    title: 'Cómo llegar a la obra',
+                    subtitle: obra.nombre,
+                    onTap: () => _openSiteDirections(
+                      context,
+                      obra.latitud,
+                      obra.longitud,
+                    ),
                   ),
 
-                  // Minimalist Logout button (only when a privileged session is active)
+                  if (provider.obras.length > 1) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: obra.id,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Obra activa',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      items: provider.obras
+                          .map(
+                            (o) => DropdownMenuItem(
+                              value: o.id,
+                              child: Text(
+                                o.nombre,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) provider.setActiveObra(val);
+                      },
+                    ),
+                  ],
+
+                  if (provider.isTestMode) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.gps_fixed_rounded,
+                            size: 17,
+                            color: AppTheme.bsWarning,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Simular GPS en Obra',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Switch.adaptive(
+                            value: provider.simulateGpsInObra,
+                            activeTrackColor: AppTheme.bsAccent,
+                            onChanged: provider.toggleSimulateGps,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Minimalist Logout button (only when authenticated)
                   if (role != UserRole.kiosco) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     const Divider(),
                     const SizedBox(height: 10),
                     TactileScale(
@@ -440,7 +370,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.8.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v2.9.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,
@@ -484,59 +414,72 @@ class _PanelActionRow extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
   final String title;
-  final String? trailingText;
+  final String? subtitle;
   final VoidCallback? onTap;
 
   const _PanelActionRow({
     required this.icon,
     required this.iconColor,
     required this.title,
-    this.trailingText,
+    this.subtitle,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: TactileScale(
-        pressedScale: 0.985,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.13),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 17, color: iconColor),
+    return TactileScale(
+      pressedScale: 0.985,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceBg,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: AppTheme.borderSubtle),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.circular(10),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimary,
+              child: Icon(icon, size: 18, color: iconColor),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
                   ),
-                ),
+                  if (subtitle != null && subtitle!.isNotEmpty)
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                ],
               ),
-              if (trailingText != null)
-                Text(
-                  trailingText!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-            ],
-          ),
+            ),
+            Icon(
+              Icons.open_in_new_rounded,
+              size: 16,
+              color: AppTheme.textSecondary,
+            ),
+          ],
         ),
       ),
     );

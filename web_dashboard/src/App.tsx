@@ -289,6 +289,8 @@ export default function App() {
                 typeof data.refaccionesPendientes === 'string'
                   ? data.refaccionesPendientes
                   : undefined,
+              fotoBase64:
+                typeof data.fotoBase64 === 'string' ? data.fotoBase64 : undefined,
               actualizadoEn: parseFirestoreDate(data.actualizadoEn),
             };
           })

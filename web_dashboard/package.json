@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "sync:sprints": "node scripts/generate-sprint-sync.mjs",
+    "prebuild": "npm run sync:sprints",
     "build": "tsc -b && vite build",
-    "sync:preview": "node scripts/sync-flutter-preview.mjs",
-    "build:preview": "node scripts/sync-flutter-preview.mjs --build",
+    "sync:preview": "node scripts/sync-flutter-preview.mjs && npm run sync:sprints",
+    "build:preview": "node scripts/sync-flutter-preview.mjs --build && npm run sync:sprints",
     "build:with-preview": "npm run build:preview && npm run build",
     "preview": "vite preview"
   },

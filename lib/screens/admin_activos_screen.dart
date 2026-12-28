@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -6,8 +7,9 @@ import '../models/activo_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
+import '../widgets/quick_photo_sheet.dart';
 
-/// Módulo B: Activos y Maquinaria (camionetas, maquinaria, kilometraje, fallas, refacciones)
+/// Módulo B: Activos y Maquinaria (camionetas, maquinaria, kilometraje, fallas, refacciones y fotografías)
 class AdminActivosScreen extends StatefulWidget {
   const AdminActivosScreen({super.key});
 
@@ -18,6 +20,79 @@ class AdminActivosScreen extends StatefulWidget {
 class _AdminActivosScreenState extends State<AdminActivosScreen> {
   static const _categorias = ['Camioneta', 'Maquinaria', 'Herramienta'];
   static const _estados = ['Operativo', 'En Mantenimiento', 'Con Falla'];
+
+  bool _seeding = false;
+
+  Future<void> _cargarDemo() async {
+    if (_seeding) return;
+    setState(() => _seeding = true);
+    try {
+      final count = await context.read<AppProvider>().cargarActivosDemo();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.bsSuccess,
+          content: Text(
+            count > 0
+                ? 'Se cargaron $count activos de prueba con ilustraciones.'
+                : 'Los 7 activos de prueba ya estaban cargados.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.bsDanger,
+            content: Text('No se pudieron cargar los datos de prueba: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _seeding = false);
+    }
+  }
+
+  void _verFoto(BuildContext context, ActivoModel a) {
+    if (a.fotoBase64 == null || a.fotoBase64!.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: AppTheme.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                a.nombre,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(
+                  base64Decode(a.fotoBase64!),
+                  fit: BoxFit.contain,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cerrar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _openActivoEditor(BuildContext context, {ActivoModel? existing}) async {
     final provider = context.read<AppProvider>();
@@ -39,6 +114,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
     String obraId = existing?.obraId ??
         (obras.isNotEmpty ? obras.first.id : provider.activeObra.id);
     String? respId = existing?.responsableId;
+    String? fotoBase64 = existing?.fotoBase64;
     bool saving = false;
 
     await showModalBottomSheet<void>(
@@ -68,6 +144,57 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                     fontWeight: FontWeight.w700,
                     color: AppTheme.textPrimary,
                   ),
+                ),
+                const SizedBox(height: 12),
+                // Photo preview + camera capture
+                Row(
+                  children: [
+                    if (fotoBase64 != null && fotoBase64!.isNotEmpty)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.memory(
+                          base64Decode(fotoBase64!),
+                          width: 60,
+                          height: 60,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    else
+                      Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(
+                          color: AppTheme.wellBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.local_shipping_outlined,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final captured = await showModalBottomSheet<String?>(
+                            context: ctx,
+                            isScrollControlled: true,
+                            builder: (_) => const QuickPhotoSheet(
+                              title: 'Fotografía del activo / maquinaria',
+                              preferBackCamera: true,
+                            ),
+                          );
+                          if (captured != null) {
+                            setModalState(() => fotoBase64 = captured);
+                          }
+                        },
+                        icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                        label: Text(
+                          fotoBase64 == null ? 'Tomar fotografía' : 'Cambiar fotografía',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -194,6 +321,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                             estado: estado,
                             fallasActuales: fallasCtrl.text.trim(),
                             refaccionesPendientes: refaccionesCtrl.text.trim(),
+                            fotoBase64: fotoBase64,
                             historial: existing?.historial ?? const [],
                             actualizadoEn: DateTime.now(),
                           );
@@ -222,6 +350,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
     final activos = provider.activos;
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
@@ -242,6 +371,18 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
           ),
         ),
         actions: [
+          if (activos.length < 7)
+            IconButton(
+              tooltip: 'Cargar 7 ejemplos con fotos',
+              icon: _seeding
+                  ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome_outlined),
+              onPressed: _seeding ? null : _cargarDemo,
+            ),
           IconButton(
             tooltip: 'Registrar activo',
             icon: const Icon(Icons.add_rounded),
@@ -270,17 +411,21 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                         color: AppTheme.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Registra camionetas, maquinaria y equipo para controlar kilometraje, fallas y refacciones.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-                    ),
                     const SizedBox(height: 16),
                     ElevatedButton.icon(
+                      onPressed: _seeding ? null : _cargarDemo,
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: Text(
+                        _seeding
+                            ? 'Cargando catálogo…'
+                            : 'Cargar 7 activos de prueba',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
                       onPressed: () => _openActivoEditor(context),
                       icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Registrar primer activo'),
+                      label: const Text('Registrar manualmente'),
                     ),
                   ],
                 ),
@@ -305,7 +450,24 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (a.fotoBase64 != null &&
+                              a.fotoBase64!.isNotEmpty) ...[
+                            GestureDetector(
+                              onTap: () => _verFoto(context, a),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(11),
+                                child: Image.memory(
+                                  base64Decode(a.fotoBase64!),
+                                  width: 62,
+                                  height: 62,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -313,30 +475,33 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                                 Text(
                                   a.nombre,
                                   style: TextStyle(
-                                    fontSize: 15.5,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.textPrimary,
                                   ),
                                 ),
                                 Text(
-                                  '${a.categoria}, ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
+                                  '${a.categoria} · ${a.placasSerie.isEmpty ? 'Sin serie' : a.placasSerie}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: AppTheme.textSecondary,
                                   ),
                                 ),
+                                const SizedBox(height: 6),
+                                BsBadge(text: a.estado, variant: statusVariant),
                               ],
                             ),
                           ),
-                          BsBadge(text: a.estado, variant: statusVariant),
                           IconButton(
                             tooltip: 'Editar activo',
+                            visualDensity: VisualDensity.compact,
                             icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () => _openActivoEditor(context, existing: a),
+                            onPressed: () =>
+                                _openActivoEditor(context, existing: a),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,

@@ -13,6 +13,7 @@ import '../widgets/app_side_panel.dart';
 import '../widgets/attendance_status_board.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
+import '../widgets/geofence_map_picker.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 import '../widgets/smooth_segmented_control.dart';
@@ -1001,11 +1002,27 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                   onChanged: (val) => setState(() => _radioMetros = val),
                 ),
                 const SizedBox(height: 8),
+                GeofenceMapPicker(
+                  latitude: double.tryParse(_latCtrl.text.trim()) ??
+                      approvedObra.latitud,
+                  longitude: double.tryParse(_lngCtrl.text.trim()) ??
+                      approvedObra.longitud,
+                  radiusMeters: _radioMetros,
+                  onUseCurrentGps: _usarUbicacionActual,
+                  onLocationSelected: (lat, lng) {
+                    setState(() {
+                      _latCtrl.text = lat.toStringAsFixed(6);
+                      _lngCtrl.text = lng.toStringAsFixed(6);
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: _latCtrl,
+                        onChanged: (_) => setState(() {}),
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                           signed: true,
@@ -1017,6 +1034,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                     Expanded(
                       child: TextField(
                         controller: _lngCtrl,
+                        onChanged: (_) => setState(() {}),
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                           signed: true,

@@ -49,6 +49,7 @@ export interface Activo {
   estado: string;
   fallasActuales?: string;
   refaccionesPendientes?: string;
+  fotoBase64?: string;
   actualizadoEn: Date;
 }
 

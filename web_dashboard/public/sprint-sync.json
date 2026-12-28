@@ -1,0 +1,823 @@
+{
+  "appVersion": "2.9.0+23",
+  "shortVersion": "v2.9.0",
+  "commit": "7b59b0c",
+  "branch": "main",
+  "generatedAt": "2026-12-28T05:01:43.152Z",
+  "healthScore": 100,
+  "detectedFeatures": [
+    {
+      "id": "f_smooth",
+      "label": "Transiciones smooth + Dual-Mode Light/Dusk",
+      "done": true,
+      "module": "App Móvil (Flutter)"
+    },
+    {
+      "id": "f_sup",
+      "label": "Rol Supervisor + RBAC 1:1 + cierre automático",
+      "done": true,
+      "module": "Seguridad / Auth"
+    },
+    {
+      "id": "f_aprob",
+      "label": "Aprobación Supervisor → Admin (App + Web)",
+      "done": true,
+      "module": "App + Web"
+    },
+    {
+      "id": "f_sem",
+      "label": "Asistencias semáforo por trabajador",
+      "done": true,
+      "module": "App Móvil (Flutter)"
+    },
+    {
+      "id": "f_rules",
+      "label": "Reglas Firestore versionadas (firestore.rules)",
+      "done": true,
+      "module": "Firebase y Seguridad"
+    },
+    {
+      "id": "f_emu",
+      "label": "Emulador Android aislado en 1 toque",
+      "done": true,
+      "module": "Dashboard Web (React)"
+    },
+    {
+      "id": "f_map",
+      "label": "Mapa interactivo embebido para geocerca",
+      "done": true,
+      "module": "Geocerca GPS"
+    },
+    {
+      "id": "f_demo",
+      "label": "Catálogo ilustrado (7 Activos + 7 Gastos)",
+      "done": true,
+      "module": "App + Web"
+    }
+  ],
+  "recentCommits": [
+    {
+      "hash": "7b59b0c",
+      "date": "2026-12-28",
+      "message": "fix(v2.8.1): isolate Web Emulator sessions from FirebaseAuth and add 1-tap role preview buttons",
+      "scope": "Web + App"
+    },
+    {
+      "hash": "4ca47f8",
+      "date": "2026-12-28",
+      "message": "feat(v2.8.0): smooth transitions, Supervisor rename, auto-logout, approval workflow, traffic-light attendance board, button dedup, firestore.rules, and CI fix",
+      "scope": "Firebase"
+    },
+    {
+      "hash": "d67f478",
+      "date": "2026-12-28",
+      "message": "chore(v2.7.1): single hamburger trigger for side panel on Home index and fixed global test-mode toggle in AppSidePanel",
+      "scope": "App Móvil"
+    },
+    {
+      "hash": "9d286dc",
+      "date": "2026-12-28",
+      "message": "feat(v2.7.0): strict 1:1 profile RBAC, production mode default with test-mode toggle, unified Login Index, Check-In carousel, and minimalist Capataz redesign",
+      "scope": "App Móvil"
+    },
+    {
+      "hash": "7ac6c32",
+      "date": "2026-12-27",
+      "message": "feat(dev): add live Android Emulator preview module (Flutter Web) and automated Firebase Hosting deploy workflow",
+      "scope": "Web + App"
+    },
+    {
+      "hash": "584620b",
+      "date": "2026-12-27",
+      "message": "feat(v2.6.0): dynamic minimalist Home index, side panel for theme/session options, and keyboard-safe logout/action bars",
+      "scope": "App Móvil"
+    },
+    {
+      "hash": "5b2dcec",
+      "date": "2026-12-27",
+      "message": "feat(v2.5.0): unslop UI rules from 3.mp4 + dual theme Cosmic Light / Hallmark Dusk on Web & Mobile",
+      "scope": "Web + App"
+    },
+    {
+      "hash": "dfc13b4",
+      "date": "2026-12-26",
+      "message": "feat(v2.4.0): Admin Modules Hub (RH, Activos, Gastos, Avances), minimal Home index, ReUI SprintsStudio & remove visible UVM",
+      "scope": "Web + App"
+    },
+    {
+      "hash": "5b68582",
+      "date": "2026-12-26",
+      "message": "feat(web): add Dev-only Sprints & SDLC Studio with 6 engineering stages and AI proposals",
+      "scope": "Web + App"
+    },
+    {
+      "hash": "a69685a",
+      "date": "2026-12-26",
+      "message": "feat(v2.3.0): modern Hallmark Ink + ReUI + Bento Grid + micro-interactions redesign (0 FAIL, 0 WARN)",
+      "scope": "App Móvil"
+    }
+  ],
+  "aiDigest": {
+    "resumenEjecutivo": "ConstructCheck v2.9.0 cuenta con 8/8 capacidades clave verificadas entre App Móvil, Dashboard Web y Firestore Rules.",
+    "eficiencia": "Se consolidaron los sprints en bloques cortos de 2 a 3 historias concretas (máx. 8 pts) para eliminar ruido y acelerar el seguimiento.",
+    "siguientePaso": "Desplegar v2.9.0 con Firebase CLI (hosting + firestore:rules) y configurar FIREBASE_TOKEN en GitHub Actions para cero deploys manuales.",
+    "alertas": [
+      "Mantener tareas nuevas en <= 5 pts para entregas diarias verificables en el emulador.",
+      "Agregar FIREBASE_TOKEN en GitHub Secrets activará el auto-despliegue tras cada push a main."
+    ]
+  },
+  "autoSprints": [
+    {
+      "id": "sprint_01_core",
+      "nombre": "Sprint 1 · Núcleo Biométrico y Portal Web",
+      "objetivo": "Asistencia facial 3D offline-first, geocerca GPS y dashboard analítico con exportación Excel.",
+      "versionMeta": "v2.5.0",
+      "estado": "Completado",
+      "fechaInicio": "2026-12-01",
+      "fechaFin": "2026-12-25",
+      "creadoEn": "2026-12-01T08:00:00.000Z",
+      "actualizadoEn": "2026-12-28T05:01:43.152Z",
+      "items": [
+        {
+          "id": "auto_cc_101",
+          "codigo": "CC-101",
+          "titulo": "Motor biométrico 3D (5 vistas + reto direccional + malla 468)",
+          "modulo": "Biometría Facial",
+          "prioridad": "Crítica",
+          "puntos": 8,
+          "origen": "Luis",
+          "versionObjetivo": "v2.2.0",
+          "requisitosResumen": "Anti-suplantación 3D en vivo con contingencia auditada de 60 s.",
+          "criteriosAceptacion": "Match 1:1 verificado en dispositivo físico con foto evidencia en contingencia.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Verificado en producción.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Verificado en producción.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Verificado en producción.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Verificado en producción.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Verificado en producción.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Completado",
+              "responsable": "Luis",
+              "notas": "Verificado en producción.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-01T08:00:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        },
+        {
+          "id": "auto_cc_102",
+          "codigo": "CC-102",
+          "titulo": "Suite modular Admin (RH, Activos, Gastos, Avances y Excel 5 hojas)",
+          "modulo": "App + Web",
+          "prioridad": "Alta",
+          "puntos": 8,
+          "origen": "Luis",
+          "versionObjetivo": "v2.5.0",
+          "requisitosResumen": "Módulos conectados en tiempo real entre móvil y portal web.",
+          "criteriosAceptacion": "CRUD completo sincronizado en Firestore con tema Cosmic Light / Dusk.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Desplegado en App y Web.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Desplegado en App y Web.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Desplegado en App y Web.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Desplegado en App y Web.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Desplegado en App y Web.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Completado",
+              "responsable": "Luis",
+              "notas": "Desplegado en App y Web.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-10T08:00:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        }
+      ]
+    },
+    {
+      "id": "sprint_02_ux_rbac",
+      "nombre": "Sprint 2 · UX Producción, Aprobaciones y Emulador",
+      "objetivo": "Interfaz limpia de producción, rol Supervisor, flujo de aprobación Admin, asistencias semáforo y Emulador Web.",
+      "versionMeta": "v2.8.1",
+      "estado": "Completado",
+      "fechaInicio": "2026-12-26",
+      "fechaFin": "2026-12-28",
+      "creadoEn": "2026-12-26T08:00:00.000Z",
+      "actualizadoEn": "2026-12-28T05:01:43.152Z",
+      "items": [
+        {
+          "id": "auto_cc_201",
+          "codigo": "CC-201",
+          "titulo": "RBAC 1:1 estricto, rol Supervisor y cierre automático de sesión",
+          "modulo": "Firebase y Seguridad",
+          "prioridad": "Crítica",
+          "puntos": 5,
+          "origen": "Luis",
+          "versionObjetivo": "v2.8.0",
+          "requisitosResumen": "Cada perfil entra solo a su espacio y cerrar o cambiar perfil cierra sesión.",
+          "criteriosAceptacion": "0 menciones de Capataz; pruebas unitarias RBAC en verde.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Detectado automáticamente en repositorio.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado automáticamente en repositorio.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado automáticamente en repositorio.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado automáticamente en repositorio.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Detectado automáticamente en repositorio.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Completado",
+              "responsable": "Luis",
+              "notas": "Detectado automáticamente en repositorio.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-26T09:00:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        },
+        {
+          "id": "auto_cc_202",
+          "codigo": "CC-202",
+          "titulo": "Flujo de aprobación Supervisor → Admin + Asistencias Semáforo",
+          "modulo": "App + Web",
+          "prioridad": "Crítica",
+          "puntos": 8,
+          "origen": "Luis",
+          "versionObjetivo": "v2.8.0",
+          "requisitosResumen": "Cambios de obra/personal pasan por solicitudes_cambio; tablero verde/naranja/rojo por trabajador.",
+          "criteriosAceptacion": "Aprobación disponible en App y Web; estado vigente intacto hasta aprobar.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Detectado en App y Web Dashboard.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado en App y Web Dashboard.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado en App y Web Dashboard.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado en App y Web Dashboard.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Detectado en App y Web Dashboard.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Completado",
+              "responsable": "Luis",
+              "notas": "Detectado en App y Web Dashboard.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-27T09:00:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        },
+        {
+          "id": "auto_cc_203",
+          "codigo": "CC-203",
+          "titulo": "Emulador Android aislado (1 toque) + firestore.rules versionado",
+          "modulo": "Dashboard Web (React)",
+          "prioridad": "Alta",
+          "puntos": 5,
+          "origen": "Luis",
+          "versionObjetivo": "v2.8.1",
+          "requisitosResumen": "Emulador embebido sin afectar sesión Firebase del Dashboard Web + reglas completas.",
+          "criteriosAceptacion": "Sesión Dev intacta al usar emulador; firestore.rules cubre todas las colecciones.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Completado",
+              "responsable": "Luis",
+              "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-27T18:00:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        }
+      ]
+    },
+    {
+      "id": "sprint_03_maps_ai",
+      "nombre": "Sprint 3 · Mapa Geocerca, Catálogos e IA (v2.9.0)",
+      "objetivo": "Mapa interactivo para ubicar geocerca, fotos e ilustraciones en Activos/Gastos, panel lateral limpio y Sprints auto-actualizables con IA.",
+      "versionMeta": "v2.9.0",
+      "estado": "Activo",
+      "fechaInicio": "2026-12-28",
+      "fechaFin": "2027-01-04",
+      "creadoEn": "2026-12-28T00:00:00.000Z",
+      "actualizadoEn": "2026-12-28T05:01:43.152Z",
+      "items": [
+        {
+          "id": "auto_cc_301",
+          "codigo": "CC-301",
+          "titulo": "Mapa interactivo embebido para geocerca (Supervisor y Admin)",
+          "modulo": "Geocerca GPS",
+          "prioridad": "Alta",
+          "puntos": 5,
+          "origen": "Luis",
+          "versionObjetivo": "v2.9.0",
+          "requisitosResumen": "Selector visual con círculo de radio en vivo, búsqueda de dirección y enlace a Maps.",
+          "criteriosAceptacion": "Funciona en Android y Emulador Web actualizando lat/lng al tocar el mapa.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "En Progreso",
+              "responsable": "Luis",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-28T04:00:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        },
+        {
+          "id": "auto_cc_302",
+          "codigo": "CC-302",
+          "titulo": "Fotos en Activos + 7 ejemplos ilustrados en Activos y Gastos",
+          "modulo": "App + Web",
+          "prioridad": "Alta",
+          "puntos": 5,
+          "origen": "Luis",
+          "versionObjetivo": "v2.9.0",
+          "requisitosResumen": "Soporte de fotografía en Activos (móvil, web y reglas) + 7 registros con ilustración técnica por módulo.",
+          "criteriosAceptacion": "Carga en 1 clic desde App y Web con imágenes limpias no cómicas.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Catálogo técnico generado en Dart y TypeScript.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Catálogo técnico generado en Dart y TypeScript.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Catálogo técnico generado en Dart y TypeScript.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "Catálogo técnico generado en Dart y TypeScript.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Catálogo técnico generado en Dart y TypeScript.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "En Progreso",
+              "responsable": "Luis",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-28T04:15:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        },
+        {
+          "id": "auto_cc_303",
+          "codigo": "CC-303",
+          "titulo": "Panel lateral minimalista sin redundancias + Sprints IA auto-sync",
+          "modulo": "Dashboard Web (React)",
+          "prioridad": "Media",
+          "puntos": 3,
+          "origen": "Luis",
+          "versionObjetivo": "v2.9.0",
+          "requisitosResumen": "Rol limpio sin correo ni X en el drawer, utilidad única \"Cómo llegar a la obra\" y Sprints con análisis IA.",
+          "criteriosAceptacion": "Sprints se auto-actualizan en cada compilación desde Git + pubspec.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Completado",
+              "responsable": "Antigravity AI",
+              "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "En Progreso",
+              "responsable": "Luis",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-28T04:30:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        }
+      ]
+    },
+    {
+      "id": "sprint_04_next",
+      "nombre": "Sprint 4 · Siguiente Iteración (Backlog IA)",
+      "objetivo": "Automatización de despliegue CI/CD, alertas push en tiempo real y nómina semanal automática.",
+      "versionMeta": "v3.0.0",
+      "estado": "Planificado",
+      "fechaInicio": "2027-01-05",
+      "fechaFin": "2027-01-19",
+      "creadoEn": "2026-12-28T04:45:00.000Z",
+      "actualizadoEn": "2026-12-28T05:01:43.152Z",
+      "items": [
+        {
+          "id": "auto_cc_401",
+          "codigo": "CC-401",
+          "titulo": "Notificaciones Push (FCM) para aprobaciones y contingencias 60s",
+          "modulo": "Firebase y Seguridad",
+          "prioridad": "Alta",
+          "puntos": 5,
+          "origen": "Propuesta AI",
+          "versionObjetivo": "v3.0.0",
+          "requisitosResumen": "Avisar al Admin en tiempo real cuando el Supervisor envíe un cambio o ocurra una excepción facial.",
+          "criteriosAceptacion": "Alerta instantánea con enlace directo a Aprobaciones.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "Completado",
+              "responsable": "Ambos",
+              "notas": "Listo para priorizar tras despliegue v2.9.0.",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "En Progreso",
+              "responsable": "Antigravity AI",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Pendiente",
+              "responsable": "Antigravity AI",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Pendiente",
+              "responsable": "Antigravity AI",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Pendiente",
+              "responsable": "Ambos",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Pendiente",
+              "responsable": "Luis",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-28T04:45:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        },
+        {
+          "id": "auto_cc_402",
+          "codigo": "CC-402",
+          "titulo": "Prenómina semanal automática desde asistencias semáforo",
+          "modulo": "Dashboard Web (React)",
+          "prioridad": "Media",
+          "puntos": 5,
+          "origen": "Propuesta AI",
+          "versionObjetivo": "v3.0.0",
+          "requisitosResumen": "Calcular días trabajados, retardos y horas extra directamente del tablero de asistencias.",
+          "criteriosAceptacion": "Hoja de prenómina descargable en Excel con 1 clic.",
+          "etapas": [
+            {
+              "key": "requisitos",
+              "label": "Requisitos",
+              "estado": "En Progreso",
+              "responsable": "Ambos",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "arquitectura",
+              "label": "Arquitectura",
+              "estado": "Pendiente",
+              "responsable": "Antigravity AI",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "diseno",
+              "label": "Diseño UI",
+              "estado": "Pendiente",
+              "responsable": "Antigravity AI",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "desarrollo",
+              "label": "Desarrollo",
+              "estado": "Pendiente",
+              "responsable": "Antigravity AI",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "pruebas",
+              "label": "Pruebas",
+              "estado": "Pendiente",
+              "responsable": "Ambos",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            },
+            {
+              "key": "despliegue",
+              "label": "Despliegue",
+              "estado": "Pendiente",
+              "responsable": "Luis",
+              "notas": "",
+              "actualizadoEn": "2026-12-28T05:01:43.153Z"
+            }
+          ],
+          "creadoEn": "2026-12-28T04:45:00.000Z",
+          "actualizadoEn": "2026-12-28T05:01:43.152Z"
+        }
+      ]
+    }
+  ]
+}

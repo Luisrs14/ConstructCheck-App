@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
+import '../data/demo_catalog_seed.dart';
 import '../models/activo_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
@@ -699,12 +700,38 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Populates 7 sample construction assets with clean non-comic editorial illustrations.
+  Future<int> cargarActivosDemo() async {
+    final samples = buildDemoActivosSeed(obraId: activeObra.id);
+    int added = 0;
+    for (final sample in samples) {
+      if (_activos.any((a) => a.id == sample.id)) continue;
+      await guardarActivo(sample);
+      added++;
+    }
+    return added;
+  }
+
   // -------------------- CRUD: GASTOS Y TICKETS --------------------
 
   Future<void> crearGastoTicket(GastoTicketModel ticket) async {
     final saved = await firestoreService.createGastoTicket(ticket);
-    _gastosTickets = [saved, ..._gastosTickets];
+    if (!_gastosTickets.any((g) => g.id == saved.id)) {
+      _gastosTickets = [saved, ..._gastosTickets];
+    }
     notifyListeners();
+  }
+
+  /// Populates 7 sample expense tickets across multiple categories with clean editorial illustrations.
+  Future<int> cargarGastosDemo() async {
+    final samples = buildDemoGastosSeed(obraId: activeObra.id);
+    int added = 0;
+    for (final sample in samples) {
+      if (_gastosTickets.any((g) => g.id == sample.id)) continue;
+      await crearGastoTicket(sample);
+      added++;
+    }
+    return added;
   }
 
   Future<void> resolverGastoTicket({

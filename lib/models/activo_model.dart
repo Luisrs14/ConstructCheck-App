@@ -50,6 +50,7 @@ class ActivoModel {
   final String estado; // Operativo | En Mantenimiento | Con Falla
   final String? fallasActuales;
   final String? refaccionesPendientes;
+  final String? fotoBase64;
   final List<BitacoraActivo> historial;
   final DateTime actualizadoEn;
 
@@ -65,6 +66,7 @@ class ActivoModel {
     this.estado = 'Operativo',
     this.fallasActuales,
     this.refaccionesPendientes,
+    this.fotoBase64,
     this.historial = const [],
     required this.actualizadoEn,
   });
@@ -91,6 +93,7 @@ class ActivoModel {
       estado: (map['estado'] as String?) ?? 'Operativo',
       fallasActuales: map['fallasActuales'] as String?,
       refaccionesPendientes: map['refaccionesPendientes'] as String?,
+      fotoBase64: map['fotoBase64'] as String?,
       historial: hist,
       actualizadoEn: DateTime.tryParse((map['actualizadoEn'] as String?) ?? '') ??
           DateTime.now(),
@@ -109,6 +112,7 @@ class ActivoModel {
       'estado': estado,
       'fallasActuales': ?fallasActuales,
       'refaccionesPendientes': ?refaccionesPendientes,
+      'fotoBase64': ?fotoBase64,
       'historial': historial.map((h) => h.toMap()).toList(),
       'actualizadoEn': actualizadoEn.toIso8601String(),
     };
@@ -126,6 +130,7 @@ class ActivoModel {
     String? estado,
     String? fallasActuales,
     String? refaccionesPendientes,
+    String? fotoBase64,
     List<BitacoraActivo>? historial,
     DateTime? actualizadoEn,
   }) {
@@ -142,6 +147,7 @@ class ActivoModel {
       fallasActuales: fallasActuales ?? this.fallasActuales,
       refaccionesPendientes:
           refaccionesPendientes ?? this.refaccionesPendientes,
+      fotoBase64: fotoBase64 ?? this.fotoBase64,
       historial: historial ?? this.historial,
       actualizadoEn: actualizadoEn ?? this.actualizadoEn,
     );

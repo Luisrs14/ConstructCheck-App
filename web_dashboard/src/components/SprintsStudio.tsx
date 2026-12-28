@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   collection,
   doc,
@@ -9,17 +9,22 @@ import {
   ArrowRightCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   Database,
   Download,
   FolderKanban,
+  GitCommitHorizontal,
   Lightbulb,
   MoreHorizontal,
   Plus,
+  RefreshCw,
   Rocket,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
@@ -49,7 +54,47 @@ interface SprintsStudioProps {
   user: WebUser;
 }
 
-const LOCAL_STORAGE_KEY = 'constructcheck_dev_sprints_v1';
+interface DetectedFeature {
+  id: string;
+  label: string;
+  done: boolean;
+  module: string;
+}
+
+interface RecentCommit {
+  hash: string;
+  date: string;
+  message: string;
+  scope: string;
+}
+
+interface SprintSyncManifest {
+  appVersion: string;
+  shortVersion: string;
+  commit: string;
+  branch: string;
+  generatedAt: string;
+  healthScore: number;
+  detectedFeatures: DetectedFeature[];
+  recentCommits: RecentCommit[];
+  aiDigest: {
+    resumenEjecutivo: string;
+    eficiencia: string;
+    siguientePaso: string;
+    alertas: string[];
+  };
+  autoSprints: DevSprint[];
+}
+
+interface AiSprintAudit {
+  sprintId: string;
+  score: number;
+  verdict: string;
+  bullets: string[];
+  appliedChanges: number;
+}
+
+const LOCAL_STORAGE_KEY = 'constructcheck_dev_sprints_v2';
 const PRIORITIES: TicketPriority[] = ['Crítica', 'Alta', 'Media', 'Baja'];
 const STORY_POINTS = [1, 2, 3, 5, 8, 13];
 const STAGE_STATUSES: StageStatus[] = ['Pendiente', 'En Progreso', 'Completado', 'Bloqueado'];
@@ -76,6 +121,30 @@ function saveLocalSprints(sprints: DevSprint[]) {
   }
 }
 
+function mergeAutoSprints(current: DevSprint[], autoSprints: DevSprint[]): DevSprint[] {
+  const autoIds = new Set(autoSprints.map((s) => s.id));
+  const legacyIds = new Set(INITIAL_SPRINTS.map((s) => s.id));
+
+  // Keep user-created custom sprints; replace legacy seed sprints with auto-synced sprints
+  const customSprints = current.filter((sp) => !autoIds.has(sp.id) && !legacyIds.has(sp.id));
+
+  const mergedAuto = autoSprints.map((autoSp) => {
+    const existing = current.find((s) => s.id === autoSp.id);
+    if (!existing) return autoSp;
+
+    // Preserve any custom stories the user manually added into an auto-synced sprint
+    const autoItemIds = new Set(autoSp.items.map((it) => it.id));
+    const userAddedItems = existing.items.filter((it) => !autoItemIds.has(it.id));
+
+    return {
+      ...autoSp,
+      items: [...autoSp.items, ...userAddedItems],
+    };
+  });
+
+  return [...mergedAuto, ...customSprints].sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
+}
+
 export function SprintsStudio({ user }: SprintsStudioProps) {
   const [sprints, setSprints] = useState<DevSprint[]>(() => loadLocalSprints());
   const [syncMode, setSyncMode] = useState<'firestore' | 'local'>('firestore');
@@ -83,6 +152,14 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     () => loadLocalSprints().find((s) => s.estado === 'Activo')?.id ?? INITIAL_SPRINTS[1].id,
   );
   const [subView, setSubView] = useState<'board' | 'proposals'>('board');
+
+  // Auto-sync manifest & AI audit state
+  const [syncManifest, setSyncManifest] = useState<SprintSyncManifest | null>(null);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [showTechRadar, setShowTechRadar] = useState(false);
+  const [aiAudit, setAiAudit] = useState<AiSprintAudit | null>(null);
+  const autoSyncedOnceRef = useRef(false);
+  const firestoreLoadedRef = useRef(false);
 
   // Slide-over drawers (keeps main view spacious and uncluttered)
   const [drawerItemId, setDrawerItemId] = useState<string | null>(null);
@@ -105,11 +182,60 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
   // New Sprint Drawer fields
   const [newSprintName, setNewSprintName] = useState('');
   const [newSprintGoal, setNewSprintGoal] = useState('');
-  const [newSprintVersion, setNewSprintVersion] = useState('v2.5.0');
+  const [newSprintVersion, setNewSprintVersion] = useState('v3.0.0');
 
   // Feedback / clipboard indicators
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const notify = useCallback((msg: string) => {
+    setFeedback(msg);
+    window.setTimeout(() => {
+      setFeedback((curr) => (curr === msg ? null : curr));
+    }, 4000);
+  }, []);
+
+  const persistManySprints = useCallback(
+    async (nextList: DevSprint[]) => {
+      setSprints(nextList);
+      saveLocalSprints(nextList);
+      if (syncMode === 'firestore') {
+        try {
+          await Promise.all(
+            nextList.map((sp) => setDoc(doc(db, 'dev_sprints', sp.id), sp)),
+          );
+        } catch {
+          setSyncMode('local');
+        }
+      }
+    },
+    [syncMode],
+  );
+
+  const fetchSprintSync = useCallback(async (): Promise<SprintSyncManifest | null> => {
+    setSyncLoading(true);
+    try {
+      const resp = await fetch(`/sprint-sync.json?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as SprintSyncManifest;
+      if (data && Array.isArray(data.autoSprints)) {
+        setSyncManifest(data);
+        return data;
+      }
+    } catch {
+      // Optional static manifest; ignore if not yet built
+    } finally {
+      setSyncLoading(false);
+    }
+    return null;
+  }, []);
+
+  useEffect(() => {
+    if (user.role !== 'dev') return;
+    void fetchSprintSync();
+  }, [user.role, fetchSprintSync]);
 
   useEffect(() => {
     if (user.role !== 'dev') return;
@@ -118,6 +244,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       collection(db, 'dev_sprints'),
       (snap) => {
         setSyncMode('firestore');
+        firestoreLoadedRef.current = true;
         if (snap.empty) {
           const seedList = loadLocalSprints();
           seedList.forEach((sp) => {
@@ -135,12 +262,37 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       },
       () => {
         setSyncMode('local');
+        firestoreLoadedRef.current = true;
         setSprints(loadLocalSprints());
       },
     );
 
     return () => unsub();
   }, [user.role]);
+
+  // Auto-sync once per session when the repository has newer autoSprints than what is currently loaded
+  useEffect(() => {
+    if (!syncManifest || autoSyncedOnceRef.current || !firestoreLoadedRef.current) return;
+    const latestActive = syncManifest.autoSprints.find((s) => s.estado === 'Activo');
+    const hasLatest = latestActive
+      ? sprints.some(
+          (s) => s.id === latestActive.id && s.versionMeta === latestActive.versionMeta,
+        )
+      : true;
+    const hasLegacyOnly = sprints.every((s) =>
+      INITIAL_SPRINTS.some((seed) => seed.id === s.id),
+    );
+
+    autoSyncedOnceRef.current = true;
+    if (!hasLatest || hasLegacyOnly) {
+      const merged = mergeAutoSprints(sprints, syncManifest.autoSprints);
+      void persistManySprints(merged);
+      if (latestActive) {
+        setSelectedSprintId(latestActive.id);
+      }
+      notify(`Sprints auto-actualizados con ${syncManifest.shortVersion} (App + Web).`);
+    }
+  }, [syncManifest, sprints, persistManySprints, notify]);
 
   const activeSprint = useMemo(() => {
     return sprints.find((s) => s.id === selectedSprintId) ?? sprints[sprints.length - 1] ?? null;
@@ -165,6 +317,149 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
         setSyncMode('local');
       }
     }
+  };
+
+  const handleManualAutoSync = async () => {
+    const latest = (await fetchSprintSync()) ?? syncManifest;
+    if (!latest) {
+      notify('No se encontró sprint-sync.json. Ejecuta npm run build para generarlo.');
+      return;
+    }
+    const merged = mergeAutoSprints(sprints, latest.autoSprints);
+    await persistManySprints(merged);
+    const activeTarget = latest.autoSprints.find((s) => s.estado === 'Activo') ?? merged[merged.length - 1];
+    if (activeTarget) setSelectedSprintId(activeTarget.id);
+    notify(`Sprints sincronizados con ${latest.appVersion} (${latest.commit}).`);
+  };
+
+  const handleAiOptimizeSprint = async () => {
+    if (!activeSprint) return;
+    const now = new Date().toISOString();
+    let appliedChanges = 0;
+
+    // 1. Sort items by priority & progress so the sprint reads top-down cleanly
+    const priorityRank: Record<TicketPriority, number> = {
+      Crítica: 0,
+      Alta: 1,
+      Media: 2,
+      Baja: 3,
+    };
+
+    const optimizedItems = [...activeSprint.items]
+      .map((item) => {
+        // Ensure stages have consistent progression (if desarrollo is done, requisitos/arquitectura/diseno are done)
+        const devDone = item.etapas.find((e) => e.key === 'desarrollo')?.estado === 'Completado';
+        if (devDone) {
+          let changedItem = false;
+          const fixedStages = item.etapas.map((st) => {
+            if (
+              (st.key === 'requisitos' || st.key === 'arquitectura' || st.key === 'diseno') &&
+              st.estado !== 'Completado'
+            ) {
+              changedItem = true;
+              return { ...st, estado: 'Completado' as StageStatus, actualizadoEn: now };
+            }
+            return st;
+          });
+          if (changedItem) {
+            appliedChanges++;
+            return { ...item, etapas: fixedStages, actualizadoEn: now };
+          }
+        }
+        return item;
+      })
+      .sort((a, b) => {
+        const pDiff = priorityRank[a.prioridad] - priorityRank[b.prioridad];
+        if (pDiff !== 0) return pDiff;
+        return computeItemProgress(a.etapas) - computeItemProgress(b.etapas);
+      });
+
+    // 2. Align sprint status automatically with actual completion
+    const tempSprint: DevSprint = { ...activeSprint, items: optimizedItems };
+    const progress = computeSprintProgress(tempSprint);
+    let nextEstado: SprintStatus = activeSprint.estado;
+    if (progress === 100 && activeSprint.items.length > 0 && activeSprint.estado !== 'Completado') {
+      nextEstado = 'Completado';
+      appliedChanges++;
+    } else if (progress > 0 && progress < 100 && activeSprint.estado === 'Planificado') {
+      nextEstado = 'Activo';
+      appliedChanges++;
+    }
+
+    // Check if order changed
+    const orderChanged = optimizedItems.some((it, idx) => it.id !== activeSprint.items[idx]?.id);
+    if (orderChanged) appliedChanges++;
+
+    if (appliedChanges > 0) {
+      await persistSprint({
+        ...tempSprint,
+        estado: nextEstado,
+        actualizadoEn: now,
+      });
+    }
+
+    // 3. Build digestible AI efficiency findings
+    const totalPoints = optimizedItems.reduce((acc, i) => acc + i.puntos, 0);
+    const heavyItems = optimizedItems.filter((i) => i.puntos > 8);
+    const blockedCount = optimizedItems.reduce(
+      (acc, i) => acc + i.etapas.filter((s) => s.estado === 'Bloqueado').length,
+      0,
+    );
+    const pendingItems = optimizedItems.filter((i) => computeItemProgress(i.etapas) < 100);
+
+    let score = 100;
+    const bullets: string[] = [];
+
+    if (heavyItems.length > 0) {
+      score -= heavyItems.length * 12;
+      bullets.push(
+        `Divide ${heavyItems.map((i) => i.codigo).join(', ')} (> 8 pts) en entregas más cortas de 3-5 pts.`,
+      );
+    } else {
+      bullets.push('Tamaño óptimo: todas las historias están en 8 pts o menos para entregas ágiles.');
+    }
+
+    if (blockedCount > 0) {
+      score -= blockedCount * 15;
+      bullets.push(`Hay ${blockedCount} etapa(s) bloqueada(s) que frenan el cierre del sprint.`);
+    } else {
+      bullets.push('Flujo limpio sin bloqueos activos en las 6 fases SDLC.');
+    }
+
+    if (totalPoints > 24) {
+      score -= 10;
+      bullets.push(`Carga alta (${totalPoints} pts): mueve historias de prioridad Baja al siguiente sprint.`);
+    } else {
+      bullets.push(`Carga digerible (${totalPoints} pts en ${optimizedItems.length} historias).`);
+    }
+
+    if (pendingItems.length > 0) {
+      bullets.push(`Foco inmediato recomendado: cerrar ${pendingItems[0].codigo} (${pendingItems[0].titulo}).`);
+    } else if (optimizedItems.length > 0) {
+      bullets.push('Sprint al 100%: listo para marcar release y pasar al siguiente bloque.');
+    }
+
+    score = Math.max(40, Math.min(100, score));
+    const verdict =
+      score >= 90
+        ? 'Excelente eficiencia'
+        : score >= 75
+          ? 'Buen ritmo con ajustes menores'
+          : 'Requiere simplificar carga';
+
+    setAiAudit({
+      sprintId: activeSprint.id,
+      score,
+      verdict,
+      bullets,
+      appliedChanges,
+    });
+
+    notify(
+      appliedChanges > 0
+        ? `IA optimizó el sprint (${appliedChanges} ajuste(s) aplicados · Salud ${score}%).`
+        : `Análisis IA completado · Eficiencia ${score}%.`,
+    );
   };
 
   const sprintStats = useMemo(() => {
@@ -217,13 +512,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     }
     return set;
   }, [sprints]);
-
-  const notify = (msg: string) => {
-    setFeedback(msg);
-    window.setTimeout(() => {
-      setFeedback((curr) => (curr === msg ? null : curr));
-    }, 3800);
-  };
 
   const copyText = async (key: string, text: string, successMsg: string) => {
     try {
@@ -311,7 +599,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       id: `sprint_${Date.now()}`,
       nombre: newSprintName.trim(),
       objetivo: newSprintGoal.trim() || 'Iteración de mejoras y robustecimiento técnico.',
-      versionMeta: newSprintVersion.trim() || 'v2.5.0',
+      versionMeta: newSprintVersion.trim() || 'v3.0.0',
       estado: 'Planificado',
       fechaInicio: today,
       fechaFin: inTwoWeeks,
@@ -548,6 +836,149 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       )}
 
       {feedback && <div className="alert-success">{feedback}</div>}
+
+      {/* AI Executive Digest & Auto-Sync App + Web */}
+      <div className="card ai-sprint-panel">
+        <div className="ai-sprint-head">
+          <div className="ai-sprint-title-wrap">
+            <div className="ai-sprint-icon">
+              <Sparkles size={18} aria-hidden="true" />
+            </div>
+            <div>
+              <div className="ai-sprint-heading-row">
+                <h3>Resumen IA · Auto-Sync App + Web</h3>
+                {syncManifest && (
+                  <span className="badge badge-blue">
+                    {syncManifest.appVersion} · {syncManifest.commit}
+                  </span>
+                )}
+                {syncManifest && (
+                  <span className="badge badge-green">
+                    Salud {syncManifest.healthScore}%
+                  </span>
+                )}
+              </div>
+              <p className="cell-muted">
+                {syncManifest
+                  ? syncManifest.aiDigest.resumenEjecutivo
+                  : 'Conecta el manifiesto automático para sincronizar avances reales de la App Móvil y Dashboard Web.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="action-group">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => void handleManualAutoSync()}
+              disabled={syncLoading}
+            >
+              <RefreshCw
+                size={15}
+                aria-hidden="true"
+                className={syncLoading ? 'spin-icon' : ''}
+              />
+              {syncLoading ? 'Sincronizando…' : 'Sincronizar App + Web'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleAiOptimizeSprint()}
+              disabled={!activeSprint}
+            >
+              <Wand2 size={15} aria-hidden="true" /> Optimizar con IA
+            </button>
+          </div>
+        </div>
+
+        {syncManifest && (
+          <div className="ai-digest-grid">
+            <div className="ai-digest-tile">
+              <span className="ai-digest-label">Eficiencia del flujo</span>
+              <p>{syncManifest.aiDigest.eficiencia}</p>
+            </div>
+            <div className="ai-digest-tile">
+              <span className="ai-digest-label">Siguiente paso recomendado</span>
+              <p>{syncManifest.aiDigest.siguientePaso}</p>
+            </div>
+          </div>
+        )}
+
+        {aiAudit && activeSprint && aiAudit.sprintId === activeSprint.id && (
+          <div className="ai-audit-box">
+            <div className="ai-audit-head">
+              <strong>
+                Diagnóstico IA de {activeSprint.nombre}: {aiAudit.verdict} ({aiAudit.score}%)
+              </strong>
+              {aiAudit.appliedChanges > 0 && (
+                <span className="badge badge-green">
+                  {aiAudit.appliedChanges} ajuste(s) aplicados
+                </span>
+              )}
+            </div>
+            <ul className="ai-audit-list">
+              {aiAudit.bullets.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {syncManifest && (
+          <div className="ai-radar-footer">
+            <button
+              type="button"
+              className="btn-link-subtle"
+              onClick={() => setShowTechRadar((prev) => !prev)}
+            >
+              {showTechRadar ? (
+                <>
+                  <ChevronUp size={15} aria-hidden="true" /> Ocultar radar técnico (capacidades y commits)
+                </>
+              ) : (
+                <>
+                  <ChevronDown size={15} aria-hidden="true" /> Ver radar técnico ({syncManifest.detectedFeatures.length} capacidades · {syncManifest.recentCommits.length} commits)
+                </>
+              )}
+            </button>
+
+            {showTechRadar && (
+              <div className="ai-radar-grid">
+                <div className="ai-radar-col">
+                  <span className="ai-digest-label">Capacidades detectadas en código</span>
+                  <div className="ai-feature-list">
+                    {syncManifest.detectedFeatures.map((feat) => (
+                      <div key={feat.id} className="ai-feature-row">
+                        <CheckCircle2
+                          size={14}
+                          aria-hidden="true"
+                          className={feat.done ? 'text-success' : 'text-muted'}
+                        />
+                        <span>{feat.label}</span>
+                        <span className="badge badge-slate">{feat.module}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="ai-radar-col">
+                  <span className="ai-digest-label">Actividad reciente (App + Web)</span>
+                  <div className="ai-commit-list">
+                    {syncManifest.recentCommits.slice(0, 6).map((c) => (
+                      <div key={c.hash} className="ai-commit-row">
+                        <GitCommitHorizontal size={14} aria-hidden="true" />
+                        <span className="mono-code">{c.hash}</span>
+                        <span className="ai-commit-msg">{c.message}</span>
+                        <span className="badge badge-slate">{c.scope}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Clean Spacious Toolbar */}
       <div className="card filter-panel">

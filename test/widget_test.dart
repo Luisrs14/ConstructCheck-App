@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:constructcheck/data/demo_catalog_seed.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
@@ -417,6 +418,30 @@ void main() {
       expect(rows[1].checkOut.status, CheckStatusColor.missing);
       expect(rows[2].checkIn.status, CheckStatusColor.missing);
       expect(rows[2].checkOut.status, CheckStatusColor.missing);
+    },
+  );
+
+  test(
+    'Demo catalog seeds provide 7 illustrated Activos and 7 illustrated Gastos',
+    () {
+      final activos = buildDemoActivosSeed(obraId: 'obra_01');
+      final gastos = buildDemoGastosSeed(obraId: 'obra_01');
+
+      expect(activos.length, 7);
+      expect(gastos.length, 7);
+      expect(
+        activos.every(
+          (a) => a.fotoBase64 != null && a.fotoBase64!.length > 500,
+        ),
+        isTrue,
+      );
+      expect(
+        gastos.every(
+          (g) => g.fotoTicketBase64 != null && g.fotoTicketBase64!.length > 500,
+        ),
+        isTrue,
+      );
+      expect(gastos.map((g) => g.categoria).toSet().length, greaterThanOrEqualTo(5));
     },
   );
 }

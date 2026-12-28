@@ -15,6 +15,7 @@ import '../widgets/app_side_panel.dart';
 import '../widgets/attendance_status_board.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
+import '../widgets/geofence_map_picker.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
 import '../widgets/smooth_segmented_control.dart';
@@ -659,118 +660,148 @@ class _AdminScreenState extends State<AdminScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(
-          existing == null ? 'Nueva Obra' : 'Editar Obra (${existing.id})',
-          style: const TextStyle(fontWeight: FontWeight.w900),
-        ),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (existing == null) ...[
-                  TextFormField(
-                    controller: idCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'ID de Obra (ej. obra_02)',
-                    ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Requerido' : null,
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                TextFormField(
-                  controller: nombreCtrl,
-                  decoration: const InputDecoration(labelText: 'Nombre Obra'),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Requerido' : null,
-                ),
-                const SizedBox(height: 10),
-                Row(
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text(
+            existing == null ? 'Nueva Obra' : 'Editar Obra (${existing.id})',
+            style: const TextStyle(fontWeight: FontWeight.w900),
+          ),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: latCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                          signed: true,
+                    if (existing == null) ...[
+                      TextFormField(
+                        controller: idCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'ID de Obra (ej. obra_02)',
                         ),
-                        decoration: const InputDecoration(labelText: 'Latitud'),
                         validator: (v) =>
-                            double.tryParse(v ?? '') == null ? 'Inválido' : null,
+                            (v == null || v.trim().isEmpty) ? 'Requerido' : null,
                       ),
+                      const SizedBox(height: 10),
+                    ],
+                    TextFormField(
+                      controller: nombreCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Nombre Obra'),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Requerido' : null,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: lngCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                          signed: true,
+                    const SizedBox(height: 10),
+                    GeofenceMapPicker(
+                      height: 190,
+                      latitude: double.tryParse(latCtrl.text.trim()) ??
+                          (existing?.latitud ?? 20.5881),
+                      longitude: double.tryParse(lngCtrl.text.trim()) ??
+                          (existing?.longitud ?? -100.3899),
+                      radiusMeters: (double.tryParse(radioCtrl.text.trim()) ??
+                              (existing?.radioMetros ?? 100))
+                          .clamp(30.0, 1000.0),
+                      onLocationSelected: (lat, lng) {
+                        setModalState(() {
+                          latCtrl.text = lat.toStringAsFixed(6);
+                          lngCtrl.text = lng.toStringAsFixed(6);
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: latCtrl,
+                            onChanged: (_) => setModalState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                              signed: true,
+                            ),
+                            decoration:
+                                const InputDecoration(labelText: 'Latitud'),
+                            validator: (v) => double.tryParse(v ?? '') == null
+                                ? 'Inválido'
+                                : null,
+                          ),
                         ),
-                        decoration:
-                            const InputDecoration(labelText: 'Longitud'),
-                        validator: (v) =>
-                            double.tryParse(v ?? '') == null ? 'Inválido' : null,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            controller: lngCtrl,
+                            onChanged: (_) => setModalState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                              signed: true,
+                            ),
+                            decoration:
+                                const InputDecoration(labelText: 'Longitud'),
+                            validator: (v) => double.tryParse(v ?? '') == null
+                                ? 'Inválido'
+                                : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: radioCtrl,
+                      onChanged: (_) => setModalState(() {}),
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Radio Geocerca (m)',
                       ),
+                      validator: (v) =>
+                          double.tryParse(v ?? '') == null ? 'Inválido' : null,
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: entradaCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Entrada (HH:mm)',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            controller: salidaCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Salida (HH:mm)',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: radioCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Radio Geocerca (m)'),
-                  validator: (v) =>
-                      double.tryParse(v ?? '') == null ? 'Inválido' : null,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: entradaCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Entrada (HH:mm)',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: salidaCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Salida (HH:mm)',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(110, 46),
+                backgroundColor: AppTheme.navyPrimary,
+              ),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.of(dialogCtx).pop(true);
+                }
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(110, 46),
-              backgroundColor: AppTheme.navyPrimary,
-            ),
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(dialogCtx).pop(true);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
       ),
     );
 

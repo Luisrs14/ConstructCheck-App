@@ -29,7 +29,40 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
     'Refacción',
     'Herramienta',
     'Viáticos',
+    'Seguridad EPP',
   ];
+
+  bool _seeding = false;
+
+  Future<void> _cargarDemo() async {
+    if (_seeding) return;
+    setState(() => _seeding = true);
+    try {
+      final count = await context.read<AppProvider>().cargarGastosDemo();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.bsSuccess,
+          content: Text(
+            count > 0
+                ? 'Se cargaron $count tickets de prueba con ilustraciones.'
+                : 'Los 7 tickets de prueba ya estaban cargados.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.bsDanger,
+            content: Text('No se pudieron cargar los tickets: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _seeding = false);
+    }
+  }
 
   Future<void> _openNewTicketSheet(BuildContext context) async {
     final provider = context.read<AppProvider>();
@@ -251,6 +284,18 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
           ),
         ),
         actions: [
+          if (widget.isAdminView && tickets.length < 7)
+            IconButton(
+              tooltip: 'Cargar 7 tickets de prueba',
+              icon: _seeding
+                  ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome_outlined),
+              onPressed: _seeding ? null : _cargarDemo,
+            ),
           IconButton(
             tooltip: 'Nuevo ticket de gasto',
             icon: const Icon(Icons.add_rounded),
@@ -270,7 +315,19 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                       style: TextStyle(color: AppTheme.textSecondary),
                     ),
                     const SizedBox(height: 12),
-                    ElevatedButton.icon(
+                    if (widget.isAdminView) ...[
+                      ElevatedButton.icon(
+                        onPressed: _seeding ? null : _cargarDemo,
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                        label: Text(
+                          _seeding
+                              ? 'Cargando tickets…'
+                              : 'Cargar 7 tickets de prueba',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    OutlinedButton.icon(
                       onPressed: () => _openNewTicketSheet(context),
                       icon: const Icon(Icons.receipt_long_outlined, size: 18),
                       label: const Text('Nuevo ticket'),
