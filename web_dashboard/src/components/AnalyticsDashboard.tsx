@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -17,12 +17,19 @@ import {
 import {
   AlertTriangle,
   Building2,
+  CalendarRange,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   FileSpreadsheet,
   Filter,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   ScanFace,
+  SlidersHorizontal,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -52,6 +59,15 @@ interface AnalyticsDashboardProps {
 }
 
 const PIE_COLORS = ['#141414', '#0e7c73', '#4b5563', '#0f766e', '#9a6b1f', '#737373'];
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+
+const PRESET_LABELS: Record<DatePreset, string> = {
+  today: 'Hoy',
+  week: 'Última Semana',
+  month: 'Último Mes',
+  all: 'Todo el Historial',
+  custom: 'Rango personalizado',
+};
 
 export function AnalyticsDashboard({
   user,
@@ -71,6 +87,17 @@ export function AnalyticsDashboard({
       tipo: 'ALL',
     };
   });
+
+  // Smooth collapsible UI states (clean & uncluttered by default)
+  const [showDateRange, setShowDateRange] = useState(false);
+  const [showEntityFilters, setShowEntityFilters] = useState(false);
+  const [showInsightsPanel, setShowInsightsPanel] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1220 : true,
+  );
+
+  // Pagination state for Asistencias table (10, 20, 50, 100, or all = 0)
+  const [pageSize, setPageSize] = useState<number>(20);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const cuadrillas = useMemo(() => {
     const set = new Set<string>();
@@ -110,6 +137,38 @@ export function AnalyticsDashboard({
     [metrics, byCuadrilla, byAgent, byObra],
   );
 
+  const activeEntityFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters.obraId !== 'ALL') count++;
+    if (filters.cuadrilla !== 'ALL') count++;
+    if (filters.empleadoId !== 'ALL') count++;
+    if (filters.tipo !== 'ALL') count++;
+    return count;
+  }, [filters]);
+
+  const totalRecords = filteredRecords.length;
+  const effectivePageSize = pageSize <= 0 ? Math.max(1, totalRecords) : pageSize;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / effectivePageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filters, pageSize]);
+
+  const paginatedRecords = useMemo(() => {
+    if (pageSize <= 0) return filteredRecords;
+    const startIdx = (safePage - 1) * pageSize;
+    return filteredRecords.slice(startIdx, startIdx + pageSize);
+  }, [filteredRecords, pageSize, safePage]);
+
+  const visibleRangeLabel = useMemo(() => {
+    if (totalRecords === 0) return '0 registros';
+    if (pageSize <= 0) return `1–${totalRecords} de ${totalRecords}`;
+    const from = (safePage - 1) * pageSize + 1;
+    const to = Math.min(safePage * pageSize, totalRecords);
+    return `${from}–${to} de ${totalRecords}`;
+  }, [totalRecords, pageSize, safePage]);
+
   const applyPreset = (preset: DatePreset) => {
     const { startDate, endDate } = getPresetRange(preset);
     setFilters((prev) => ({
@@ -131,6 +190,8 @@ export function AnalyticsDashboard({
       empleadoId: 'ALL',
       tipo: 'ALL',
     });
+    setShowDateRange(false);
+    setShowEntityFilters(false);
   };
 
   const handleExportExcel = () => {
@@ -146,14 +207,14 @@ export function AnalyticsDashboard({
   };
 
   return (
-    <div>
-      {/* Smart Filter Panel */}
-      <div className="card filter-panel">
-        <div className="preset-row">
-          <div className="preset-group">
+    <div className="analytics-page">
+      {/* Clean Minimal Filter Toolbar with Smooth Collapsible Drawers */}
+      <div className="card analytics-toolbar-card">
+        <div className="analytics-toolbar-top">
+          <div className="preset-group" role="tablist" aria-label="Periodo de asistencias">
             {(
               [
-                ['today', 'Hoy (Día)'],
+                ['today', 'Hoy'],
                 ['week', 'Última Semana'],
                 ['month', 'Último Mes'],
                 ['all', 'Todo el Historial'],
@@ -162,6 +223,8 @@ export function AnalyticsDashboard({
               <button
                 key={key}
                 type="button"
+                role="tab"
+                aria-selected={filters.preset === key}
                 className={`preset-tab ${filters.preset === key ? 'active' : ''}`}
                 onClick={() => applyPreset(key)}
               >
@@ -170,452 +233,676 @@ export function AnalyticsDashboard({
             ))}
           </div>
 
-          <div className="action-group">
-            <button type="button" className="btn btn-outline" onClick={resetFilters}>
-              <RotateCcw size={16} aria-hidden="true" /> Limpiar
+          <div className="analytics-toolbar-controls">
+            <button
+              type="button"
+              className={`btn btn-outline analytics-toggle-btn ${showDateRange || filters.preset === 'custom' ? 'is-open' : ''}`}
+              aria-expanded={showDateRange}
+              onClick={() => setShowDateRange((prev) => !prev)}
+            >
+              <CalendarRange size={15} aria-hidden="true" />
+              <span>Fechas</span>
+              {filters.preset === 'custom' && (
+                <span className="analytics-pill-dot" aria-label="Rango personalizado activo" />
+              )}
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`analytics-chevron ${showDateRange ? 'rotated' : ''}`}
+              />
             </button>
+
+            <button
+              type="button"
+              className={`btn btn-outline analytics-toggle-btn ${showEntityFilters || activeEntityFilterCount > 0 ? 'is-open' : ''}`}
+              aria-expanded={showEntityFilters}
+              onClick={() => setShowEntityFilters((prev) => !prev)}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>Filtros</span>
+              {activeEntityFilterCount > 0 && (
+                <span className="analytics-count-pill">{activeEntityFilterCount}</span>
+              )}
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`analytics-chevron ${showEntityFilters ? 'rotated' : ''}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-outline analytics-toggle-btn ${showInsightsPanel ? 'is-open' : ''}`}
+              aria-expanded={showInsightsPanel}
+              onClick={() => setShowInsightsPanel((prev) => !prev)}
+              title={showInsightsPanel ? 'Ocultar resumen inteligente' : 'Mostrar resumen inteligente'}
+            >
+              {showInsightsPanel ? (
+                <PanelRightClose size={15} aria-hidden="true" />
+              ) : (
+                <PanelRightOpen size={15} aria-hidden="true" />
+              )}
+              <span>Resumen IA</span>
+            </button>
+
+            {(activeEntityFilterCount > 0 || filters.preset !== 'month') && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={resetFilters}
+                title="Restablecer filtros"
+              >
+                <RotateCcw size={15} aria-hidden="true" /> Limpiar
+              </button>
+            )}
+
             <button
               type="button"
               className="btn btn-primary"
               onClick={handleExportExcel}
               disabled={filteredRecords.length === 0}
             >
-              <FileSpreadsheet size={17} aria-hidden="true" /> Exportar Excel (.xlsx)
+              <FileSpreadsheet size={16} aria-hidden="true" /> Excel (.xlsx)
             </button>
           </div>
         </div>
 
-        <div className="filter-grid">
-          <div className="form-group form-group-compact">
-            <label htmlFor="filter-start">Desde</label>
-            <input
-              id="filter-start"
-              type="date"
-              className="input"
-              value={filters.startDate}
-              onChange={(e) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  preset: 'custom',
-                  startDate: e.target.value,
-                }))
-              }
-            />
-          </div>
+        {/* Collapsible 1: Date Range (hidden by default to eliminate redundancy with "Hoy") */}
+        <div className={`smooth-collapse ${showDateRange ? 'open' : ''}`}>
+          <div className="smooth-collapse-inner">
+            <div className="analytics-collapse-section">
+              <div className="analytics-collapse-head">
+                <span className="analytics-collapse-label">Rango personalizado de fechas</span>
+                <span className="cell-muted">
+                  Activo: {PRESET_LABELS[filters.preset]} ({filters.startDate || 'Inicio'} →{' '}
+                  {filters.endDate || 'Hoy'})
+                </span>
+              </div>
+              <div className="analytics-date-grid">
+                <div className="form-group form-group-compact">
+                  <label htmlFor="filter-start">Desde</label>
+                  <input
+                    id="filter-start"
+                    type="date"
+                    className="input"
+                    value={filters.startDate}
+                    onChange={(e) =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        preset: 'custom',
+                        startDate: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
 
-          <div className="form-group form-group-compact">
-            <label htmlFor="filter-end">Hasta</label>
-            <input
-              id="filter-end"
-              type="date"
-              className="input"
-              value={filters.endDate}
-              onChange={(e) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  preset: 'custom',
-                  endDate: e.target.value,
-                }))
-              }
-            />
-          </div>
-
-          <div className="form-group form-group-compact">
-            <label htmlFor="filter-obra">Obra</label>
-            <select
-              id="filter-obra"
-              className="input"
-              value={filters.obraId}
-              onChange={(e) => setFilters((prev) => ({ ...prev, obraId: e.target.value }))}
-            >
-              <option value="ALL">Todas las obras ({obras.length})</option>
-              {obras.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="form-group form-group-compact">
-            <label htmlFor="filter-cuadrilla">Cuadrilla</label>
-            <select
-              id="filter-cuadrilla"
-              className="input"
-              value={filters.cuadrilla}
-              onChange={(e) => setFilters((prev) => ({ ...prev, cuadrilla: e.target.value }))}
-            >
-              <option value="ALL">Todas las cuadrillas</option>
-              {cuadrillas.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="form-group form-group-compact">
-            <label htmlFor="filter-agente">Agente / Trabajador</label>
-            <select
-              id="filter-agente"
-              className="input"
-              value={filters.empleadoId}
-              onChange={(e) => setFilters((prev) => ({ ...prev, empleadoId: e.target.value }))}
-            >
-              <option value="ALL">Todos los agentes ({empleados.length})</option>
-              {empleados.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="form-group form-group-compact">
-            <label htmlFor="filter-tipo">Tipo de Checada</label>
-            <select
-              id="filter-tipo"
-              className="input"
-              value={filters.tipo}
-              onChange={(e) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  tipo: e.target.value as FilterState['tipo'],
-                }))
-              }
-            >
-              <option value="ALL">Entradas y Salidas</option>
-              <option value="ENTRADA">Solo Entradas</option>
-              <option value="SALIDA">Solo Salidas</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Asymmetric Bento Grid: KPIs + Executive Insights */}
-      <div className="bento-overview">
-        <div className="kpi-card bento-total">
-          <div className="kpi-header">
-            <span>Registros filtrados</span>
-            <Filter size={16} aria-hidden="true" />
-          </div>
-          <div className="kpi-value">{metrics.totalRegistros}</div>
-          <div className="kpi-sub">
-            {metrics.totalEntradas} entradas, {metrics.totalSalidas} salidas
-          </div>
-        </div>
-
-        <div className="kpi-card bento-puntualidad">
-          <div className="kpi-header">
-            <span>Puntualidad</span>
-            <Clock size={16} aria-hidden="true" />
-          </div>
-          <div className="kpi-value kpi-value-success">
-            {metrics.puntualidadPct}%
-          </div>
-          <div className="kpi-sub">{metrics.totalRetardos} retardo(s) &gt;10 min</div>
-        </div>
-
-        <div className="kpi-card bento-agentes">
-          <div className="kpi-header">
-            <span>Agentes activos</span>
-            <Users size={16} aria-hidden="true" />
-          </div>
-          <div className="kpi-value">{metrics.agentesActivos}</div>
-          <div className="kpi-sub">de {empleados.length} registrados en obra</div>
-        </div>
-
-        <div className="kpi-card bento-biometria">
-          <div className="kpi-header">
-            <span>Confianza biométrica</span>
-            <ScanFace size={16} aria-hidden="true" />
-          </div>
-          <div className="kpi-value">{metrics.confianzaPromedio}%</div>
-          <div className="kpi-sub">GPS prom: {metrics.distanciaPromedio} m</div>
-        </div>
-
-        <div className="kpi-card bento-auditoria">
-          <div className="kpi-header">
-            <span>Auditoría manual</span>
-            {metrics.editadosAuditoria > 0 ? (
-              <AlertTriangle size={16} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={16} aria-hidden="true" />
-            )}
-          </div>
-          <div
-            className={`kpi-value ${metrics.editadosAuditoria > 0 ? 'kpi-value-danger' : ''}`}
-          >
-            {metrics.editadosAuditoria}
-          </div>
-          <div className="kpi-sub">Registros con edición auditada</div>
-        </div>
-
-        <div className="insights-box bento-insights">
-          <div className="insights-title">
-            <Sparkles size={16} aria-hidden="true" /> Resumen inteligente del periodo
-          </div>
-          <ul className="insights-list">
-            {insights.map((text, i) => (
-              <li key={i}>{text}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      {/* Smart Interactive Charts */}
-      <div className="charts-grid">
-        {/* Chart 1: Smart Timeline */}
-        <div className="card">
-          <div className="chart-card-head">
-            <div>
-              <h3>Tendencia de Asistencias</h3>
-              <p>{timeline.granularityLabel}</p>
+                <div className="form-group form-group-compact">
+                  <label htmlFor="filter-end">Hasta</label>
+                  <input
+                    id="filter-end"
+                    type="date"
+                    className="input"
+                    value={filters.endDate}
+                    onChange={(e) =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        preset: 'custom',
+                        endDate: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+              </div>
             </div>
-            <span className="badge badge-blue">{timeline.data.length} periodos</span>
-          </div>
-          <div className="chart-box">
-            {timeline.data.length === 0 ? (
-              <EmptyChartState />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={timeline.data}>
-                  <defs>
-                    <linearGradient id="gradEntrada" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#16a34a" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#16a34a" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="gradSalida" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#ea580c" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#ea580c" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Legend />
-                  <Area
-                    type="monotone"
-                    dataKey="entradas"
-                    name="Entradas"
-                    stroke="#16a34a"
-                    strokeWidth={2.5}
-                    fill="url(#gradEntrada)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="salidas"
-                    name="Salidas"
-                    stroke="#ea580c"
-                    strokeWidth={2.5}
-                    fill="url(#gradSalida)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
           </div>
         </div>
 
-        {/* Chart 2: By Cuadrilla */}
-        <div className="card">
-          <div className="chart-card-head">
-            <div>
-              <h3>Comparativo por Cuadrilla</h3>
-              <p>Entradas, salidas y retardos por frente de trabajo</p>
-            </div>
-            <span className="badge badge-slate">{byCuadrilla.length} cuadrillas</span>
-          </div>
-          <div className="chart-box">
-            {byCuadrilla.length === 0 ? (
-              <EmptyChartState />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={byCuadrilla}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 10.5 }}
-                    interval={0}
-                    tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 14)}…` : v)}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Legend />
-                  <Bar dataKey="entradas" name="Entradas" fill="#0f2942" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="salidas" name="Salidas" fill="#ea580c" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="retardos" name="Retardos" fill="#dc2626" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-
-        {/* Chart 3: By Agent */}
-        <div className="card">
-          <div className="chart-card-head">
-            <div>
-              <h3>Actividad por Agente / Trabajador</h3>
-              <p>Top 8 agentes con mayor número de registros</p>
-            </div>
-            <span className="badge badge-green">{byAgent.length} agentes</span>
-          </div>
-          <div className="chart-box">
-            {byAgent.length === 0 ? (
-              <EmptyChartState />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={byAgent.slice(0, 8)} layout="vertical" margin={{ left: 16 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={120}
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(v: string) => (v.length > 16 ? `${v.slice(0, 16)}…` : v)}
-                  />
-                  <Tooltip />
-                  <Legend />
-                  <Bar dataKey="entradas" name="Entradas" stackId="a" fill="#16a34a" />
-                  <Bar
-                    dataKey="salidas"
-                    name="Salidas"
-                    stackId="a"
-                    fill="#ea580c"
-                    radius={[0, 6, 6, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-
-        {/* Chart 4: By Obra */}
-        <div className="card">
-          <div className="chart-card-head">
-            <div>
-              <h3>Distribución Multi-Obra</h3>
-              <p>Participación porcentual por proyecto activo</p>
-            </div>
-            <Building2 size={18} color="#0f2942" />
-          </div>
-          <div className="chart-box">
-            {byObra.length === 0 ? (
-              <EmptyChartState />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={byObra}
-                    dataKey="total"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={58}
-                    outerRadius={95}
-                    paddingAngle={3}
-                    label={({ name, percent }) =>
-                      `${String(name).slice(0, 16)} (${Math.round((percent ?? 0) * 100)}%)`
+        {/* Collapsible 2: Obra, Cuadrilla, Trabajador & Tipo */}
+        <div className={`smooth-collapse ${showEntityFilters ? 'open' : ''}`}>
+          <div className="smooth-collapse-inner">
+            <div className="analytics-collapse-section">
+              <div className="analytics-collapse-head">
+                <span className="analytics-collapse-label">
+                  Filtrar por obra, cuadrilla y trabajador
+                </span>
+                {activeEntityFilterCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn-link-subtle"
+                    onClick={() =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        obraId: 'ALL',
+                        cuadrilla: 'ALL',
+                        empleadoId: 'ALL',
+                        tipo: 'ALL',
+                      }))
                     }
                   >
-                    {byObra.map((entry, idx) => (
-                      <Cell key={entry.name} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    Quitar filtros ({activeEntityFilterCount})
+                  </button>
+                )}
+              </div>
+              <div className="analytics-entity-grid">
+                <div className="form-group form-group-compact">
+                  <label htmlFor="filter-obra">Obra</label>
+                  <select
+                    id="filter-obra"
+                    className="input"
+                    value={filters.obraId}
+                    onChange={(e) => setFilters((prev) => ({ ...prev, obraId: e.target.value }))}
+                  >
+                    <option value="ALL">Todas las obras ({obras.length})</option>
+                    {obras.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.nombre}
+                      </option>
                     ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
+                  </select>
+                </div>
+
+                <div className="form-group form-group-compact">
+                  <label htmlFor="filter-cuadrilla">Cuadrilla</label>
+                  <select
+                    id="filter-cuadrilla"
+                    className="input"
+                    value={filters.cuadrilla}
+                    onChange={(e) => setFilters((prev) => ({ ...prev, cuadrilla: e.target.value }))}
+                  >
+                    <option value="ALL">Todas las cuadrillas</option>
+                    {cuadrillas.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group form-group-compact">
+                  <label htmlFor="filter-agente">Trabajador</label>
+                  <select
+                    id="filter-agente"
+                    className="input"
+                    value={filters.empleadoId}
+                    onChange={(e) =>
+                      setFilters((prev) => ({ ...prev, empleadoId: e.target.value }))
+                    }
+                  >
+                    <option value="ALL">Todos los trabajadores ({empleados.length})</option>
+                    {empleados.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group form-group-compact">
+                  <label htmlFor="filter-tipo">Tipo de Checada</label>
+                  <select
+                    id="filter-tipo"
+                    className="input"
+                    value={filters.tipo}
+                    onChange={(e) =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        tipo: e.target.value as FilterState['tipo'],
+                      }))
+                    }
+                  >
+                    <option value="ALL">Entradas y Salidas</option>
+                    <option value="ENTRADA">Solo Entradas</option>
+                    <option value="SALIDA">Solo Salidas</option>
+                  </select>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Detailed Audit Table */}
-      <div className="card">
-        <div className="chart-card-head">
-          <div>
-            <h3>Asistencias ({filteredRecords.length})</h3>
+      {/* Main Workspace + Smooth Collapsible Right Side Panel (Resumen Inteligente) */}
+      <div className={`analytics-workspace ${showInsightsPanel ? 'with-aside' : 'aside-collapsed'}`}>
+        <div className="analytics-main">
+          {/* Clean 5-Card KPI Strip */}
+          <div className="analytics-kpi-strip">
+            <div className="kpi-card">
+              <div className="kpi-header">
+                <span>Registros</span>
+                <Filter size={16} aria-hidden="true" />
+              </div>
+              <div className="kpi-value">{metrics.totalRegistros}</div>
+              <div className="kpi-sub">
+                {metrics.totalEntradas} ent · {metrics.totalSalidas} sal
+              </div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-header">
+                <span>Puntualidad</span>
+                <Clock size={16} aria-hidden="true" />
+              </div>
+              <div className="kpi-value kpi-value-success">{metrics.puntualidadPct}%</div>
+              <div className="kpi-sub">{metrics.totalRetardos} retardo(s) &gt;10 min</div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-header">
+                <span>Activos</span>
+                <Users size={16} aria-hidden="true" />
+              </div>
+              <div className="kpi-value">{metrics.agentesActivos}</div>
+              <div className="kpi-sub">de {empleados.length} en obra</div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-header">
+                <span>Biometría</span>
+                <ScanFace size={16} aria-hidden="true" />
+              </div>
+              <div className="kpi-value">{metrics.confianzaPromedio}%</div>
+              <div className="kpi-sub">GPS prom: {metrics.distanciaPromedio} m</div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-header">
+                <span>Auditoría</span>
+                {metrics.editadosAuditoria > 0 ? (
+                  <AlertTriangle size={16} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                )}
+              </div>
+              <div
+                className={`kpi-value ${metrics.editadosAuditoria > 0 ? 'kpi-value-danger' : ''}`}
+              >
+                {metrics.editadosAuditoria}
+              </div>
+              <div className="kpi-sub">Ediciones auditadas</div>
+            </div>
+          </div>
+
+          {/* Smart Interactive Charts */}
+          <div className="charts-grid">
+            {/* Chart 1: Smart Timeline */}
+            <div className="card">
+              <div className="chart-card-head">
+                <div>
+                  <h3>Tendencia de Asistencias</h3>
+                  <p>{timeline.granularityLabel}</p>
+                </div>
+                <span className="badge badge-blue">{timeline.data.length} periodos</span>
+              </div>
+              <div className="chart-box">
+                {timeline.data.length === 0 ? (
+                  <EmptyChartState />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={timeline.data}>
+                      <defs>
+                        <linearGradient id="gradEntrada" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#16a34a" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#16a34a" stopOpacity={0.02} />
+                        </linearGradient>
+                        <linearGradient id="gradSalida" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#ea580c" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#ea580c" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Area
+                        type="monotone"
+                        dataKey="entradas"
+                        name="Entradas"
+                        stroke="#16a34a"
+                        strokeWidth={2.5}
+                        fill="url(#gradEntrada)"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="salidas"
+                        name="Salidas"
+                        stroke="#ea580c"
+                        strokeWidth={2.5}
+                        fill="url(#gradSalida)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            {/* Chart 2: By Cuadrilla */}
+            <div className="card">
+              <div className="chart-card-head">
+                <div>
+                  <h3>Comparativo por Cuadrilla</h3>
+                  <p>Entradas, salidas y retardos por frente de trabajo</p>
+                </div>
+                <span className="badge badge-slate">{byCuadrilla.length} cuadrillas</span>
+              </div>
+              <div className="chart-box">
+                {byCuadrilla.length === 0 ? (
+                  <EmptyChartState />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={byCuadrilla}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 10.5 }}
+                        interval={0}
+                        tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 14)}…` : v)}
+                      />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="entradas" name="Entradas" fill="#0f2942" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="salidas" name="Salidas" fill="#ea580c" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="retardos" name="Retardos" fill="#dc2626" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            {/* Chart 3: By Agent */}
+            <div className="card">
+              <div className="chart-card-head">
+                <div>
+                  <h3>Actividad por Trabajador</h3>
+                  <p>Top 8 trabajadores con mayor número de registros</p>
+                </div>
+                <span className="badge badge-green">{byAgent.length} trabajadores</span>
+              </div>
+              <div className="chart-box">
+                {byAgent.length === 0 ? (
+                  <EmptyChartState />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={byAgent.slice(0, 8)} layout="vertical" margin={{ left: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={120}
+                        tick={{ fontSize: 11 }}
+                        tickFormatter={(v: string) => (v.length > 16 ? `${v.slice(0, 16)}…` : v)}
+                      />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="entradas" name="Entradas" stackId="a" fill="#16a34a" />
+                      <Bar
+                        dataKey="salidas"
+                        name="Salidas"
+                        stackId="a"
+                        fill="#ea580c"
+                        radius={[0, 6, 6, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            {/* Chart 4: By Obra */}
+            <div className="card">
+              <div className="chart-card-head">
+                <div>
+                  <h3>Distribución Multi-Obra</h3>
+                  <p>Participación porcentual por proyecto activo</p>
+                </div>
+                <Building2 size={18} color="#0f2942" />
+              </div>
+              <div className="chart-box">
+                {byObra.length === 0 ? (
+                  <EmptyChartState />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={byObra}
+                        dataKey="total"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={58}
+                        outerRadius={95}
+                        paddingAngle={3}
+                        label={({ name, percent }) =>
+                          `${String(name).slice(0, 16)} (${Math.round((percent ?? 0) * 100)}%)`
+                        }
+                      >
+                        {byObra.map((entry, idx) => (
+                          <Cell key={entry.name} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Detailed Audit Table + Smooth Page-Size Selector & Pagination */}
+          <div className="card">
+            <div className="chart-card-head">
+              <div>
+                <h3>Asistencias ({filteredRecords.length})</h3>
+                <p>Mostrando {visibleRangeLabel}</p>
+              </div>
+              <div className="page-size-bar" role="group" aria-label="Resultados por página">
+                <span className="page-size-label">Ver:</span>
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    className={`page-size-chip ${pageSize === size ? 'active' : ''}`}
+                    onClick={() => setPageSize(size)}
+                  >
+                    {size}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`page-size-chip ${pageSize === 0 ? 'active' : ''}`}
+                  onClick={() => setPageSize(0)}
+                >
+                  Todos
+                </button>
+              </div>
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha y Hora</th>
+                    <th>Trabajador</th>
+                    <th>Cuadrilla y Puesto</th>
+                    <th>Obra</th>
+                    <th>Tipo</th>
+                    <th>Puntualidad</th>
+                    <th>Biometría y GPS</th>
+                    <th>Auditoría</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedRecords.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="cell-empty">
+                        Sin registros para los filtros seleccionados.
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedRecords.map((r) => (
+                      <tr key={r.id}>
+                        <td className="cell-nowrap cell-strong num">
+                          {r.timestamp.toLocaleDateString('es-MX')}{' '}
+                          <span className="cell-muted">
+                            {r.timestamp.toLocaleTimeString('es-MX', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </td>
+                        <td className="cell-strong">{r.empleadoNombre}</td>
+                        <td>
+                          <div className="cell-strong">{r.cuadrilla}</div>
+                          <div className="cell-muted">{r.puesto}</div>
+                        </td>
+                        <td>{r.obraNombre}</td>
+                        <td className="cell-nowrap cell-strong">{r.tipo}</td>
+                        <td>
+                          {r.tipo === 'SALIDA' ? (
+                            <span className="cell-muted">N/A</span>
+                          ) : r.esRetardo ? (
+                            <span className="badge badge-red">+{r.minutosRetardo} min</span>
+                          ) : (
+                            <span className="cell-muted">A tiempo</span>
+                          )}
+                        </td>
+                        <td className="cell-nowrap num">
+                          <strong>{r.confianzaFacial.toFixed(1)}%</strong>{' '}
+                          <span className="cell-muted">({r.distanciaMetros.toFixed(1)} m)</span>
+                        </td>
+                        <td>
+                          {r.requiereAuditoria &&
+                          (!r.estadoAuditoria || r.estadoAuditoria === 'PENDIENTE_AUDITORIA') ? (
+                            <span className="badge badge-red" title={r.motivoExcepcion}>
+                              Auditar (60s)
+                            </span>
+                          ) : r.requiereAuditoria && r.estadoAuditoria === 'RECHAZADO' ? (
+                            <span className="badge badge-red" title={r.motivoAuditoria}>
+                              Rechazada
+                            </span>
+                          ) : r.editadoPor ? (
+                            <span className="badge badge-amber" title={r.motivoAuditoria}>
+                              Editado
+                            </span>
+                          ) : (
+                            <span className="cell-muted">Original</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Bottom Pagination Footer */}
+            {filteredRecords.length > 0 && (
+              <div className="table-pagination-footer">
+                <div className="pagination-size-wrap">
+                  <label htmlFor="asistencias-page-size" className="cell-muted">
+                    Resultados por ventana:
+                  </label>
+                  <select
+                    id="asistencias-page-size"
+                    className="input input-auto pagination-select"
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                  >
+                    {PAGE_SIZE_OPTIONS.map((size) => (
+                      <option key={size} value={size}>
+                        {size} por página
+                      </option>
+                    ))}
+                    <option value={0}>Todos ({filteredRecords.length})</option>
+                  </select>
+                </div>
+
+                <div className="pagination-nav">
+                  <span className="cell-muted num">
+                    {visibleRangeLabel}
+                    {pageSize > 0 ? ` · Página ${safePage} de ${totalPages}` : ''}
+                  </span>
+                  {pageSize > 0 && totalPages > 1 && (
+                    <div className="pagination-btns">
+                      <button
+                        type="button"
+                        className="btn btn-outline pagination-btn"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft size={15} aria-hidden="true" /> Anterior
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline pagination-btn"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      >
+                        Siguiente <ChevronRight size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Fecha y Hora</th>
-                <th>Agente</th>
-                <th>Cuadrilla y Puesto</th>
-                <th>Obra</th>
-                <th>Tipo</th>
-                <th>Puntualidad</th>
-                <th>Biometría y GPS</th>
-                <th>Auditoría</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRecords.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="cell-empty">
-                    Sin registros para los filtros seleccionados.
-                  </td>
-                </tr>
-              ) : (
-                filteredRecords.slice(0, 150).map((r) => (
-                  <tr key={r.id}>
-                    <td className="cell-nowrap cell-strong num">
-                      {r.timestamp.toLocaleDateString('es-MX')}{' '}
-                      <span className="cell-muted">
-                        {r.timestamp.toLocaleTimeString('es-MX', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </td>
-                    <td className="cell-strong">{r.empleadoNombre}</td>
-                    <td>
-                      <div className="cell-strong">{r.cuadrilla}</div>
-                      <div className="cell-muted">{r.puesto}</div>
-                    </td>
-                    <td>{r.obraNombre}</td>
-                    <td className="cell-nowrap cell-strong">{r.tipo}</td>
-                    <td>
-                      {r.tipo === 'SALIDA' ? (
-                        <span className="cell-muted">N/A</span>
-                      ) : r.esRetardo ? (
-                        <span className="badge badge-red">+{r.minutosRetardo} min</span>
-                      ) : (
-                        <span className="cell-muted">A tiempo</span>
-                      )}
-                    </td>
-                    <td className="cell-nowrap num">
-                      <strong>{r.confianzaFacial.toFixed(1)}%</strong>{' '}
-                      <span className="cell-muted">({r.distanciaMetros.toFixed(1)} m)</span>
-                    </td>
-                    <td>
-                      {r.requiereAuditoria &&
-                      (!r.estadoAuditoria || r.estadoAuditoria === 'PENDIENTE_AUDITORIA') ? (
-                        <span className="badge badge-red" title={r.motivoExcepcion}>
-                          Auditar (60s)
-                        </span>
-                      ) : r.requiereAuditoria && r.estadoAuditoria === 'RECHAZADO' ? (
-                        <span className="badge badge-red" title={r.motivoAuditoria}>
-                          Rechazada
-                        </span>
-                      ) : r.editadoPor ? (
-                        <span className="badge badge-amber" title={r.motivoAuditoria}>
-                          Editado
-                        </span>
-                      ) : (
-                        <span className="cell-muted">Original</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        {/* Collapsible Right Side Panel: Resumen Inteligente */}
+        <aside
+          className={`analytics-insights-aside ${showInsightsPanel ? 'open' : 'collapsed'}`}
+          aria-label="Resumen inteligente del periodo"
+          aria-hidden={!showInsightsPanel}
+        >
+          <div className="card analytics-insights-card">
+            <div className="analytics-aside-head">
+              <div className="analytics-aside-title">
+                <div className="analytics-aside-icon">
+                  <Sparkles size={16} aria-hidden="true" />
+                </div>
+                <div>
+                  <h3>Resumen inteligente</h3>
+                  <span className="cell-muted">{PRESET_LABELS[filters.preset]}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Colapsar resumen inteligente"
+                data-tooltip="Colapsar panel"
+                onClick={() => setShowInsightsPanel(false)}
+              >
+                <PanelRightClose size={16} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="analytics-aside-mini-stats">
+              <div className="analytics-mini-stat">
+                <span className="cell-muted">Puntualidad</span>
+                <strong className="num">{metrics.puntualidadPct}%</strong>
+              </div>
+              <div className="analytics-mini-stat">
+                <span className="cell-muted">Registros</span>
+                <strong className="num">{metrics.totalRegistros}</strong>
+              </div>
+              <div className="analytics-mini-stat">
+                <span className="cell-muted">Retardos</span>
+                <strong className="num">{metrics.totalRetardos}</strong>
+              </div>
+            </div>
+
+            <ul className="analytics-aside-list">
+              {insights.map((text, i) => (
+                <li key={i} className="analytics-aside-item">
+                  <span className="analytics-aside-bullet" aria-hidden="true" />
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
       </div>
     </div>
   );
