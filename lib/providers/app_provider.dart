@@ -1587,6 +1587,37 @@ class AppProvider extends ChangeNotifier {
     }
   }
 
+  /// Generates 7 randomized employees (random names, puestos & cuadrillas) for
+  /// every existing Obra. Requires Admin session under production Firestore rules.
+  Future<({int obrasProcesadas, int empleadosCreados, String? error})>
+      cargarSieteEmpleadosAleatoriosPorObra() async {
+    final targetObras = _obras.isEmpty ? [ObraModel.defaultObra] : _obras;
+    final generated = buildRandomWorkersPerObra(
+      obras: targetObras,
+      countPerObra: 7,
+      puestosCatalogo: _catalogos.puestos,
+      cuadrillasCatalogo: _catalogos.cuadrillas,
+    );
+    int created = 0;
+    try {
+      for (final emp in generated) {
+        await firestoreService.createEmpleado(emp);
+        created++;
+      }
+      return (
+        obrasProcesadas: targetObras.length,
+        empleadosCreados: created,
+        error: null,
+      );
+    } catch (err) {
+      return (
+        obrasProcesadas: targetObras.length,
+        empleadosCreados: created,
+        error: 'Requiere sesión de Administrador para crear empleados ($err)',
+      );
+    }
+  }
+
   /// Generates realistic randomized Check-In / Check-Out (80% normal, 20% late,
   /// ~10% 60s audits, plus overtime requests) for all active workers on [targetDate].
   Future<({

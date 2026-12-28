@@ -755,6 +755,26 @@ class AdminHubScreen extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 46),
+                              alignment: Alignment.centerLeft,
+                            ),
+                            onPressed: () =>
+                                AppSidePanel.showRandomWorkersPerObraDialog(
+                              context,
+                              provider,
+                            ),
+                            icon: Icon(
+                              Icons.group_add_rounded,
+                              color: AppTheme.bsWarning,
+                              size: 19,
+                            ),
+                            label: const Text(
+                              'Cargar 7 empleados random por obra',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.bsWarning,

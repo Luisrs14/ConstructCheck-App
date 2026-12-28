@@ -1148,7 +1148,12 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <TestSimulatorControls user={user} obras={obras} empleados={empleados} />
+          <TestSimulatorControls
+            user={user}
+            obras={obras}
+            empleados={empleados}
+            catalogos={catalogos}
+          />
           <button
             type="button"
             className="btn btn-sidebar-logout btn-full"

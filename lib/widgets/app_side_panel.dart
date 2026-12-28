@@ -51,16 +51,35 @@ class AppSidePanel extends StatelessWidget {
   static Future<T?> _showBlurredConfirmDialog<T>({
     required BuildContext context,
     required WidgetBuilder builder,
+    bool closeDrawerFirst = false,
   }) {
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    if (closeDrawerFirst) {
+      Navigator.of(context).pop();
+    }
     return showGeneralDialog<T>(
-      context: context,
-      barrierDismissible: false,
-      barrierLabel: 'Confirmar',
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      transitionDuration: const Duration(milliseconds: 210),
-      pageBuilder: (ctx, _, _) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Center(child: builder(ctx)),
+      context: rootNav.context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar',
+      barrierColor: Colors.black.withValues(alpha: 0.52),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (ctx, _, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: builder(ctx),
+            ),
+          ),
+        ],
       ),
       transitionBuilder: (ctx, anim, _, child) {
         final curved = CurvedAnimation(
@@ -87,8 +106,12 @@ class AppSidePanel extends StatelessWidget {
     bool running = false;
     final confirmed = await _showBlurredConfirmDialog<bool>(
       context: context,
+      closeDrawerFirst: closeDrawer,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
           title: const Text('Confirmar carga de escenario'),
           content: const Text(
             'Se crearán o actualizarán 3 obras de prueba, cada una con 7 trabajadores y 1 supervisor (24 personas en total).\n\n'
@@ -114,10 +137,60 @@ class AppSidePanel extends StatelessWidget {
       ),
     );
     if (confirmed != true) return;
-    if (closeDrawer && context.mounted) Navigator.of(context).pop();
     final res = await provider.cargarEscenarioTresObrasTest();
     final msg = res.error ??
         'Escenario cargado: ${res.obrasCreadas} obras y ${res.empleadosCreados} colaboradores.';
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  static Future<void> showRandomWorkersPerObraDialog(
+    BuildContext context,
+    AppProvider provider, {
+    bool closeDrawer = false,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final obrasCount = provider.obras.isEmpty ? 1 : provider.obras.length;
+    bool running = false;
+
+    final confirmed = await _showBlurredConfirmDialog<bool>(
+      context: context,
+      closeDrawerFirst: closeDrawer,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Text('Cargar 7 empleados por obra'),
+          content: Text(
+            'Se agregarán 7 empleados nuevos por cada obra ($obrasCount obra(s) = ${obrasCount * 7} empleados) con:\n\n'
+            '• Nombres completos únicos aleatorios\n'
+            '• Puestos de obra y cuadrillas aleatorias\n'
+            '• Salarios diarios realistas\n\n'
+            '¿Deseas confirmar y guardarlos en Firebase?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: running ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton.icon(
+              onPressed: running
+                  ? null
+                  : () {
+                      setDialogState(() => running = true);
+                      Navigator.of(ctx).pop(true);
+                    },
+              icon: const Icon(Icons.group_add_rounded, size: 18),
+              label: const Text('Confirmar y crear'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    final res = await provider.cargarSieteEmpleadosAleatoriosPorObra();
+    final msg = res.error ??
+        'Se crearon ${res.empleadosCreados} empleados aleatorios (7 por cada una de las ${res.obrasProcesadas} obra(s)).';
     messenger.showSnackBar(SnackBar(content: Text(msg)));
   }
 
@@ -132,11 +205,15 @@ class AppSidePanel extends StatelessWidget {
 
     final resultDate = await _showBlurredConfirmDialog<DateTime>(
       context: context,
+      closeDrawerFirst: closeDrawer,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final formattedDate =
               DateFormat('EEE dd/MM/yyyy', 'es').format(selectedDate);
           return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
             title: const Text('Confirmar simulación Check-In/Out'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -209,7 +286,6 @@ class AppSidePanel extends StatelessWidget {
     );
 
     if (resultDate == null) return;
-    if (closeDrawer && context.mounted) Navigator.of(context).pop();
     final sim = await provider.simularAsistenciasAleatoriasFecha(resultDate);
     final dateStr = DateFormat('dd/MM/yyyy').format(resultDate);
     messenger.showSnackBar(
@@ -542,6 +618,20 @@ class AppSidePanel extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 6),
                                   _PanelActionRow(
+                                    icon: Icons.group_add_rounded,
+                                    iconColor: AppTheme.bsWarning,
+                                    title: '7 empleados random / obra',
+                                    subtitle:
+                                        'Nombres, puestos y cuadrillas al azar',
+                                    onTap: () =>
+                                        showRandomWorkersPerObraDialog(
+                                      context,
+                                      provider,
+                                      closeDrawer: true,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _PanelActionRow(
                                     icon: Icons.shuffle_rounded,
                                     iconColor: AppTheme.bsWarning,
                                     title: 'Check-In/Out aleatorio',
@@ -591,7 +681,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.14.2 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v2.14.3 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

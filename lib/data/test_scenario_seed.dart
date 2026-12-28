@@ -391,3 +391,259 @@ String _formatMinHhmm(int totalMin) {
     tiemposExtra: tiemposExtra,
   );
 }
+
+const List<String> _randomFirstNames = [
+  'Adrián',
+  'Alan',
+  'Alberto',
+  'Alejandro',
+  'Andrés',
+  'Ángel',
+  'Antonio',
+  'Arturo',
+  'Bernardo',
+  'Brayan',
+  'Carlos',
+  'César',
+  'Cristian',
+  'Daniel',
+  'David',
+  'Diego',
+  'Edgar',
+  'Eduardo',
+  'Emiliano',
+  'Enrique',
+  'Erick',
+  'Esteban',
+  'Fabián',
+  'Felipe',
+  'Fernando',
+  'Francisco',
+  'Gabriel',
+  'Gerardo',
+  'Gustavo',
+  'Héctor',
+  'Hugo',
+  'Ignacio',
+  'Isaac',
+  'Israel',
+  'Iván',
+  'Jaime',
+  'Javier',
+  'Jesús',
+  'Joel',
+  'Jorge',
+  'José Luis',
+  'Juan Pablo',
+  'Julio',
+  'Kevin',
+  'Leonardo',
+  'Luis Ángel',
+  'Manuel',
+  'Marco',
+  'Mario',
+  'Martín',
+  'Mateo',
+  'Mauricio',
+  'Miguel',
+  'Néstor',
+  'Noé',
+  'Omar',
+  'Óscar',
+  'Pablo',
+  'Pedro',
+  'Rafael',
+  'Ramiro',
+  'Raúl',
+  'Ricardo',
+  'Roberto',
+  'Rodrigo',
+  'Rubén',
+  'Salvador',
+  'Samuel',
+  'Santiago',
+  'Saúl',
+  'Sergio',
+  'Tomás',
+  'Ulises',
+  'Víctor',
+];
+
+const List<String> _randomLastNames = [
+  'Aguilar',
+  'Alvarado',
+  'Álvarez',
+  'Bautista',
+  'Cabrera',
+  'Campos',
+  'Carrillo',
+  'Castillo',
+  'Castro',
+  'Chávez',
+  'Contreras',
+  'Cortés',
+  'Cruz',
+  'Delgado',
+  'Díaz',
+  'Domínguez',
+  'Espinoza',
+  'Estrada',
+  'Flores',
+  'Fuentes',
+  'García',
+  'Gómez',
+  'González',
+  'Guerrero',
+  'Gutiérrez',
+  'Guzmán',
+  'Hernández',
+  'Herrera',
+  'Ibarra',
+  'Jiménez',
+  'Juárez',
+  'León',
+  'López',
+  'Luna',
+  'Martínez',
+  'Medina',
+  'Méndez',
+  'Mendoza',
+  'Meza',
+  'Molina',
+  'Mora',
+  'Morales',
+  'Moreno',
+  'Muñoz',
+  'Nava',
+  'Navarro',
+  'Núñez',
+  'Ortega',
+  'Ortiz',
+  'Pacheco',
+  'Padilla',
+  'Paredes',
+  'Peña',
+  'Pérez',
+  'Ramírez',
+  'Ramos',
+  'Reyes',
+  'Ríos',
+  'Rivera',
+  'Robles',
+  'Rodríguez',
+  'Rojas',
+  'Romero',
+  'Rosales',
+  'Ruiz',
+  'Salazar',
+  'Sánchez',
+  'Sandoval',
+  'Santana',
+  'Silva',
+  'Solís',
+  'Soto',
+  'Suárez',
+  'Torres',
+  'Valdez',
+  'Valencia',
+  'Vargas',
+  'Vázquez',
+  'Vega',
+  'Velázquez',
+];
+
+const List<String> _defaultRandomPuestos = [
+  'Oficial Albañil',
+  'Fierrero',
+  'Electricista',
+  'Plomero',
+  'Carpintero de Obra',
+  'Soldador Estructural',
+  'Operador Maquinaria',
+  'Tablaroquero',
+  'Pintor Industrial',
+  'Yesero',
+  'Azulejero',
+  'Ayudante General',
+];
+
+const List<String> _defaultRandomCuadrillas = [
+  'Cuadrilla A',
+  'Cuadrilla B',
+  'Cuadrilla C',
+  'Estructura Norte',
+  'Estructura Sur',
+  'Instalaciones',
+  'Acabados',
+  'Terracerías',
+  'Cimentación',
+];
+
+/// Generates [countPerObra] (default 7) randomized employees for every Obra in [obras]
+/// with unique random Mexican names, randomized puestos, and randomized cuadrillas.
+List<EmpleadoModel> buildRandomWorkersPerObra({
+  required List<ObraModel> obras,
+  int countPerObra = 7,
+  List<String>? puestosCatalogo,
+  List<String>? cuadrillasCatalogo,
+  math.Random? random,
+}) {
+  final rng = random ?? math.Random();
+  final targetObras = obras.isEmpty ? [ObraModel.defaultObra] : obras;
+  final puestosPool = (puestosCatalogo != null && puestosCatalogo.isNotEmpty)
+      ? puestosCatalogo
+          .where((p) => !p.toLowerCase().contains('supervisor'))
+          .toList()
+      : _defaultRandomPuestos;
+  final cleanPuestos =
+      puestosPool.isEmpty ? _defaultRandomPuestos : puestosPool;
+  final cuadrillasPool =
+      (cuadrillasCatalogo != null && cuadrillasCatalogo.isNotEmpty)
+          ? cuadrillasCatalogo
+          : _defaultRandomCuadrillas;
+
+  final usedNames = <String>{};
+  final out = <EmpleadoModel>[];
+
+  String pickUniqueName() {
+    for (int tries = 0; tries < 40; tries++) {
+      final first = _randomFirstNames[rng.nextInt(_randomFirstNames.length)];
+      final last1 = _randomLastNames[rng.nextInt(_randomLastNames.length)];
+      var last2 = _randomLastNames[rng.nextInt(_randomLastNames.length)];
+      if (last2 == last1) {
+        last2 = _randomLastNames[
+            (_randomLastNames.indexOf(last1) + 1) % _randomLastNames.length];
+      }
+      final full = '$first $last1 $last2';
+      if (usedNames.add(full)) return full;
+    }
+    return 'Trabajador ${usedNames.length + 1}';
+  }
+
+  for (final obra in targetObras) {
+    final jornada =
+        'Matutino · Lunes a Sábado ${obra.horaEntrada}–${obra.horaSalida}';
+    for (int i = 0; i < countPerObra; i++) {
+      final puesto = cleanPuestos[rng.nextInt(cleanPuestos.length)];
+      final cuadrilla = cuadrillasPool[rng.nextInt(cuadrillasPool.length)];
+      final salarioDiario = (390 + rng.nextInt(32) * 10).toDouble();
+      out.add(
+        EmpleadoModel(
+          id: '',
+          nombre: pickUniqueName(),
+          puesto: puesto,
+          cuadrilla: cuadrilla,
+          obraId: obra.id,
+          activo: true,
+          perfilFacialRegistrado: true,
+          jornada: jornada,
+          salarioDiario: salarioDiario,
+          pagoSemanal: salarioDiario * 6,
+          diasLaborablesSemana: 6,
+          puedeRegistrarGastos: i == 0,
+        ),
+      );
+    }
+  }
+  return out;
+}

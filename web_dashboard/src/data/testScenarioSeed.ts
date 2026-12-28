@@ -409,3 +409,132 @@ export function buildRandomAttendanceBatch(
     tiemposExtra,
   };
 }
+
+const RANDOM_FIRST_NAMES = [
+  'Adrián', 'Alan', 'Alberto', 'Alejandro', 'Andrés', 'Ángel', 'Antonio', 'Arturo',
+  'Bernardo', 'Brayan', 'Carlos', 'César', 'Cristian', 'Daniel', 'David', 'Diego',
+  'Edgar', 'Eduardo', 'Emiliano', 'Enrique', 'Erick', 'Esteban', 'Fabián', 'Felipe',
+  'Fernando', 'Francisco', 'Gabriel', 'Gerardo', 'Gustavo', 'Héctor', 'Hugo', 'Ignacio',
+  'Isaac', 'Israel', 'Iván', 'Jaime', 'Javier', 'Jesús', 'Joel', 'Jorge',
+  'José Luis', 'Juan Pablo', 'Julio', 'Kevin', 'Leonardo', 'Luis Ángel', 'Manuel', 'Marco',
+  'Mario', 'Martín', 'Mateo', 'Mauricio', 'Miguel', 'Néstor', 'Noé', 'Omar',
+  'Óscar', 'Pablo', 'Pedro', 'Rafael', 'Ramiro', 'Raúl', 'Ricardo', 'Roberto',
+  'Rodrigo', 'Rubén', 'Salvador', 'Samuel', 'Santiago', 'Saúl', 'Sergio', 'Tomás',
+  'Ulises', 'Víctor',
+];
+
+const RANDOM_LAST_NAMES = [
+  'Aguilar', 'Alvarado', 'Álvarez', 'Bautista', 'Cabrera', 'Campos', 'Carrillo', 'Castillo',
+  'Castro', 'Chávez', 'Contreras', 'Cortés', 'Cruz', 'Delgado', 'Díaz', 'Domínguez',
+  'Espinoza', 'Estrada', 'Flores', 'Fuentes', 'García', 'Gómez', 'González', 'Guerrero',
+  'Gutiérrez', 'Guzmán', 'Hernández', 'Herrera', 'Ibarra', 'Jiménez', 'Juárez', 'León',
+  'López', 'Luna', 'Martínez', 'Medina', 'Méndez', 'Mendoza', 'Meza', 'Molina',
+  'Mora', 'Morales', 'Moreno', 'Muñoz', 'Nava', 'Navarro', 'Núñez', 'Ortega',
+  'Ortiz', 'Pacheco', 'Padilla', 'Paredes', 'Peña', 'Pérez', 'Ramírez', 'Ramos',
+  'Reyes', 'Ríos', 'Rivera', 'Robles', 'Rodríguez', 'Rojas', 'Romero', 'Rosales',
+  'Ruiz', 'Salazar', 'Sánchez', 'Sandoval', 'Santana', 'Silva', 'Solís', 'Soto',
+  'Suárez', 'Torres', 'Valdez', 'Valencia', 'Vargas', 'Vázquez', 'Vega', 'Velázquez',
+];
+
+const DEFAULT_RANDOM_PUESTOS = [
+  'Oficial Albañil',
+  'Fierrero',
+  'Electricista',
+  'Plomero',
+  'Carpintero de Obra',
+  'Soldador Estructural',
+  'Operador Maquinaria',
+  'Tablaroquero',
+  'Pintor Industrial',
+  'Yesero',
+  'Azulejero',
+  'Ayudante General',
+];
+
+const DEFAULT_RANDOM_CUADRILLAS = [
+  'Cuadrilla A',
+  'Cuadrilla B',
+  'Cuadrilla C',
+  'Estructura Norte',
+  'Estructura Sur',
+  'Instalaciones',
+  'Acabados',
+  'Terracerías',
+  'Cimentación',
+];
+
+export function buildRandomWorkersPerObra(
+  obras: Obra[],
+  countPerObra = 7,
+  puestosCatalogo?: string[],
+  cuadrillasCatalogo?: string[],
+): Omit<SeedEmpleadoPayload, 'id'>[] {
+  const targetObras: Obra[] =
+    obras.length > 0
+      ? obras
+      : [
+          {
+            id: 'obra_01',
+            nombre: 'Residencial El Marqués',
+            latitud: 20.5881,
+            longitud: -100.3899,
+            radioMetros: 100,
+            horaEntrada: '08:00',
+            horaSalida: '17:00',
+            toleranciaAntesMinutos: 15,
+            toleranciaDespuesMinutos: 10,
+          },
+        ];
+
+  const filteredPuestos = (puestosCatalogo ?? []).filter(
+    (p) => !p.toLowerCase().includes('supervisor'),
+  );
+  const puestosPool =
+    filteredPuestos.length > 0 ? filteredPuestos : DEFAULT_RANDOM_PUESTOS;
+  const cuadrillasPool =
+    cuadrillasCatalogo && cuadrillasCatalogo.length > 0
+      ? cuadrillasCatalogo
+      : DEFAULT_RANDOM_CUADRILLAS;
+
+  const used = new Set<string>();
+  const pickUniqueName = (): string => {
+    for (let tries = 0; tries < 40; tries += 1) {
+      const f = RANDOM_FIRST_NAMES[Math.floor(Math.random() * RANDOM_FIRST_NAMES.length)];
+      const l1 = RANDOM_LAST_NAMES[Math.floor(Math.random() * RANDOM_LAST_NAMES.length)];
+      let l2 = RANDOM_LAST_NAMES[Math.floor(Math.random() * RANDOM_LAST_NAMES.length)];
+      if (l2 === l1) {
+        l2 = RANDOM_LAST_NAMES[(RANDOM_LAST_NAMES.indexOf(l1) + 1) % RANDOM_LAST_NAMES.length];
+      }
+      const full = `${f} ${l1} ${l2}`;
+      if (!used.has(full)) {
+        used.add(full);
+        return full;
+      }
+    }
+    return `Trabajador ${used.size + 1}`;
+  };
+
+  const out: Omit<SeedEmpleadoPayload, 'id'>[] = [];
+  for (const obra of targetObras) {
+    const jornada = `Matutino · Lunes a Sábado ${obra.horaEntrada || '08:00'}–${obra.horaSalida || '17:00'}`;
+    for (let i = 0; i < countPerObra; i += 1) {
+      const puesto = puestosPool[Math.floor(Math.random() * puestosPool.length)];
+      const cuadrilla = cuadrillasPool[Math.floor(Math.random() * cuadrillasPool.length)];
+      const salarioDiario = 390 + Math.floor(Math.random() * 32) * 10;
+      out.push({
+        nombre: pickUniqueName(),
+        puesto,
+        cuadrilla,
+        obraId: obra.id,
+        activo: true,
+        perfilFacialRegistrado: true,
+        jornada,
+        salarioDiario,
+        pagoSemanal: salarioDiario * 6,
+        diasLaborablesSemana: 6,
+        puedeRegistrarGastos: i === 0,
+      });
+    }
+  }
+  return out;
+}

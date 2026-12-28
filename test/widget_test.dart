@@ -826,4 +826,35 @@ void main() {
       expect(restoredExtra.comentarioSupervisor, 'Colado de losa de emergencia');
     },
   );
+
+  test(
+    'buildRandomWorkersPerObra generates 7 unique randomized workers per Obra with random puestos and cuadrillas',
+    () {
+      final obras = buildTestScenarioObras();
+      final workers = buildRandomWorkersPerObra(
+        obras: obras,
+        countPerObra: 7,
+        puestosCatalogo: const ['Oficial Albañil', 'Electricista', 'Plomero'],
+        cuadrillasCatalogo: const ['Cuadrilla Norte', 'Cuadrilla Sur'],
+        random: math.Random(123),
+      );
+
+      expect(workers.length, 21);
+      expect(workers.map((w) => w.nombre).toSet().length, 21);
+      for (final o in obras) {
+        final byObra = workers.where((w) => w.obraId == o.id).toList();
+        expect(byObra.length, 7);
+        expect(
+          byObra.every((w) =>
+              ['Oficial Albañil', 'Electricista', 'Plomero'].contains(w.puesto)),
+          isTrue,
+        );
+        expect(
+          byObra.every((w) =>
+              ['Cuadrilla Norte', 'Cuadrilla Sur'].contains(w.cuadrilla)),
+          isTrue,
+        );
+      }
+    },
+  );
 }

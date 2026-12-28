@@ -8,13 +8,15 @@ import {
   FlaskConical,
   Play,
   Shuffle,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
-import type { Empleado, Obra, WebUser } from '../types';
+import type { CatalogosOperacion, Empleado, Obra, WebUser } from '../types';
 import { toDateInputValue } from '../utils/analytics';
 import {
   buildRandomAttendanceBatch,
+  buildRandomWorkersPerObra,
   buildTestScenarioEmpleados,
   buildTestScenarioObras,
 } from '../data/testScenarioSeed';
@@ -23,6 +25,7 @@ interface TestSimulatorControlsProps {
   user: WebUser;
   obras: Obra[];
   empleados: Empleado[];
+  catalogos: CatalogosOperacion;
 }
 
 const STORAGE_KEY = 'cc_web_test_mode';
@@ -31,6 +34,7 @@ export function TestSimulatorControls({
   user,
   obras,
   empleados,
+  catalogos,
 }: TestSimulatorControlsProps) {
   const [testMode, setTestMode] = useState<boolean>(() => {
     try {
@@ -40,6 +44,7 @@ export function TestSimulatorControls({
     }
   });
   const [seedModalOpen, setSeedModalOpen] = useState(false);
+  const [workersModalOpen, setWorkersModalOpen] = useState(false);
   const [randomModalOpen, setRandomModalOpen] = useState(false);
   const [targetDate, setTargetDate] = useState<string>(() => toDateInputValue(new Date()));
   const [running, setRunning] = useState(false);
@@ -58,16 +63,17 @@ export function TestSimulatorControls({
   };
 
   useEffect(() => {
-    if (!seedModalOpen && !randomModalOpen) return;
+    if (!seedModalOpen && !workersModalOpen && !randomModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !running) {
         setSeedModalOpen(false);
+        setWorkersModalOpen(false);
         setRandomModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [seedModalOpen, randomModalOpen, running]);
+  }, [seedModalOpen, workersModalOpen, randomModalOpen, running]);
 
   const handleConfirmSeed = async () => {
     if (running) return;
@@ -112,6 +118,48 @@ export function TestSimulatorControls({
     }
   };
 
+  const handleConfirmRandomWorkers = async () => {
+    if (running) return;
+    setRunning(true);
+    setFeedback(null);
+    try {
+      if (user.role !== 'admin') {
+        setFeedback({
+          kind: 'err',
+          text: 'Inicia sesión como Administrador (admin@constructcheck.mx) para crear empleados.',
+        });
+        setWorkersModalOpen(false);
+        setRunning(false);
+        return;
+      }
+      const workers = buildRandomWorkersPerObra(
+        obras,
+        7,
+        catalogos.puestos,
+        catalogos.cuadrillas,
+      );
+      for (const w of workers) {
+        await addDoc(collection(db, 'empleados'), {
+          ...w,
+          fechaAlta: Timestamp.now(),
+        });
+      }
+      const obrasCount = obras.length > 0 ? obras.length : 1;
+      setFeedback({
+        kind: 'ok',
+        text: `Se crearon ${workers.length} empleados aleatorios (7 por cada una de las ${obrasCount} obra(s)).`,
+      });
+      setWorkersModalOpen(false);
+    } catch (err) {
+      setFeedback({
+        kind: 'err',
+        text: `Error al crear empleados: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const handleConfirmRandom = async () => {
     if (running || !targetDate) return;
     setRunning(true);
@@ -140,6 +188,8 @@ export function TestSimulatorControls({
       setRunning(false);
     }
   };
+
+  const obrasCount = obras.length > 0 ? obras.length : 1;
 
   const seedModal = seedModalOpen
     ? createPortal(
@@ -204,6 +254,77 @@ export function TestSimulatorControls({
               >
                 <Building2 size={15} aria-hidden="true" />
                 {running ? 'Cargando…' : 'Confirmar y cargar'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )
+    : null;
+
+  const workersModal = workersModalOpen
+    ? createPortal(
+        <div
+          className="test-confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar carga de 7 empleados aleatorios por obra"
+          onClick={() => {
+            if (!running) setWorkersModalOpen(false);
+          }}
+        >
+          <div className="test-confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="test-confirm-head">
+              <div className="test-confirm-title-wrap">
+                <span className="test-confirm-icon">
+                  <UserPlus size={18} aria-hidden="true" />
+                </span>
+                <h3>Cargar 7 empleados por obra</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={running}
+                onClick={() => setWorkersModalOpen(false)}
+                aria-label="Cerrar"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="test-confirm-body">
+              <p>
+                Se agregarán <strong>7 empleados nuevos por cada obra</strong> ({obrasCount}{' '}
+                obra(s) = <strong>{obrasCount * 7} empleados</strong>) con datos generados al azar:
+              </p>
+              <ul>
+                <li>Nombres completos únicos aleatorios</li>
+                <li>Puestos de obra aleatorios (del catálogo configurado)</li>
+                <li>Cuadrillas y salarios diarios realistas aleatorios</li>
+              </ul>
+              {user.role !== 'admin' && (
+                <div className="test-confirm-warn">
+                  Esta acción requiere sesión de <strong>Administrador</strong> para registrar
+                  empleados en Firebase.
+                </div>
+              )}
+            </div>
+            <div className="test-confirm-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={running}
+                onClick={() => setWorkersModalOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={running}
+                onClick={() => void handleConfirmRandomWorkers()}
+              >
+                <UserPlus size={15} aria-hidden="true" />
+                {running ? 'Creando…' : 'Confirmar y crear'}
               </button>
             </div>
           </div>
@@ -328,6 +449,17 @@ export function TestSimulatorControls({
               className="sidebar-test-action-btn"
               onClick={() => {
                 setFeedback(null);
+                setWorkersModalOpen(true);
+              }}
+            >
+              <UserPlus size={14} aria-hidden="true" />
+              <span>7 empleados random / obra</span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-test-action-btn"
+              onClick={() => {
+                setFeedback(null);
                 setRandomModalOpen(true);
               }}
             >
@@ -349,6 +481,7 @@ export function TestSimulatorControls({
       </div>
 
       {seedModal}
+      {workersModal}
       {randomModal}
     </>
   );
