@@ -221,8 +221,8 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
   Widget build(BuildContext context) {
     final center = LatLng(widget.latitude, widget.longitude);
     final tileUrl = AppTheme.isDusk
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -297,6 +297,7 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                   children: [
                     TileLayer(
                       urlTemplate: tileUrl,
+                      fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       subdomains: const ['a', 'b', 'c', 'd'],
                       userAgentPackageName: 'com.uvm.constructcheck',
                     ),

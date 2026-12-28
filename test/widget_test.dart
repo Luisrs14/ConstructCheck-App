@@ -444,4 +444,78 @@ void main() {
       expect(gastos.map((g) => g.categoria).toSet().length, greaterThanOrEqualTo(5));
     },
   );
+
+  test(
+    'RandomDirectional3dTracker requires returning to center after each direction before advancing',
+    () {
+      final t0 = DateTime(2026, 12, 28, 12, 0, 0);
+      final tracker = RandomDirectional3dTracker(random: math.Random(42));
+      final firstTarget = tracker.currentTarget!;
+
+      double hitYaw = 0;
+      double hitPitch = 0;
+      switch (firstTarget) {
+        case LookDirection.up:
+          hitPitch = 11.0;
+        case LookDirection.down:
+          hitPitch = -11.0;
+        case LookDirection.left:
+          hitYaw = 14.0;
+        case LookDirection.right:
+          hitYaw = -14.0;
+      }
+
+      // Frame 0: start
+      tracker.update(
+        trackingId: 1,
+        yawDeg: 0,
+        pitchDeg: 0,
+        horizNoseRatio: 0.50,
+        vertNoseRatio: 0.46,
+        cheekAsymmetry: 0.0,
+        nowOverride: t0,
+      );
+
+      // Hit target direction -> enters return-to-center transition
+      final hitRes = tracker.update(
+        trackingId: 1,
+        yawDeg: hitYaw,
+        pitchDeg: hitPitch,
+        horizNoseRatio: 0.35,
+        vertNoseRatio: 0.40,
+        cheekAsymmetry: -0.20,
+        nowOverride: t0.add(const Duration(milliseconds: 500)),
+      );
+      expect(hitRes.isTransitioning, isTrue);
+      expect(hitRes.target, isNull);
+
+      // Even after 2000ms (> 1330ms), if face is STILL turned, must stay in return-to-center!
+      final stillTurnedRes = tracker.update(
+        trackingId: 1,
+        yawDeg: hitYaw,
+        pitchDeg: hitPitch,
+        horizNoseRatio: 0.35,
+        vertNoseRatio: 0.40,
+        cheekAsymmetry: -0.20,
+        nowOverride: t0.add(const Duration(milliseconds: 2500)),
+      );
+      expect(stillTurnedRes.isTransitioning, isTrue);
+      expect(stillTurnedRes.stepNumber, 1);
+
+      // Once user returns to center -> immediately advances to step 2!
+      final centeredRes = tracker.update(
+        trackingId: 1,
+        yawDeg: 1.5,
+        pitchDeg: -1.0,
+        horizNoseRatio: 0.50,
+        vertNoseRatio: 0.46,
+        cheekAsymmetry: 0.0,
+        nowOverride: t0.add(const Duration(milliseconds: 2700)),
+      );
+      expect(centeredRes.isTransitioning, isFalse);
+      expect(centeredRes.stepNumber, 2);
+      expect(centeredRes.target, isNotNull);
+      expect(centeredRes.target, isNot(firstTarget));
+    },
+  );
 }

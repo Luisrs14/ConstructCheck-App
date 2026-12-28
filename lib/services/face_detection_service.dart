@@ -156,9 +156,11 @@ class FaceAnalysisResult {
 ///    primary frontal photo (`t0`) + 4 directional templates (`t1..t4`).
 class RandomDirectional3dTracker {
   static const int _maxStepSeconds = 12;
-  static const int transitionDelayMs = 1330; // ~1.33s (1/3 shorter than 2s)
+  static const int transitionDelayMs = 1330; // ~1.33s smooth pause to return to center
   static const int minReactionMs = 300;
   static const int _maxAbsenceResetMs = 10000;
+  static const double _centerYawToleranceDeg = 8.5;
+  static const double _centerPitchToleranceDeg = 7.5;
 
   final math.Random _rng;
   List<LookDirection> _sequence = [];
@@ -329,12 +331,32 @@ class RandomDirectional3dTracker {
     }
     if (meshDepthRatio > _maxMeshDepth) _maxMeshDepth = meshDepthRatio;
 
-    // 2-SECOND COOLDOWN BETWEEN ARROWS:
-    // After completing a direction, keep its green arc lit and pause 2 seconds
-    // before switching to the next arrow so the user never misses an instruction.
+    // RETURN-TO-CENTER PAUSE BETWEEN ARROWS:
+    // After completing each direction, light its green arc, instruct "Regresa al centro",
+    // and wait both the smooth cooldown (1.33s) AND for the face to return near center
+    // before revealing the next direction (or the final frontal match).
     if (_stepCompletedAt != null) {
       final waitedMs = now.difference(_stepCompletedAt!).inMilliseconds;
-      if (waitedMs < transitionDelayMs) {
+      final bool isCentered = yawDeg.abs() <= _centerYawToleranceDeg &&
+          pitchDeg.abs() <= _centerPitchToleranceDeg;
+
+      if (waitedMs < transitionDelayMs || !isCentered) {
+        if (waitedMs >= _maxStepSeconds * 1000) {
+          _rejectedSpoof = true;
+          _rejectionReason =
+              'Tiempo agotado al regresar el rostro al centro.';
+          return (
+            phase: LivenessPhase.spoofRejected,
+            target: null,
+            stepNumber: currentStepNumber,
+            isTransitioning: false,
+            directionsPassed: false,
+            rejectedSpoof: true,
+            rejectionReason: _rejectionReason,
+            circle: progressState,
+            progress: progressState.fraction * 0.8,
+          );
+        }
         return (
           phase: LivenessPhase.directionalChallenge,
           target: null,
@@ -348,7 +370,7 @@ class RandomDirectional3dTracker {
         );
       }
 
-      // 2 seconds elapsed -> advance to next direction (or finish 4-direction challenge)
+      // Pause elapsed & face centered -> advance to next direction (or finish 4-direction challenge)
       _stepCompletedAt = null;
       _stepIndex++;
       _stepStartedAt = now;
@@ -858,9 +880,7 @@ class FaceDetectionService {
           identityMatched: false,
           matchPercent: 0.0,
           statusMessage: challenge.isTransitioning
-              ? (challenge.stepNumber < 4
-                  ? '✓ Bien (${challenge.stepNumber}/4)'
-                  : '✓ Listo · Mira de frente')
+              ? '✓ Bien (${challenge.stepNumber}/4) · Regresa al centro'
               : (challenge.target?.instruction ??
                   'Mueve tu rostro siguiendo la flecha'),
         );

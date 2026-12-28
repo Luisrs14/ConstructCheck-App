@@ -484,9 +484,8 @@ class _EscanerScreenState extends State<EscanerScreen> {
     } else if (isHoldStill) {
       primaryInstruction = 'Quédate quieto mirando de frente';
     } else if (isStepTransition) {
-      primaryInstruction = _analysis.currentStepNumber < 4
-          ? '✓ Bien (${_analysis.currentStepNumber}/4), siguiente…'
-          : '✓ Listo (4/4), mira de frente';
+      primaryInstruction =
+          '✓ Bien (${_analysis.currentStepNumber}/4) · Regresa al centro';
     } else if (_analysis.targetDirection != null) {
       primaryInstruction =
           '${_analysis.targetDirection!.instruction} (${_analysis.currentStepNumber}/4)';
@@ -619,6 +618,36 @@ class _EscanerScreenState extends State<EscanerScreen> {
                               color: Colors.white,
                               size: 48,
                             ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Soft return-to-center visual cue between directional steps
+                  if (isStepTransition)
+                    IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            color: AppTheme.greenSuccess.withValues(alpha: 0.72),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.92),
+                              width: 2.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.24),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.center_focus_strong_rounded,
+                            color: Colors.white,
+                            size: 38,
                           ),
                         ),
                       ),
