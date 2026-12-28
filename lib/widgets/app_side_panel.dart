@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,15 +48,45 @@ class AppSidePanel extends StatelessWidget {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _confirmSeedThreeObras(
-    BuildContext context,
-    AppProvider provider,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    bool running = false;
-    final confirmed = await showDialog<bool>(
+  static Future<T?> _showBlurredConfirmDialog<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) {
+    return showGeneralDialog<T>(
       context: context,
       barrierDismissible: false,
+      barrierLabel: 'Confirmar',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      transitionDuration: const Duration(milliseconds: 210),
+      pageBuilder: (ctx, _, _) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Center(child: builder(ctx)),
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  static Future<void> showSeedThreeObrasDialog(
+    BuildContext context,
+    AppProvider provider, {
+    bool closeDrawer = false,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    bool running = false;
+    final confirmed = await _showBlurredConfirmDialog<bool>(
+      context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Confirmar carga de escenario'),
@@ -82,24 +114,24 @@ class AppSidePanel extends StatelessWidget {
       ),
     );
     if (confirmed != true) return;
-    if (context.mounted) Navigator.of(context).pop();
+    if (closeDrawer && context.mounted) Navigator.of(context).pop();
     final res = await provider.cargarEscenarioTresObrasTest();
     final msg = res.error ??
         'Escenario cargado: ${res.obrasCreadas} obras y ${res.empleadosCreados} colaboradores.';
     messenger.showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> _confirmRandomAttendanceDialog(
+  static Future<void> showRandomAttendanceDialog(
     BuildContext context,
-    AppProvider provider,
-  ) async {
+    AppProvider provider, {
+    bool closeDrawer = false,
+  }) async {
     final messenger = ScaffoldMessenger.of(context);
     DateTime selectedDate = DateTime.now();
     bool isRunning = false;
 
-    final resultDate = await showDialog<DateTime>(
+    final resultDate = await _showBlurredConfirmDialog<DateTime>(
       context: context,
-      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final formattedDate =
@@ -177,7 +209,7 @@ class AppSidePanel extends StatelessWidget {
     );
 
     if (resultDate == null) return;
-    if (context.mounted) Navigator.of(context).pop();
+    if (closeDrawer && context.mounted) Navigator.of(context).pop();
     final sim = await provider.simularAsistenciasAleatoriasFecha(resultDate);
     final dateStr = DateFormat('dd/MM/yyyy').format(resultDate);
     messenger.showSnackBar(
@@ -451,71 +483,82 @@ class AppSidePanel extends StatelessWidget {
                     duration: const Duration(milliseconds: 220),
                     curve: Curves.easeOutCubic,
                     child: provider.isTestMode
-                        ? Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.cardBg,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border:
-                                      Border.all(color: AppTheme.borderSubtle),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.gps_fixed_rounded,
-                                      size: 16,
-                                      color: AppTheme.bsWarning,
+                        ? ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 235),
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 2,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Simular GPS en Obra',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppTheme.textPrimary,
-                                        ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.cardBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: AppTheme.borderSubtle,
                                       ),
                                     ),
-                                    Switch.adaptive(
-                                      value: provider.simulateGpsInObra,
-                                      activeTrackColor: AppTheme.bsAccent,
-                                      onChanged: provider.toggleSimulateGps,
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.gps_fixed_rounded,
+                                          size: 16,
+                                          color: AppTheme.bsWarning,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Simular GPS en Obra',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        Switch.adaptive(
+                                          value: provider.simulateGpsInObra,
+                                          activeTrackColor: AppTheme.bsAccent,
+                                          onChanged: provider.toggleSimulateGps,
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _PanelActionRow(
+                                    icon: Icons.domain_add_rounded,
+                                    iconColor: AppTheme.bsWarning,
+                                    title: 'Cargar 3 obras de prueba',
+                                    subtitle:
+                                        '7 trabajadores + 1 supervisor c/u',
+                                    onTap: () => showSeedThreeObrasDialog(
+                                      context,
+                                      provider,
+                                      closeDrawer: true,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _PanelActionRow(
+                                    icon: Icons.shuffle_rounded,
+                                    iconColor: AppTheme.bsWarning,
+                                    title: 'Check-In/Out aleatorio',
+                                    subtitle:
+                                        '80% normal · 20% retardo · elegir día',
+                                    onTap: () => showRandomAttendanceDialog(
+                                      context,
+                                      provider,
+                                      closeDrawer: true,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  const Divider(height: 1),
+                                  const SizedBox(height: 6),
+                                ],
                               ),
-                              const SizedBox(height: 6),
-                              _PanelActionRow(
-                                icon: Icons.domain_add_rounded,
-                                iconColor: AppTheme.bsWarning,
-                                title: 'Cargar 3 obras de prueba',
-                                subtitle: '7 trabajadores + 1 supervisor c/u',
-                                onTap: () =>
-                                    _confirmSeedThreeObras(context, provider),
-                              ),
-                              const SizedBox(height: 6),
-                              _PanelActionRow(
-                                icon: Icons.shuffle_rounded,
-                                iconColor: AppTheme.bsWarning,
-                                title: 'Check-In/Out aleatorio',
-                                subtitle:
-                                    '80% normal · 20% retardo · elegir día',
-                                onTap: () => _confirmRandomAttendanceDialog(
-                                  context,
-                                  provider,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              const Divider(height: 1),
-                              const SizedBox(height: 6),
-                            ],
+                            ),
                           )
                         : const SizedBox.shrink(),
                   ),
@@ -548,7 +591,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.14.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v2.14.2 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

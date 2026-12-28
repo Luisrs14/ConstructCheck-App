@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { addDoc, collection, doc, setDoc, Timestamp } from 'firebase/firestore';
 import {
   Building2,
@@ -140,6 +141,157 @@ export function TestSimulatorControls({
     }
   };
 
+  const seedModal = seedModalOpen
+    ? createPortal(
+        <div
+          className="test-confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar carga de escenario de prueba"
+          onClick={() => {
+            if (!running) setSeedModalOpen(false);
+          }}
+        >
+          <div className="test-confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="test-confirm-head">
+              <div className="test-confirm-title-wrap">
+                <span className="test-confirm-icon">
+                  <Building2 size={18} aria-hidden="true" />
+                </span>
+                <h3>Confirmar carga de escenario</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={running}
+                onClick={() => setSeedModalOpen(false)}
+                aria-label="Cerrar"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="test-confirm-body">
+              <p>
+                Se crearán o actualizarán <strong>3 obras distintas</strong>, cada una con{' '}
+                <strong>7 trabajadores + 1 Supervisor de Obra</strong> (24 colaboradores en total):
+              </p>
+              <ul>
+                <li>Residencial El Marqués (08:00–17:00)</li>
+                <li>Torre Corporativa Juriquilla (07:30–16:30)</li>
+                <li>Parque Industrial El Salto (08:00–17:00)</li>
+              </ul>
+              {user.role !== 'admin' && (
+                <div className="test-confirm-warn">
+                  Esta acción requiere sesión de <strong>Administrador</strong> para escribir en
+                  obras y empleados.
+                </div>
+              )}
+            </div>
+            <div className="test-confirm-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={running}
+                onClick={() => setSeedModalOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={running}
+                onClick={() => void handleConfirmSeed()}
+              >
+                <Building2 size={15} aria-hidden="true" />
+                {running ? 'Cargando…' : 'Confirmar y cargar'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )
+    : null;
+
+  const randomModal = randomModalOpen
+    ? createPortal(
+        <div
+          className="test-confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar simulación Check-In/Out aleatorio"
+          onClick={() => {
+            if (!running) setRandomModalOpen(false);
+          }}
+        >
+          <div className="test-confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="test-confirm-head">
+              <div className="test-confirm-title-wrap">
+                <span className="test-confirm-icon">
+                  <Shuffle size={18} aria-hidden="true" />
+                </span>
+                <h3>Confirmar simulación Check-In/Out</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={running}
+                onClick={() => setRandomModalOpen(false)}
+                aria-label="Cerrar"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="test-confirm-body">
+              <p>
+                Se generarán registros aleatorios en Firebase para los{' '}
+                <strong>{empleados.filter((e) => e.activo !== false).length}</strong> colaboradores
+                activos:
+              </p>
+              <ul>
+                <li>~80% Check-In y Check-Out normal a tiempo</li>
+                <li>~20% retardos (y alguna falta de salida)</li>
+                <li>~10% contingencias 60s para auditoría + casos de tiempo extra</li>
+              </ul>
+
+              <label className="test-confirm-date-field">
+                <span>
+                  <Calendar size={14} aria-hidden="true" />
+                  Elige el día a simular
+                </span>
+                <input
+                  type="date"
+                  className="input"
+                  value={targetDate}
+                  disabled={running}
+                  onChange={(e) => setTargetDate(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="test-confirm-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={running}
+                onClick={() => setRandomModalOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={running || !targetDate}
+                onClick={() => void handleConfirmRandom()}
+              >
+                <Play size={15} aria-hidden="true" />
+                {running ? 'Generando…' : 'Confirmar y generar'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )
+    : null;
+
   return (
     <>
       <div className={`sidebar-test-box ${testMode ? 'active' : ''}`}>
@@ -196,142 +348,8 @@ export function TestSimulatorControls({
         )}
       </div>
 
-      {/* Modal 1: Confirmar carga de 3 obras × (7 trabajadores + 1 supervisor) */}
-      {seedModalOpen && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirmar carga de escenario de prueba"
-          onClick={() => {
-            if (!running) setSeedModalOpen(false);
-          }}
-        >
-          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>Confirmar carga de escenario</h3>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={running}
-                onClick={() => setSeedModalOpen(false)}
-                aria-label="Cerrar"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <p style={{ margin: 0, fontSize: 13.5 }}>
-                Se crearán o actualizarán <strong>3 obras distintas</strong>, cada una con{' '}
-                <strong>7 trabajadores + 1 Supervisor de Obra</strong> (24 colaboradores en total):
-              </p>
-              <ul style={{ margin: '0 0 0 18px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                <li>Residencial El Marqués (08:00–17:00)</li>
-                <li>Torre Corporativa Juriquilla (07:30–16:30)</li>
-                <li>Parque Industrial El Salto (08:00–17:00)</li>
-              </ul>
-              {user.role !== 'admin' && (
-                <div className="alert-banner warning" style={{ fontSize: 12 }}>
-                  Esta acción requiere sesión de <strong>Administrador</strong> para escribir en
-                  obras y empleados.
-                </div>
-              )}
-            </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={running}
-                onClick={() => setSeedModalOpen(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={running}
-                onClick={() => void handleConfirmSeed()}
-              >
-                <Building2 size={15} aria-hidden="true" />
-                {running ? 'Cargando…' : 'Confirmar y cargar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 2: Doble confirmación + selector de día para Check-In/Out aleatorio */}
-      {randomModalOpen && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirmar simulación Check-In/Out aleatorio"
-          onClick={() => {
-            if (!running) setRandomModalOpen(false);
-          }}
-        >
-          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>Confirmar simulación Check-In/Out</h3>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={running}
-                onClick={() => setRandomModalOpen(false)}
-                aria-label="Cerrar"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <p style={{ margin: 0, fontSize: 13.5 }}>
-                Se escribirán registros aleatorios en Firebase para los{' '}
-                <strong>{empleados.filter((e) => e.activo !== false).length}</strong> colaboradores
-                activos:
-              </p>
-              <ul style={{ margin: '0 0 0 18px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                <li>~80% Check-In y Check-Out normal a tiempo</li>
-                <li>~20% retardos (y alguna falta de salida)</li>
-                <li>~10% contingencias 60s para auditoría + casos de tiempo extra</li>
-              </ul>
-
-              <label className="field-group" style={{ marginTop: 4 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Calendar size={14} aria-hidden="true" />
-                  Elige el día a simular
-                </span>
-                <input
-                  type="date"
-                  className="input"
-                  value={targetDate}
-                  disabled={running}
-                  onChange={(e) => setTargetDate(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={running}
-                onClick={() => setRandomModalOpen(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={running || !targetDate}
-                onClick={() => void handleConfirmRandom()}
-              >
-                <Play size={15} aria-hidden="true" />
-                {running ? 'Generando…' : 'Confirmar y generar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {seedModal}
+      {randomModal}
     </>
   );
 }

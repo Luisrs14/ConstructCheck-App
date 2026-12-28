@@ -626,80 +626,157 @@ class AdminHubScreen extends StatelessWidget {
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-              child: BsCard(
-                bodyPadding: EdgeInsets.zero,
-                body: Column(
-                  children: [
-                    _AdminModuleRow(
-                      icon: Icons.approval_outlined,
-                      title: 'Aprobaciones',
-                      quietCount: '${provider.solicitudesCambio.length}',
-                      exceptionText: provider.solicitudesPendientesCount > 0
-                          ? '${provider.solicitudesPendientesCount} pend.'
-                          : null,
-                      exceptionVariant: BsVariant.warning,
-                      onTap: () => context.push('/admin/aprobaciones'),
+              child: Column(
+                children: [
+                  BsCard(
+                    bodyPadding: EdgeInsets.zero,
+                    body: Column(
+                      children: [
+                        _AdminModuleRow(
+                          icon: Icons.approval_outlined,
+                          title: 'Aprobaciones',
+                          quietCount: '${provider.solicitudesCambio.length}',
+                          exceptionText: provider.solicitudesPendientesCount > 0
+                              ? '${provider.solicitudesPendientesCount} pend.'
+                              : null,
+                          exceptionVariant: BsVariant.warning,
+                          onTap: () => context.push('/admin/aprobaciones'),
+                        ),
+                        const Divider(),
+                        _AdminModuleRow(
+                          icon: Icons.fact_check_outlined,
+                          title: 'Asistencias y Obras',
+                          quietCount: '${provider.asistenciasHoyGlobal} hoy',
+                          exceptionText: provider.pendingAuditoriaCount > 0
+                              ? '${provider.pendingAuditoriaCount} auditar'
+                              : null,
+                          exceptionVariant: BsVariant.danger,
+                          onTap: () => context.push('/admin/asistencias'),
+                        ),
+                        const Divider(),
+                        _AdminModuleRow(
+                          icon: Icons.payments_outlined,
+                          title: 'Nóminas y Tiempo Extra',
+                          quietCount:
+                              '${provider.solicitudesTiempoExtra.length} TE',
+                          exceptionText:
+                              provider.tiempoExtraPendienteAdminCount > 0
+                                  ? '${provider.tiempoExtraPendienteAdminCount} revisar'
+                                  : null,
+                          exceptionVariant: BsVariant.warning,
+                          onTap: () => context.push('/admin/nominas'),
+                        ),
+                        const Divider(),
+                        _AdminModuleRow(
+                          icon: Icons.groups_outlined,
+                          title: 'Recursos Humanos',
+                          quietCount: '${provider.empleados.length}',
+                          onTap: () => context.push('/admin/rh'),
+                        ),
+                        const Divider(),
+                        _AdminModuleRow(
+                          icon: Icons.local_shipping_outlined,
+                          title: 'Activos y Maquinaria',
+                          quietCount: '${provider.activos.length}',
+                          exceptionText: provider.activosConFallaCount > 0
+                              ? '${provider.activosConFallaCount} alerta'
+                              : null,
+                          exceptionVariant: BsVariant.warning,
+                          onTap: () => context.push('/admin/activos'),
+                        ),
+                        const Divider(),
+                        _AdminModuleRow(
+                          icon: Icons.receipt_long_outlined,
+                          title: 'Gastos y Tickets',
+                          quietCount: '${provider.gastosTickets.length}',
+                          exceptionText: provider.gastosPendientesCount > 0
+                              ? '${provider.gastosPendientesCount} pend.'
+                              : null,
+                          exceptionVariant: BsVariant.warning,
+                          onTap: () => context.push('/admin/gastos'),
+                        ),
+                        const Divider(),
+                        _AdminModuleRow(
+                          icon: Icons.architecture_rounded,
+                          title: 'Avances de Obra',
+                          quietCount: '${provider.avancesObra.length}',
+                          onTap: () => context.push('/admin/avances'),
+                        ),
+                      ],
                     ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.fact_check_outlined,
-                      title: 'Asistencias y Obras',
-                      quietCount: '${provider.asistenciasHoyGlobal} hoy',
-                      exceptionText: provider.pendingAuditoriaCount > 0
-                          ? '${provider.pendingAuditoriaCount} auditar'
-                          : null,
-                      exceptionVariant: BsVariant.danger,
-                      onTap: () => context.push('/admin/asistencias'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.payments_outlined,
-                      title: 'Nóminas y Tiempo Extra',
-                      quietCount: '${provider.solicitudesTiempoExtra.length} TE',
-                      exceptionText: provider.tiempoExtraPendienteAdminCount > 0
-                          ? '${provider.tiempoExtraPendienteAdminCount} revisar'
-                          : null,
-                      exceptionVariant: BsVariant.warning,
-                      onTap: () => context.push('/admin/nominas'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.groups_outlined,
-                      title: 'Recursos Humanos',
-                      quietCount: '${provider.empleados.length}',
-                      onTap: () => context.push('/admin/rh'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.local_shipping_outlined,
-                      title: 'Activos y Maquinaria',
-                      quietCount: '${provider.activos.length}',
-                      exceptionText: provider.activosConFallaCount > 0
-                          ? '${provider.activosConFallaCount} alerta'
-                          : null,
-                      exceptionVariant: BsVariant.warning,
-                      onTap: () => context.push('/admin/activos'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.receipt_long_outlined,
-                      title: 'Gastos y Tickets',
-                      quietCount: '${provider.gastosTickets.length}',
-                      exceptionText: provider.gastosPendientesCount > 0
-                          ? '${provider.gastosPendientesCount} pend.'
-                          : null,
-                      exceptionVariant: BsVariant.warning,
-                      onTap: () => context.push('/admin/gastos'),
-                    ),
-                    const Divider(),
-                    _AdminModuleRow(
-                      icon: Icons.architecture_rounded,
-                      title: 'Avances de Obra',
-                      quietCount: '${provider.avancesObra.length}',
-                      onTap: () => context.push('/admin/avances'),
+                  ),
+                  if (provider.isTestMode) ...[
+                    const SizedBox(height: 14),
+                    BsCard(
+                      header: Row(
+                        children: [
+                          Icon(
+                            Icons.science_outlined,
+                            size: 18,
+                            color: AppTheme.bsWarning,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Opciones de prueba',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const BsBadge(
+                            text: 'TEST',
+                            variant: BsVariant.warning,
+                          ),
+                        ],
+                      ),
+                      body: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 46),
+                              alignment: Alignment.centerLeft,
+                            ),
+                            onPressed: () =>
+                                AppSidePanel.showSeedThreeObrasDialog(
+                              context,
+                              provider,
+                            ),
+                            icon: Icon(
+                              Icons.domain_add_rounded,
+                              color: AppTheme.bsWarning,
+                              size: 19,
+                            ),
+                            label: const Text(
+                              'Cargar 3 obras de prueba (7 trab. + 1 sup. c/u)',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.bsWarning,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(double.infinity, 46),
+                              alignment: Alignment.centerLeft,
+                            ),
+                            onPressed: () =>
+                                AppSidePanel.showRandomAttendanceDialog(
+                              context,
+                              provider,
+                            ),
+                            icon: const Icon(Icons.shuffle_rounded, size: 19),
+                            label: const Text(
+                              'Simular Check-In/Out aleatorio (elegir día)',
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
