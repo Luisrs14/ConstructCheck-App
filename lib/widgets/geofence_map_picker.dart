@@ -40,9 +40,19 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
   final MapController _mapController = MapController();
   final TextEditingController _searchCtrl = TextEditingController();
   bool _isSearching = false;
+  bool _satelliteMode = false;
   String? _searchStatus;
   late double _lastLat;
   late double _lastLng;
+
+  // Crisp dark-mode filter applied locally to standard OSM tiles in Dusk theme
+  // (avoids paid dark tile providers while matching Hallmark Dusk seamlessly).
+  static const ColorFilter _duskMapFilter = ColorFilter.matrix(<double>[
+    -0.88, 0, 0, 0, 232,
+    0, -0.88, 0, 0, 232,
+    0, 0, -0.82, 0, 238,
+    0, 0, 0, 1, 0,
+  ]);
 
   @override
   void initState() {
@@ -220,9 +230,13 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
   @override
   Widget build(BuildContext context) {
     final center = LatLng(widget.latitude, widget.longitude);
-    final tileUrl = AppTheme.isDusk
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+    final tileUrl = _satelliteMode
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    final fallbackTileUrl = _satelliteMode
+        ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+        : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+    final bool applyDuskFilter = AppTheme.isDusk && !_satelliteMode;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -296,10 +310,16 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                   ),
                   children: [
                     TileLayer(
+                      key: ValueKey('tiles_${_satelliteMode ? 'sat' : 'osm'}'),
                       urlTemplate: tileUrl,
-                      fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      subdomains: const ['a', 'b', 'c', 'd'],
+                      fallbackUrl: fallbackTileUrl,
                       userAgentPackageName: 'com.uvm.constructcheck',
+                      tileBuilder: applyDuskFilter
+                          ? (context, tileWidget, tile) => ColorFiltered(
+                                colorFilter: _duskMapFilter,
+                                child: tileWidget,
+                              )
+                          : null,
                     ),
                     CircleLayer(
                       circles: [
@@ -340,7 +360,7 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                   ),
                 ),
 
-                // Top-right compact action buttons (Expand + Google Maps)
+                // Top-right compact action buttons (Expand + Satellite/Streets + Google Maps)
                 Positioned(
                   right: 8,
                   top: 8,
@@ -354,7 +374,18 @@ class _GeofenceMapPickerState extends State<GeofenceMapPicker> {
                         ),
                       if (widget.allowFullscreen) const SizedBox(height: 6),
                       _MapMiniBtn(
-                        icon: Icons.map_outlined,
+                        icon: _satelliteMode
+                            ? Icons.layers_rounded
+                            : Icons.satellite_alt_rounded,
+                        tooltip: _satelliteMode
+                            ? 'Cambiar a vista de calles'
+                            : 'Cambiar a vista satelital',
+                        onTap: () =>
+                            setState(() => _satelliteMode = !_satelliteMode),
+                      ),
+                      const SizedBox(height: 6),
+                      _MapMiniBtn(
+                        icon: Icons.open_in_new_rounded,
                         tooltip: 'Abrir en Google Maps',
                         onTap: _openExternalMaps,
                       ),

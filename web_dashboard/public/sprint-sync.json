@@ -1,9 +1,9 @@
 {
-  "appVersion": "2.9.1+24",
-  "shortVersion": "v2.9.1",
-  "commit": "76cb06b",
+  "appVersion": "2.9.2+25",
+  "shortVersion": "v2.9.2",
+  "commit": "365428b",
   "branch": "main",
-  "generatedAt": "2026-12-28T15:27:39.526Z",
+  "generatedAt": "2026-12-28T16:02:42.816Z",
   "healthScore": 100,
   "detectedFeatures": [
     {
@@ -57,6 +57,12 @@
   ],
   "recentCommits": [
     {
+      "hash": "365428b",
+      "date": "2026-12-28",
+      "message": "feat(v2.9.1): require return-to-center step after each 3D liveness direction and add OSM tile fallback",
+      "scope": "App Móvil"
+    },
+    {
       "hash": "76cb06b",
       "date": "2026-12-28",
       "message": "feat(v2.9.0): AI auto-syncing sprints, illustrated Activos/Gastos catalogs with photos, slim side panel, and embedded geofence map picker",
@@ -109,16 +115,10 @@
       "date": "2026-12-26",
       "message": "feat(v2.4.0): Admin Modules Hub (RH, Activos, Gastos, Avances), minimal Home index, ReUI SprintsStudio & remove visible UVM",
       "scope": "Web + App"
-    },
-    {
-      "hash": "5b68582",
-      "date": "2026-12-26",
-      "message": "feat(web): add Dev-only Sprints & SDLC Studio with 6 engineering stages and AI proposals",
-      "scope": "Web + App"
     }
   ],
   "aiDigest": {
-    "resumenEjecutivo": "ConstructCheck v2.9.1 cuenta con 8/8 capacidades clave verificadas entre App Móvil, Dashboard Web y Firestore Rules.",
+    "resumenEjecutivo": "ConstructCheck v2.9.2 cuenta con 8/8 capacidades clave verificadas entre App Móvil, Dashboard Web y Firestore Rules.",
     "eficiencia": "Se consolidaron los sprints en bloques cortos de 2 a 3 historias concretas (máx. 8 pts) para eliminar ruido y acelerar el seguimiento.",
     "siguientePaso": "Desplegar v2.9.0 con Firebase CLI (hosting + firestore:rules) y configurar FIREBASE_TOKEN en GitHub Actions para cero deploys manuales.",
     "alertas": [
@@ -136,7 +136,7 @@
       "fechaInicio": "2026-12-01",
       "fechaFin": "2026-12-25",
       "creadoEn": "2026-12-01T08:00:00.000Z",
-      "actualizadoEn": "2026-12-28T15:27:39.526Z",
+      "actualizadoEn": "2026-12-28T16:02:42.816Z",
       "items": [
         {
           "id": "auto_cc_101",
@@ -156,7 +156,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Verificado en producción.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -164,7 +164,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Verificado en producción.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -172,7 +172,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Verificado en producción.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -180,7 +180,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Verificado en producción.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -188,7 +188,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Verificado en producción.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -196,11 +196,11 @@
               "estado": "Completado",
               "responsable": "Luis",
               "notas": "Verificado en producción.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-01T08:00:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         },
         {
           "id": "auto_cc_102",
@@ -220,7 +220,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Desplegado en App y Web.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -228,7 +228,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Desplegado en App y Web.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -236,7 +236,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Desplegado en App y Web.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -244,7 +244,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Desplegado en App y Web.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -252,7 +252,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Desplegado en App y Web.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -260,11 +260,11 @@
               "estado": "Completado",
               "responsable": "Luis",
               "notas": "Desplegado en App y Web.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-10T08:00:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         }
       ]
     },
@@ -277,7 +277,7 @@
       "fechaInicio": "2026-12-26",
       "fechaFin": "2026-12-28",
       "creadoEn": "2026-12-26T08:00:00.000Z",
-      "actualizadoEn": "2026-12-28T15:27:39.526Z",
+      "actualizadoEn": "2026-12-28T16:02:42.816Z",
       "items": [
         {
           "id": "auto_cc_201",
@@ -297,7 +297,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Detectado automáticamente en repositorio.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -305,7 +305,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado automáticamente en repositorio.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -313,7 +313,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado automáticamente en repositorio.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -321,7 +321,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado automáticamente en repositorio.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -329,7 +329,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Detectado automáticamente en repositorio.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -337,11 +337,11 @@
               "estado": "Completado",
               "responsable": "Luis",
               "notas": "Detectado automáticamente en repositorio.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-26T09:00:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         },
         {
           "id": "auto_cc_202",
@@ -361,7 +361,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Detectado en App y Web Dashboard.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -369,7 +369,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado en App y Web Dashboard.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -377,7 +377,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado en App y Web Dashboard.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -385,7 +385,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado en App y Web Dashboard.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -393,7 +393,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Detectado en App y Web Dashboard.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -401,11 +401,11 @@
               "estado": "Completado",
               "responsable": "Luis",
               "notas": "Detectado en App y Web Dashboard.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-27T09:00:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         },
         {
           "id": "auto_cc_203",
@@ -425,7 +425,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -433,7 +433,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -441,7 +441,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -449,7 +449,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -457,7 +457,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -465,24 +465,24 @@
               "estado": "Completado",
               "responsable": "Luis",
               "notas": "Detectado en firestore.rules y AndroidEmulatorView.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-27T18:00:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         }
       ]
     },
     {
       "id": "sprint_03_maps_ai",
-      "nombre": "Sprint 3 · Mapa Geocerca, Catálogos e IA (v2.9.1)",
+      "nombre": "Sprint 3 · Mapa Geocerca, Catálogos e IA (v2.9.2)",
       "objetivo": "Mapa interactivo para ubicar geocerca, fotos e ilustraciones en Activos/Gastos, panel lateral limpio y Sprints auto-actualizables con IA.",
-      "versionMeta": "v2.9.1",
+      "versionMeta": "v2.9.2",
       "estado": "Activo",
       "fechaInicio": "2026-12-28",
       "fechaFin": "2027-01-04",
       "creadoEn": "2026-12-28T00:00:00.000Z",
-      "actualizadoEn": "2026-12-28T15:27:39.526Z",
+      "actualizadoEn": "2026-12-28T16:02:42.816Z",
       "items": [
         {
           "id": "auto_cc_301",
@@ -492,7 +492,7 @@
           "prioridad": "Alta",
           "puntos": 5,
           "origen": "Luis",
-          "versionObjetivo": "v2.9.1",
+          "versionObjetivo": "v2.9.2",
           "requisitosResumen": "Selector visual con círculo de radio en vivo, búsqueda de dirección y enlace a Maps.",
           "criteriosAceptacion": "Funciona en Android y Emulador Web actualizando lat/lng al tocar el mapa.",
           "etapas": [
@@ -502,7 +502,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -510,7 +510,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -518,7 +518,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -526,7 +526,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -534,7 +534,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "GeofenceMapPicker integrado en Supervisor y Admin.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -542,11 +542,11 @@
               "estado": "En Progreso",
               "responsable": "Luis",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-28T04:00:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         },
         {
           "id": "auto_cc_302",
@@ -556,7 +556,7 @@
           "prioridad": "Alta",
           "puntos": 5,
           "origen": "Luis",
-          "versionObjetivo": "v2.9.1",
+          "versionObjetivo": "v2.9.2",
           "requisitosResumen": "Soporte de fotografía en Activos (móvil, web y reglas) + 7 registros con ilustración técnica por módulo.",
           "criteriosAceptacion": "Carga en 1 clic desde App y Web con imágenes limpias no cómicas.",
           "etapas": [
@@ -566,7 +566,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Catálogo técnico generado en Dart y TypeScript.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -574,7 +574,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Catálogo técnico generado en Dart y TypeScript.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -582,7 +582,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Catálogo técnico generado en Dart y TypeScript.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -590,7 +590,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "Catálogo técnico generado en Dart y TypeScript.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -598,7 +598,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Catálogo técnico generado en Dart y TypeScript.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -606,11 +606,11 @@
               "estado": "En Progreso",
               "responsable": "Luis",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-28T04:15:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         },
         {
           "id": "auto_cc_303",
@@ -620,7 +620,7 @@
           "prioridad": "Media",
           "puntos": 3,
           "origen": "Luis",
-          "versionObjetivo": "v2.9.1",
+          "versionObjetivo": "v2.9.2",
           "requisitosResumen": "Rol limpio sin correo ni X en el drawer, utilidad única \"Cómo llegar a la obra\" y Sprints con análisis IA.",
           "criteriosAceptacion": "Sprints se auto-actualizan en cada compilación desde Git + pubspec.",
           "etapas": [
@@ -630,7 +630,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -638,7 +638,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -646,7 +646,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -654,7 +654,7 @@
               "estado": "Completado",
               "responsable": "Antigravity AI",
               "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -662,7 +662,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "AppSidePanel depurado y sprint-sync.json automatizado.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -670,11 +670,11 @@
               "estado": "En Progreso",
               "responsable": "Luis",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-28T04:30:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         }
       ]
     },
@@ -687,7 +687,7 @@
       "fechaInicio": "2027-01-05",
       "fechaFin": "2027-01-19",
       "creadoEn": "2026-12-28T04:45:00.000Z",
-      "actualizadoEn": "2026-12-28T15:27:39.526Z",
+      "actualizadoEn": "2026-12-28T16:02:42.816Z",
       "items": [
         {
           "id": "auto_cc_401",
@@ -707,7 +707,7 @@
               "estado": "Completado",
               "responsable": "Ambos",
               "notas": "Listo para priorizar tras despliegue v2.9.0.",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -715,7 +715,7 @@
               "estado": "En Progreso",
               "responsable": "Antigravity AI",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -723,7 +723,7 @@
               "estado": "Pendiente",
               "responsable": "Antigravity AI",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -731,7 +731,7 @@
               "estado": "Pendiente",
               "responsable": "Antigravity AI",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -739,7 +739,7 @@
               "estado": "Pendiente",
               "responsable": "Ambos",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -747,11 +747,11 @@
               "estado": "Pendiente",
               "responsable": "Luis",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-28T04:45:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         },
         {
           "id": "auto_cc_402",
@@ -771,7 +771,7 @@
               "estado": "En Progreso",
               "responsable": "Ambos",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "arquitectura",
@@ -779,7 +779,7 @@
               "estado": "Pendiente",
               "responsable": "Antigravity AI",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "diseno",
@@ -787,7 +787,7 @@
               "estado": "Pendiente",
               "responsable": "Antigravity AI",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "desarrollo",
@@ -795,7 +795,7 @@
               "estado": "Pendiente",
               "responsable": "Antigravity AI",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "pruebas",
@@ -803,7 +803,7 @@
               "estado": "Pendiente",
               "responsable": "Ambos",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             },
             {
               "key": "despliegue",
@@ -811,11 +811,11 @@
               "estado": "Pendiente",
               "responsable": "Luis",
               "notas": "",
-              "actualizadoEn": "2026-12-28T15:27:39.528Z"
+              "actualizadoEn": "2026-12-28T16:02:42.817Z"
             }
           ],
           "creadoEn": "2026-12-28T04:45:00.000Z",
-          "actualizadoEn": "2026-12-28T15:27:39.526Z"
+          "actualizadoEn": "2026-12-28T16:02:42.816Z"
         }
       ]
     }
