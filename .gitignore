@@ -57,4 +57,5 @@ android/key.properties
 web_dashboard/node_modules/
 web_dashboard/dist/
 web_dashboard/public/app-preview/
+web_dashboard/public/sprint-sync.json
 .firebase/
