@@ -73,6 +73,7 @@ import { DevPortal } from './components/DevPortal';
 import { NominasView } from './components/NominasView';
 import { ObrasGeofenceView } from './components/ObrasGeofenceView';
 import { SprintsStudio } from './components/SprintsStudio';
+import { TestSimulatorControls } from './components/TestSimulatorControls';
 import {
   ActivosModuleView,
   AdminHubView,
@@ -1147,6 +1148,7 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
+          <TestSimulatorControls user={user} obras={obras} empleados={empleados} />
           <button
             type="button"
             className="btn btn-sidebar-logout btn-full"

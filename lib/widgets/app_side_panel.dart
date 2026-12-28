@@ -392,63 +392,6 @@ class AppSidePanel extends StatelessWidget {
                     ),
                   ],
 
-                  if (provider.isTestMode) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceBg,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.gps_fixed_rounded,
-                            size: 17,
-                            color: AppTheme.bsWarning,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Simular GPS en Obra',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                          ),
-                          Switch.adaptive(
-                            value: provider.simulateGpsInObra,
-                            activeTrackColor: AppTheme.bsAccent,
-                            onChanged: provider.toggleSimulateGps,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    _PanelActionRow(
-                      icon: Icons.domain_add_rounded,
-                      iconColor: AppTheme.bsWarning,
-                      title: 'Cargar 3 obras de prueba',
-                      subtitle: '7 trabajadores + 1 supervisor c/u',
-                      onTap: () => _confirmSeedThreeObras(context, provider),
-                    ),
-                    const SizedBox(height: 8),
-                    _PanelActionRow(
-                      icon: Icons.shuffle_rounded,
-                      iconColor: AppTheme.bsWarning,
-                      title: 'Check-In/Out aleatorio',
-                      subtitle: '80% normal · 20% retardo · elegir día',
-                      onTap: () =>
-                          _confirmRandomAttendanceDialog(context, provider),
-                    ),
-                  ],
-
                   // Minimalist Logout button (only when authenticated)
                   if (role != UserRole.kiosco) ...[
                     const SizedBox(height: 16),
@@ -504,6 +447,78 @@ class AppSidePanel extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    child: provider.isTestMode
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.cardBg,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border:
+                                      Border.all(color: AppTheme.borderSubtle),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.gps_fixed_rounded,
+                                      size: 16,
+                                      color: AppTheme.bsWarning,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Simular GPS en Obra',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    Switch.adaptive(
+                                      value: provider.simulateGpsInObra,
+                                      activeTrackColor: AppTheme.bsAccent,
+                                      onChanged: provider.toggleSimulateGps,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              _PanelActionRow(
+                                icon: Icons.domain_add_rounded,
+                                iconColor: AppTheme.bsWarning,
+                                title: 'Cargar 3 obras de prueba',
+                                subtitle: '7 trabajadores + 1 supervisor c/u',
+                                onTap: () =>
+                                    _confirmSeedThreeObras(context, provider),
+                              ),
+                              const SizedBox(height: 6),
+                              _PanelActionRow(
+                                icon: Icons.shuffle_rounded,
+                                iconColor: AppTheme.bsWarning,
+                                title: 'Check-In/Out aleatorio',
+                                subtitle:
+                                    '80% normal · 20% retardo · elegir día',
+                                onTap: () => _confirmRandomAttendanceDialog(
+                                  context,
+                                  provider,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Divider(height: 1),
+                              const SizedBox(height: 6),
+                            ],
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                   Row(
                     children: [
                       Icon(
@@ -533,7 +548,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.9.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v2.14.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,
