@@ -11,7 +11,7 @@ import '../widgets/bootstrap_components.dart';
 import '../widgets/quick_photo_sheet.dart';
 
 /// Módulo C: Gastos y Tickets de Compra (facturación y reembolsos)
-/// - `isAdminView == false`: flujo rápido para que trabajadores/capataz envíen tickets
+/// - `isAdminView == false`: flujo rápido para que trabajadores/supervisor envíen tickets
 /// - `isAdminView == true`: bandeja del Admin para aprobar, reembolsar o rechazar
 class GastosTicketsScreen extends StatefulWidget {
   final bool isAdminView;
@@ -258,29 +258,28 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (!widget.isAdminView)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: ElevatedButton.icon(
-                onPressed: () => _openNewTicketSheet(context),
-                icon: const Icon(Icons.receipt_long_outlined, size: 19),
-                label: const Text('Capturar nuevo ticket de compra'),
-              ),
-            ),
-          Expanded(
-            child: tickets.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'No hay tickets de compra registrados aún.',
-                        style: TextStyle(color: AppTheme.textSecondary),
-                      ),
+      body: tickets.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'No hay tickets de compra registrados aún.',
+                      style: TextStyle(color: AppTheme.textSecondary),
                     ),
-                  )
-                : ListView.separated(
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: () => _openNewTicketSheet(context),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('Nuevo ticket'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: tickets.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -401,9 +400,6 @@ class _GastosTicketsScreenState extends State<GastosTicketsScreen> {
                       );
                     },
                   ),
-          ),
-        ],
-      ),
     );
   }
 }

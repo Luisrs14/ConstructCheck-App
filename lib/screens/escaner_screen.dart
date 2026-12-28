@@ -118,7 +118,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
           ? _ScanVerdict.rejectedNoProfile
           : _ScanVerdict.scanning;
       _lockedVerdictDetail = _referenceTemplates.isEmpty
-          ? 'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo en Capataz o Admin.'
+          ? 'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo en Supervisor o Admin.'
           : null;
       _analysis = FaceAnalysisResult.empty;
     });
@@ -175,7 +175,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         if (_referenceTemplates.isEmpty) {
           _verdict = _ScanVerdict.rejectedNoProfile;
           _lockedVerdictDetail =
-              'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo primero en Capataz o Admin.';
+              'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo primero en Supervisor o Admin.';
         }
       });
     }

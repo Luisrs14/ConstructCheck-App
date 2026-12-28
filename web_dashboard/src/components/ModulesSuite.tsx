@@ -12,6 +12,7 @@ import {
   BarChart3,
   Camera,
   Check,
+  CheckCircle2,
   ClipboardCopy,
   Construction,
   Database,
@@ -40,6 +41,7 @@ import type {
 
 export type WebTab =
   | 'hub'
+  | 'aprobaciones'
   | 'analytics'
   | 'rh'
   | 'activos'
@@ -49,19 +51,35 @@ export type WebTab =
   | 'sprints'
   | 'emulator';
 
-export const MODULES_FIRESTORE_RULES = `match /activos/{docId} {
-  allow read, write: if request.auth != null;
+export const MODULES_FIRESTORE_RULES = `// Usa el archivo firestore.rules en la raíz del repositorio:
+// npx firebase-tools deploy --only firestore:rules --project constructcheck-uvm
+match /solicitudes_cambio/{docId} {
+  allow read: if request.auth != null;
+  allow create: if request.auth != null && request.resource.data.estado == 'PENDIENTE';
+  allow update, delete: if request.auth != null
+    && request.auth.token.email is string
+    && request.auth.token.email.lower().matches('^admin@.*');
+}
+match /activos/{docId} {
+  allow read, write: if request.auth != null
+    && request.auth.token.email is string
+    && (request.auth.token.email.lower().matches('^admin@.*') || request.auth.token.email.lower().matches('^dev@.*'));
 }
 match /gastos_tickets/{docId} {
-  allow read, write: if request.auth != null;
+  allow read, create: if request.auth != null;
+  allow update, delete: if request.auth != null
+    && request.auth.token.email is string
+    && (request.auth.token.email.lower().matches('^admin@.*') || request.auth.token.email.lower().matches('^dev@.*'));
 }
 match /avances_obra/{docId} {
-  allow read, write: if request.auth != null;
+  allow read, write: if request.auth != null
+    && request.auth.token.email is string
+    && (request.auth.token.email.lower().matches('^admin@.*') || request.auth.token.email.lower().matches('^dev@.*'));
 }
 match /dev_sprints/{sprintId} {
   allow read, write: if request.auth != null
-    && request.auth.token.email != null
-    && request.auth.token.email.matches('^dev@.*');
+    && request.auth.token.email is string
+    && request.auth.token.email.lower().matches('^dev@.*');
 }`;
 
 /** Resize uploaded image in browser canvas to a compact JPEG base64 string (without data URI prefix, compatible with Flutter). */
@@ -150,6 +168,7 @@ interface AdminHubProps {
   activos: Activo[];
   gastos: GastoTicket[];
   avances: AvanceObra[];
+  pendingSolicitudes: number;
   openTickets: number;
   onNavigate: (tab: WebTab) => void;
 }
@@ -162,6 +181,7 @@ export function AdminHubView({
   activos,
   gastos,
   avances,
+  pendingSolicitudes,
   openTickets,
   onNavigate,
 }: AdminHubProps) {
@@ -193,6 +213,18 @@ export function AdminHubView({
     exceptionTone?: string;
     icon: typeof BarChart3;
   }[] = [
+    {
+      tab: 'aprobaciones',
+      title: 'Aprobaciones',
+      metric:
+        pendingSolicitudes > 0
+          ? `${pendingSolicitudes} solicitud(es) del Supervisor`
+          : 'Sin solicitudes pendientes',
+      exceptionBadge:
+        pendingSolicitudes > 0 ? `${pendingSolicitudes} pend.` : undefined,
+      exceptionTone: 'badge-orange',
+      icon: CheckCircle2,
+    },
     {
       tab: 'analytics',
       title: 'Reportes y Asistencias',

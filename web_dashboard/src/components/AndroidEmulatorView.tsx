@@ -46,7 +46,7 @@ const QUICK_ROUTES: { label: string; route: string }[] = [
   { label: 'Inicio', route: '/' },
   { label: 'Quiosco', route: '/kiosco' },
   { label: 'Login', route: '/login' },
-  { label: 'Capataz', route: '/capataz' },
+  { label: 'Supervisor', route: '/supervisor' },
   { label: 'Admin Hub', route: '/admin' },
   { label: 'Gasto', route: '/gastos/nuevo' },
 ];
@@ -122,7 +122,7 @@ export function AndroidEmulatorView() {
   const keyboardHeight = simulateKeyboard ? Math.round(frameHeight * 0.34) : 0;
   const viewportHeight = Math.max(240, frameHeight - keyboardHeight);
 
-  const iframeSrc = `/app-preview/index.html?v=${reloadNonce}#${activeRoute}`;
+  const iframeSrc = `/app-preview/index.html?v=${meta?.commit ?? 'live'}&t=${reloadNonce}#${activeRoute}`;
 
   const handleReload = () => {
     setReloadNonce(Date.now());
@@ -395,7 +395,7 @@ export function AndroidEmulatorView() {
           <div className="emu-panel-title">Qué puedes probar aquí</div>
           <p className="emu-panel-note">
             Esta vista ejecuta tu app Flutter real conectada a Firebase: diseño del index,
-            panel lateral, cambio Cosmic Light / Dusk, sesiones, módulos de Capataz y Admin, y
+            panel lateral, cambio Cosmic Light / Dusk, sesiones, módulos de Supervisor y Admin, y
             comportamiento con teclado. El escáner biométrico 3D (cámara ML Kit) sigue
             requiriendo un Android físico.
           </p>

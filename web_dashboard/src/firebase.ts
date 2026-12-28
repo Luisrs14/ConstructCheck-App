@@ -18,7 +18,7 @@ export const db = getFirestore(app);
 
 /**
  * Strict RBAC for the Web Analytics & Dev Maintenance Portal.
- * ONLY Admin and Dev accounts are authorized. Capataz / Anonymous / others are denied.
+ * ONLY Admin and Dev accounts are authorized. Supervisor / Anonymous / others are denied.
  */
 export function resolveWebRole(email: string | null | undefined): WebRole | null {
   if (!email) return null;

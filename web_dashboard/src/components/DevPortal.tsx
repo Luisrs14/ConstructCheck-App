@@ -40,7 +40,7 @@ const MODULES = [
   'Escáner Facial 1:1',
   'Geocerca GPS',
   'Sincronización Offline',
-  'Panel Capataz',
+  'Panel Supervisor',
   'Dashboard Admin (App)',
   'Dashboard Web & Excel',
   'Seguridad / Firebase',

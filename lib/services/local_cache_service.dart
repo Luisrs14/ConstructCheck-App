@@ -10,7 +10,7 @@ class LocalCacheService {
   static const String _keyObras = 'cc_cache_obras';
   static const String _keyEmpleados = 'cc_cache_empleados';
   static const String _keyAsistencias = 'cc_cache_asistencias';
-  static const String _keyCapatazPinHash = 'cc_capataz_pin_sha256';
+  static const String _keySupervisorPinHash = 'cc_capataz_pin_sha256';
   static const String _keySimulateGps = 'cc_simulate_gps';
   static const String _keyDemoPasswords = 'cc_demo_passwords';
   static const String _keyThemeDusk = 'cc_theme_dusk';
@@ -28,15 +28,15 @@ class LocalCacheService {
   /// Ensures default PIN SHA-256 hash is initialized locally.
   Future<void> ensureDefaultPinHash() async {
     final prefs = await SharedPreferences.getInstance();
-    if (!prefs.containsKey(_keyCapatazPinHash)) {
-      await prefs.setString(_keyCapatazPinHash, _defaultPinSha256);
+    if (!prefs.containsKey(_keySupervisorPinHash)) {
+      await prefs.setString(_keySupervisorPinHash, _defaultPinSha256);
     }
   }
 
-  Future<bool> verifyCapatazPin(String pin) async {
+  Future<bool> verifySupervisorPin(String pin) async {
     final prefs = await SharedPreferences.getInstance();
     final storedHash =
-        prefs.getString(_keyCapatazPinHash) ?? _defaultPinSha256;
+        prefs.getString(_keySupervisorPinHash) ?? _defaultPinSha256;
     return hashPin(pin) == storedHash;
   }
 

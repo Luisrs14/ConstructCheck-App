@@ -82,6 +82,22 @@ export interface AvanceObra {
   fecha: Date;
 }
 
+export interface SolicitudCambio {
+  id: string;
+  tipo: 'OBRA_CONFIG' | 'EMPLEADO_CREAR' | 'EMPLEADO_EDITAR' | 'EMPLEADO_BIOMETRIA' | string;
+  obraId: string;
+  targetId: string;
+  resumen: string;
+  datosAnteriores: Record<string, unknown>;
+  datosPropuestos: Record<string, unknown>;
+  solicitadoPor: string;
+  estado: 'PENDIENTE' | 'APROBADA' | 'RECHAZADA' | string;
+  fechaSolicitud: Date;
+  resueltoPor?: string;
+  notaAdmin?: string;
+  fechaResolucion?: Date;
+}
+
 export interface Asistencia {
   id: string;
   empleadoId: string;

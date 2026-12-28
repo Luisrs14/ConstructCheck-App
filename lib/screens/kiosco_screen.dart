@@ -137,8 +137,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
       ),
       body: Column(
         children: [
-          // Geofence banner (shows test GPS simulation switch ONLY when Test Mode is enabled)
-          if (!keyboardOpen) ...[
+          if (!keyboardOpen)
             GeofenceBanner(
               obra: obra,
               distanceMeters: provider.distanceToActiveObraMeters,
@@ -149,43 +148,6 @@ class _KioscoScreenState extends State<KioscoScreen> {
               showTestHint: provider.isTestMode,
               onRefresh: provider.refreshLocation,
             ),
-            if (provider.isTestMode)
-              Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.cardBg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.borderSubtle, width: 1),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.science_outlined,
-                      size: 16,
-                      color: AppTheme.bsWarning,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Modo prueba · Simular GPS en Obra',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppTheme.textSecondary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    Switch.adaptive(
-                      value: provider.simulateGpsInObra,
-                      activeTrackColor: AppTheme.bsAccent,
-                      onChanged: provider.toggleSimulateGps,
-                    ),
-                  ],
-                ),
-              ),
-          ],
 
           // Search + View mode toggle (Carrusel / Lista)
           Padding(
@@ -231,13 +193,13 @@ class _KioscoScreenState extends State<KioscoScreen> {
                       children: [
                         _ViewToggleBtn(
                           icon: Icons.view_carousel_outlined,
-                          tooltip: 'Vista carrusel',
+                          tooltip: 'Carrusel',
                           selected: _useCarousel,
                           onTap: () => setState(() => _useCarousel = true),
                         ),
                         _ViewToggleBtn(
                           icon: Icons.view_list_rounded,
-                          tooltip: 'Vista lista',
+                          tooltip: 'Lista',
                           selected: !_useCarousel,
                           onTap: () => setState(() => _useCarousel = false),
                         ),
@@ -251,46 +213,59 @@ class _KioscoScreenState extends State<KioscoScreen> {
 
           // Main Worker Selection Area: Carousel OR List
           Expanded(
-            child: filteredWorkers.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.person_search_outlined,
-                            size: 44,
-                            color: AppTheme.textSecondary,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _query.isEmpty
-                                ? 'No hay trabajadores cargados para ${obra.nombre}.'
-                                : 'Sin coincidencias para "$_query".',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: filteredWorkers.isEmpty
+                  ? Center(
+                      key: const ValueKey('kiosco_empty'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.person_search_outlined,
+                              size: 44,
                               color: AppTheme.textSecondary,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 10),
+                            Text(
+                              _query.isEmpty
+                                  ? 'No hay trabajadores cargados para ${obra.nombre}.'
+                                  : 'Sin coincidencias para "$_query".',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  )
-                : showCarouselMode
-                    ? _buildWorkerCarousel(provider, filteredWorkers)
-                    : _buildWorkerList(provider, filteredWorkers),
+                    )
+                  : showCarouselMode
+                      ? KeyedSubtree(
+                          key: const ValueKey('kiosco_carousel'),
+                          child:
+                              _buildWorkerCarousel(provider, filteredWorkers),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('kiosco_list'),
+                          child: _buildWorkerList(provider, filteredWorkers),
+                        ),
+            ),
           ),
 
-          // Always visible above keyboard!
-          KeyboardSafeActionBar(
-            label: 'Cambiar perfil',
-            compactLabel: 'Volver al Inicio',
-            icon: Icons.switch_account_outlined,
-            isKeyboardOpen: keyboardOpen,
-            onPressed: () => context.go('/'),
-          ),
+          if (keyboardOpen)
+            KeyboardSafeActionBar(
+              label: 'Volver al Inicio',
+              compactLabel: 'Volver',
+              icon: Icons.arrow_back_rounded,
+              isKeyboardOpen: true,
+              onPressed: () => context.go('/'),
+            ),
         ],
       ),
     );

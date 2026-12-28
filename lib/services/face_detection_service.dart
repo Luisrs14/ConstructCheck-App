@@ -883,7 +883,7 @@ class FaceDetectionService {
           identityMatched: false,
           matchPercent: 0.0,
           statusMessage:
-              'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo en Capataz o Admin.',
+              'Este perfil no tiene sus 5 fotos faciales registradas. Enrólalo en Supervisor o Admin.',
         );
       }
 

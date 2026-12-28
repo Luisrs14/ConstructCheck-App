@@ -35,7 +35,7 @@ class AuthService {
     if (email == 'admin@constructcheck.mx' || email.startsWith('admin@')) {
       return UserRole.admin;
     }
-    return UserRole.capataz;
+    return UserRole.supervisor;
   }
 
   /// Strict role mismatch check for 1:1 profile login enforcement.
@@ -51,6 +51,15 @@ class AuthService {
           'Selecciona "${resolvedRole.label}" para iniciar sesión.';
     }
     return null;
+  }
+
+  /// Normalizes display identity so legacy email aliases never show old role wording.
+  static String formatDisplayIdentity(String email, UserRole role) {
+    final clean = email.trim().toLowerCase();
+    if (role == UserRole.supervisor && clean == 'capataz@constructcheck.mx') {
+      return 'supervisor@constructcheck.mx';
+    }
+    return clean;
   }
 
   /// Ensures an anonymous Firebase Auth session is active for kiosk operations.
@@ -73,7 +82,7 @@ class AuthService {
     return resolveRoleForEmail(user.email) ?? UserRole.kiosco;
   }
 
-  /// Authenticates exclusively as Capataz using the local obra PIN (SHA-256).
+  /// Authenticates exclusively as Supervisor using the local obra PIN (SHA-256).
   Future<AuthResult> signInWithPin(String pin) async {
     final cleanPin = pin.trim();
     if (cleanPin.length < 4) {
@@ -84,7 +93,7 @@ class AuthService {
       );
     }
 
-    final isValid = await _cacheService.verifyCapatazPin(cleanPin);
+    final isValid = await _cacheService.verifySupervisorPin(cleanPin);
     if (!isValid) {
       return const AuthResult(
         success: false,
@@ -93,12 +102,12 @@ class AuthService {
       );
     }
 
-    // Ensure any previous Admin email session is cleared before entering Capataz mode
+    // Ensure any previous Admin email session is cleared before entering Supervisor mode
     await signOutToKiosco();
     return const AuthResult(
       success: true,
-      role: UserRole.capataz,
-      displayIdentity: 'Capataz (PIN de Obra)',
+      role: UserRole.supervisor,
+      displayIdentity: 'Supervisor (PIN)',
     );
   }
 
@@ -131,13 +140,29 @@ class AuthService {
       );
     }
 
-    try {
-      final credential = await _auth
+    Future<UserCredential> attemptSignIn(String targetEmail) {
+      return _auth
           .signInWithEmailAndPassword(
-            email: normalizedEmail,
+            email: targetEmail,
             password: password,
           )
           .timeout(const Duration(seconds: 12));
+    }
+
+    try {
+      UserCredential credential;
+      try {
+        credential = await attemptSignIn(normalizedEmail);
+      } on FirebaseAuthException catch (firstErr) {
+        // Transparent compatibility if Firebase Auth still stores the legacy supervisor alias
+        if (normalizedEmail == 'supervisor@constructcheck.mx' &&
+            (firstErr.code == 'user-not-found' ||
+                firstErr.code == 'invalid-credential')) {
+          credential = await attemptSignIn('capataz@constructcheck.mx');
+        } else {
+          rethrow;
+        }
+      }
 
       final userEmail =
           (credential.user?.email ?? normalizedEmail).toLowerCase();
@@ -159,7 +184,7 @@ class AuthService {
       return AuthResult(
         success: true,
         role: resolvedRole,
-        displayIdentity: userEmail,
+        displayIdentity: formatDisplayIdentity(userEmail, resolvedRole),
       );
     } on FirebaseAuthException catch (e) {
       String message;
@@ -173,7 +198,7 @@ class AuthService {
           message = 'El formato del correo electrónico no es válido.';
         case 'network-request-failed':
           message =
-              'Sin conexión a internet. Si eres Capataz, usa tu PIN local de obra.';
+              'Sin conexión a internet. Si eres Supervisor, usa tu PIN local de obra.';
         case 'too-many-requests':
           message = 'Demasiados intentos fallidos. Espera unos minutos.';
         default:

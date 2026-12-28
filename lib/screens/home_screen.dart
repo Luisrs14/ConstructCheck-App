@@ -9,11 +9,13 @@ import '../theme/app_theme.dart';
 import '../widgets/app_side_panel.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
+import '../widgets/smooth_segmented_control.dart';
 
 /// Production-clean unified Login Index (`/`).
-/// Users select their exact profile (Trabajador, Capataz, Administrador)
-/// and authenticate strictly into that profile's module.
-/// Optional controls (Theme, Test Mode toggle, active site, GPS, sync) live in [AppSidePanel].
+/// - Trabajador enters Check-In carousel directly with a single button (no credentials).
+/// - Supervisor & Admin authenticate strictly into their respective profile.
+/// - Switching profiles or returning to Home closes any active privileged session automatically.
+/// - ONLY the hamburger button opens [AppSidePanel].
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -26,8 +28,10 @@ class _HomeScreenState extends State<HomeScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final AnimationController _entryController;
 
-  UserRole _selectedProfile = UserRole.kiosco;
-  int _capatazMethod = 0; // 0 = PIN de obra, 1 = Correo Capataz
+  int _selectedProfileIdx = 0; // 0 = Trabajador, 1 = Supervisor, 2 = Admin
+  int _profileDirection = 1;
+  int _supervisorMethod = 0; // 0 = PIN de obra, 1 = Correo
+  int _methodDirection = 1;
 
   final TextEditingController _pinController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
@@ -37,13 +41,28 @@ class _HomeScreenState extends State<HomeScreen>
   bool _obscurePassword = true;
   String? _errorMessage;
 
+  UserRole get _selectedProfile => switch (_selectedProfileIdx) {
+        1 => UserRole.supervisor,
+        2 => UserRole.admin,
+        _ => UserRole.kiosco,
+      };
+
   @override
   void initState() {
     super.initState();
     _entryController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 380),
     )..forward();
+
+    // Ensure any previous privileged session is closed upon entering the login index
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final provider = context.read<AppProvider>();
+      if (provider.currentRole != UserRole.kiosco) {
+        provider.logoutToKiosco();
+      }
+    });
   }
 
   @override
@@ -55,11 +74,20 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
-  void _selectProfile(UserRole profile) {
-    if (_selectedProfile == profile) return;
+  Future<void> _selectProfileIndex(int index) async {
+    if (_selectedProfileIdx == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
+
+    // Auto-close any active privileged session whenever switching profiles
+    final provider = context.read<AppProvider>();
+    if (provider.currentRole != UserRole.kiosco) {
+      await provider.logoutToKiosco();
+    }
+
+    if (!mounted) return;
     setState(() {
-      _selectedProfile = profile;
+      _profileDirection = index > _selectedProfileIdx ? 1 : -1;
+      _selectedProfileIdx = index;
       _errorMessage = null;
       _pinController.clear();
       _emailController.clear();
@@ -70,14 +98,13 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _enterKiosco() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final provider = context.read<AppProvider>();
-    // Keep kiosk isolated from any leftover privileged session
     if (provider.currentRole != UserRole.kiosco) {
       await provider.logoutToKiosco();
     }
     if (mounted) context.push('/kiosco');
   }
 
-  Future<void> _submitCapatazPin() async {
+  Future<void> _submitSupervisorPin() async {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _isLoading = true;
@@ -90,9 +117,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (result.success && result.role == UserRole.capataz) {
+    if (result.success && result.role == UserRole.supervisor) {
       _pinController.clear();
-      context.go('/capataz');
+      context.go('/supervisor');
     } else {
       setState(() => _errorMessage = result.errorMessage);
     }
@@ -119,19 +146,11 @@ class _HomeScreenState extends State<HomeScreen>
       _passwordController.clear();
       if (expectedRole == UserRole.admin) {
         context.go('/admin');
-      } else if (expectedRole == UserRole.capataz) {
-        context.go('/capataz');
+      } else if (expectedRole == UserRole.supervisor) {
+        context.go('/supervisor');
       }
     } else {
       setState(() => _errorMessage = result.errorMessage);
-    }
-  }
-
-  Future<void> _logoutCurrentSession() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    await context.read<AppProvider>().logoutToKiosco();
-    if (mounted) {
-      setState(() => _errorMessage = null);
     }
   }
 
@@ -188,7 +207,6 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final obra = provider.activeObra;
-    final activeRole = provider.currentRole;
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bool showOfflineException =
         !provider.isOnline || provider.pendingSyncCount > 0;
@@ -201,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen>
         bottom: !keyboardOpen,
         child: Column(
           children: [
-            // Ultra-clean top bar (options, theme & test mode toggle live in Side Panel)
+            // Clean top bar: ONLY hamburger button opens the side panel
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
               child: Row(
@@ -271,7 +289,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
 
-            // Main clean Login Surface
+            // Main Login Surface
             Expanded(
               child: FadeTransition(
                 opacity: CurvedAnimation(
@@ -283,108 +301,98 @@ class _HomeScreenState extends State<HomeScreen>
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: EdgeInsets.fromLTRB(
                     18,
-                    keyboardOpen ? 10 : 22,
+                    keyboardOpen ? 10 : 24,
                     18,
                     24,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!keyboardOpen) ...[
-                        Center(
-                          child: Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              color: AppTheme.bsDark,
-                              borderRadius: BorderRadius.circular(18),
-                              boxShadow: AppTheme.bsShadowHero,
-                            ),
-                            child: Icon(
-                              Icons.verified_user_outlined,
-                              color: AppTheme.inkOnDark,
-                              size: 28,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Iniciar sesión',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 25,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Selecciona tu perfil para abrir tu espacio',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                      ],
-
-                      // Clean 3-profile Segmented Selector
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: AppTheme.wellBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppTheme.borderSubtle),
-                        ),
-                        child: Row(
-                          children: [
-                            _ProfileSegment(
-                              label: 'Trabajador',
-                              icon: Icons.badge_outlined,
-                              selected: _selectedProfile == UserRole.kiosco,
-                              onTap: () => _selectProfile(UserRole.kiosco),
-                            ),
-                            _ProfileSegment(
-                              label: 'Capataz',
-                              icon: Icons.engineering_outlined,
-                              selected: _selectedProfile == UserRole.capataz,
-                              onTap: () => _selectProfile(UserRole.capataz),
-                            ),
-                            _ProfileSegment(
-                              label: 'Admin',
-                              icon: Icons.admin_panel_settings_outlined,
-                              selected: _selectedProfile == UserRole.admin,
-                              onTap: () => _selectProfile(UserRole.admin),
-                            ),
-                          ],
-                        ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        child: keyboardOpen
+                            ? const SizedBox.shrink()
+                            : Column(
+                                children: [
+                                  Center(
+                                    child: Container(
+                                      width: 56,
+                                      height: 56,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.bsDark,
+                                        borderRadius: BorderRadius.circular(18),
+                                        boxShadow: AppTheme.bsShadowHero,
+                                      ),
+                                      child: Icon(
+                                        Icons.verified_user_outlined,
+                                        color: AppTheme.inkOnDark,
+                                        size: 28,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'Iniciar sesión',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 25,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.5,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                              ),
                       ),
 
-                      if (_errorMessage != null) ...[
-                        const SizedBox(height: 14),
-                        BsAlert(
-                          variant: BsVariant.danger,
-                          icon: Icons.error_outline_rounded,
-                          message: _errorMessage!,
-                        ),
-                      ],
+                      // Smooth sliding-pill 3-profile selector
+                      SmoothSegmentedControl(
+                        selectedIndex: _selectedProfileIdx,
+                        onChanged: _selectProfileIndex,
+                        items: const [
+                          SmoothSegmentItem(
+                            label: 'Trabajador',
+                            icon: Icons.badge_outlined,
+                          ),
+                          SmoothSegmentItem(
+                            label: 'Supervisor',
+                            icon: Icons.engineering_outlined,
+                          ),
+                          SmoothSegmentItem(
+                            label: 'Admin',
+                            icon: Icons.admin_panel_settings_outlined,
+                          ),
+                        ],
+                      ),
+
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: _errorMessage != null
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 14),
+                                child: BsAlert(
+                                  variant: BsVariant.danger,
+                                  icon: Icons.error_outline_rounded,
+                                  message: _errorMessage!,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
 
                       const SizedBox(height: 16),
 
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
+                      SmoothContentSwitcher(
+                        direction: _profileDirection,
                         child: KeyedSubtree(
                           key: ValueKey(_selectedProfile),
                           child: switch (_selectedProfile) {
                             UserRole.kiosco => _buildTrabajadorCard(provider),
-                            UserRole.capataz =>
-                              _buildCapatazCard(provider, activeRole),
-                            UserRole.admin =>
-                              _buildAdminCard(provider, activeRole),
+                            UserRole.supervisor =>
+                              _buildSupervisorCard(provider),
+                            UserRole.admin => _buildAdminCard(provider),
                           },
                         ),
                       ),
@@ -394,23 +402,14 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
 
-            // Always reachable bar when keyboard is deployed (never hidden behind keyboard)
+            // Always reachable bar ONLY when keyboard is deployed
             if (keyboardOpen)
               KeyboardSafeActionBar(
-                label: activeRole != UserRole.kiosco
-                    ? 'Cerrar sesión'
-                    : 'Cambiar a Trabajador',
-                compactLabel: activeRole != UserRole.kiosco
-                    ? 'Cerrar sesión'
-                    : 'Modo Trabajador',
-                icon: activeRole != UserRole.kiosco
-                    ? Icons.logout_rounded
-                    : Icons.badge_outlined,
-                destructive: activeRole != UserRole.kiosco,
+                label: 'Cambiar a Trabajador',
+                compactLabel: 'Trabajador',
+                icon: Icons.badge_outlined,
                 isKeyboardOpen: true,
-                onPressed: activeRole != UserRole.kiosco
-                    ? _logoutCurrentSession
-                    : () => _selectProfile(UserRole.kiosco),
+                onPressed: () => _selectProfileIndex(0),
               ),
           ],
         ),
@@ -464,7 +463,7 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                         Text(
-                          'Turno ${obra.horaEntrada}–${obra.horaSalida} · $presentes/$total presentes',
+                          '${obra.horaEntrada}–${obra.horaSalida} · $presentes/$total presentes',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppTheme.textSecondary,
@@ -492,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 onPressed: _enterKiosco,
                 icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                label: const Text('Entrar al carrusel de Check-In'),
+                label: const Text('Entrar a Check-In'),
               ),
             ],
           ),
@@ -545,18 +544,10 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildCapatazCard(AppProvider provider, UserRole activeRole) {
-    if (activeRole == UserRole.capataz) {
-      return _ActiveRoleSessionCard(
-        roleTitle: 'Sesión activa de Capataz',
-        identity: provider.currentIdentity,
-        primaryLabel: 'Abrir panel de Capataz',
-        onContinue: () => context.go('/capataz'),
-        onLogout: _logoutCurrentSession,
-      );
-    }
-
-    final capatazPass = provider.demoPasswords['capataz@constructcheck.mx'];
+  Widget _buildSupervisorCard(AppProvider provider) {
+    final supervisorPass =
+        provider.demoPasswords['supervisor@constructcheck.mx'] ??
+            provider.demoPasswords['capataz@constructcheck.mx'];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -566,87 +557,85 @@ class _HomeScreenState extends State<HomeScreen>
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Sub-switcher: PIN offline vs Correo Capataz
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: AppTheme.wellBg,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Row(
-                  children: [
-                    _MiniMethodTab(
-                      label: 'PIN de Obra',
-                      selected: _capatazMethod == 0,
-                      onTap: () => setState(() {
-                        _capatazMethod = 0;
-                        _errorMessage = null;
-                      }),
-                    ),
-                    _MiniMethodTab(
-                      label: 'Correo Capataz',
-                      selected: _capatazMethod == 1,
-                      onTap: () => setState(() {
-                        _capatazMethod = 1;
-                        _errorMessage = null;
-                      }),
-                    ),
-                  ],
-                ),
+              SmoothSegmentedControl(
+                height: 40,
+                borderRadius: 11,
+                selectedIndex: _supervisorMethod,
+                onChanged: (idx) => setState(() {
+                  _methodDirection = idx > _supervisorMethod ? 1 : -1;
+                  _supervisorMethod = idx;
+                  _errorMessage = null;
+                }),
+                items: const [
+                  SmoothSegmentItem(label: 'PIN de Obra'),
+                  SmoothSegmentItem(label: 'Correo'),
+                ],
               ),
               const SizedBox(height: 18),
-
-              if (_capatazMethod == 0) ...[
-                Text(
-                  'PIN de 6 dígitos',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _pinController,
-                  keyboardType: TextInputType.number,
-                  obscureText: true,
-                  maxLength: 6,
-                  textAlign: TextAlign.center,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  style: const TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 12,
-                  ),
-                  decoration: const InputDecoration(
-                    hintText: '••••••',
-                    prefixIcon: Icon(Icons.lock_outline_rounded),
-                    counterText: '',
-                  ),
-                  onSubmitted: (_) => _submitCapatazPin(),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: _isLoading ? null : _submitCapatazPin,
-                  icon: _isLoading
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppTheme.inkOnDark,
+              SmoothContentSwitcher(
+                direction: _methodDirection,
+                child: _supervisorMethod == 0
+                    ? Column(
+                        key: const ValueKey('sup_pin'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'PIN de 6 dígitos',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textPrimary,
+                            ),
                           ),
-                        )
-                      : const Icon(Icons.login_rounded, size: 18),
-                  label: const Text('Ingresar como Capataz'),
-                ),
-              ] else ...[
-                _buildEmailPasswordFields(
-                  hintEmail: 'capataz@constructcheck.mx',
-                  submitLabel: 'Ingresar como Capataz',
-                  onSubmit: () => _submitEmailForRole(UserRole.capataz),
-                ),
-              ],
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _pinController,
+                            keyboardType: TextInputType.number,
+                            obscureText: true,
+                            maxLength: 6,
+                            textAlign: TextAlign.center,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 12,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '••••••',
+                              prefixIcon: Icon(Icons.lock_outline_rounded),
+                              counterText: '',
+                            ),
+                            onSubmitted: (_) => _submitSupervisorPin(),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton.icon(
+                            onPressed: _isLoading ? null : _submitSupervisorPin,
+                            icon: _isLoading
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppTheme.inkOnDark,
+                                    ),
+                                  )
+                                : const Icon(Icons.login_rounded, size: 18),
+                            label: const Text('Ingresar como Supervisor'),
+                          ),
+                        ],
+                      )
+                    : KeyedSubtree(
+                        key: const ValueKey('sup_email'),
+                        child: _buildEmailPasswordFields(
+                          hintEmail: 'supervisor@constructcheck.mx',
+                          submitLabel: 'Ingresar como Supervisor',
+                          onSubmit: () =>
+                              _submitEmailForRole(UserRole.supervisor),
+                        ),
+                      ),
+              ),
             ],
           ),
         ),
@@ -654,12 +643,12 @@ class _HomeScreenState extends State<HomeScreen>
         // Test-mode helpers ONLY visible when Test Mode is enabled in Side Panel
         if (provider.isTestMode) ...[
           const SizedBox(height: 12),
-          if (_capatazMethod == 0)
+          if (_supervisorMethod == 0)
             BsAlert(
               variant: BsVariant.warning,
               icon: Icons.science_outlined,
-              title: 'Modo prueba activo',
-              message: 'PIN de obra configurado: 123456',
+              title: 'Modo prueba',
+              message: 'PIN de obra: 123456',
               trailing: TextButton(
                 onPressed: () {
                   _pinController.text = '123456';
@@ -672,34 +661,26 @@ class _HomeScreenState extends State<HomeScreen>
             )
           else
             _DemoCredentialStrip(
-              roleLabel: 'Capataz',
-              email: 'capataz@constructcheck.mx',
-              password: capatazPass,
+              roleLabel: 'Supervisor',
+              email: 'supervisor@constructcheck.mx',
+              password: supervisorPass,
               onUse: () {
-                _emailController.text = 'capataz@constructcheck.mx';
-                if (capatazPass != null && capatazPass.isNotEmpty) {
-                  _passwordController.text = capatazPass;
+                _emailController.text = 'supervisor@constructcheck.mx';
+                if (supervisorPass != null && supervisorPass.isNotEmpty) {
+                  _passwordController.text = supervisorPass;
                 }
               },
-              onEdit: () =>
-                  _editDemoPassword('capataz@constructcheck.mx', capatazPass),
+              onEdit: () => _editDemoPassword(
+                'supervisor@constructcheck.mx',
+                supervisorPass,
+              ),
             ),
         ],
       ],
     );
   }
 
-  Widget _buildAdminCard(AppProvider provider, UserRole activeRole) {
-    if (activeRole == UserRole.admin) {
-      return _ActiveRoleSessionCard(
-        roleTitle: 'Sesión activa de Administrador',
-        identity: provider.currentIdentity,
-        primaryLabel: 'Abrir panel de Administrador',
-        onContinue: () => context.go('/admin'),
-        onLogout: _logoutCurrentSession,
-      );
-    }
-
+  Widget _buildAdminCard(AppProvider provider) {
     final adminPass = provider.demoPasswords['admin@constructcheck.mx'];
 
     return Column(
@@ -714,7 +695,6 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
 
-        // Test-mode helper ONLY visible when Test Mode is enabled in Side Panel
         if (provider.isTestMode) ...[
           const SizedBox(height: 12),
           _DemoCredentialStrip(
@@ -804,190 +784,10 @@ class _HomeScreenState extends State<HomeScreen>
                     color: AppTheme.inkOnDark,
                   ),
                 )
-              : const Icon(Icons.verified_user_outlined, size: 18),
+              : const Icon(Icons.login_rounded, size: 18),
           label: Text(submitLabel),
         ),
       ],
-    );
-  }
-}
-
-class _ProfileSegment extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ProfileSegment({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.cardBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(11),
-            boxShadow: selected ? AppTheme.bsShadowSm : null,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color:
-                      selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniMethodTab extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _MiniMethodTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.cardBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: selected ? AppTheme.bsShadowSm : null,
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveRoleSessionCard extends StatelessWidget {
-  final String roleTitle;
-  final String identity;
-  final String primaryLabel;
-  final VoidCallback onContinue;
-  final VoidCallback onLogout;
-
-  const _ActiveRoleSessionCard({
-    required this.roleTitle,
-    required this.identity,
-    required this.primaryLabel,
-    required this.onContinue,
-    required this.onLogout,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return BsCard(
-      bodyPadding: const EdgeInsets.all(20),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppTheme.bsAccentSoft,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.verified_user_outlined,
-                  color: AppTheme.bsAccent,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      roleTitle,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      identity,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: onContinue,
-            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: Text(primaryLabel),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.bsDanger,
-              side: BorderSide(color: AppTheme.bsDangerBorder),
-            ),
-            onPressed: onLogout,
-            icon: const Icon(Icons.logout_rounded, size: 17),
-            label: const Text('Cerrar sesión'),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1011,7 +811,7 @@ class _DemoCredentialStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasPass = password != null && password!.isNotEmpty;
     return BsCard(
-      bodyPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      bodyPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       body: Row(
         children: [
           Expanded(
@@ -1020,27 +820,24 @@ class _DemoCredentialStrip extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    BsBadge(
-                      text: 'Prueba · $roleLabel',
-                      variant: BsVariant.warning,
+                    BsBadge(text: roleLabel, variant: BsVariant.warning),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        email,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
-                  email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                Text(
-                  hasPass
-                      ? 'Contraseña: $password'
-                      : 'Toca el lápiz para guardar contraseña de prueba',
+                  hasPass ? 'Clave: $password' : 'Toca el lápiz para guardar',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: hasPass ? AppTheme.bsAccent : AppTheme.textSecondary,
@@ -1052,17 +849,17 @@ class _DemoCredentialStrip extends StatelessWidget {
           IconButton(
             tooltip: 'Editar contraseña de prueba',
             visualDensity: VisualDensity.compact,
+            onPressed: onEdit,
             icon: Icon(
               Icons.edit_outlined,
               size: 18,
               color: AppTheme.textSecondary,
             ),
-            onPressed: onEdit,
           ),
           OutlinedButton(
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 34),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
             ),
             onPressed: onUse,
             child: const Text('Usar', style: TextStyle(fontSize: 12)),

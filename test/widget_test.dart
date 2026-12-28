@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
@@ -9,6 +10,7 @@ import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
 import 'package:constructcheck/services/local_cache_service.dart';
 import 'package:constructcheck/theme/app_theme.dart';
+import 'package:constructcheck/widgets/attendance_status_board.dart';
 import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
 
 void main() {
@@ -280,30 +282,34 @@ void main() {
   );
 
   test(
-    'AuthService enforces strict 1:1 profile login (Admin cannot enter Capataz and vice versa)',
+    'AuthService enforces strict 1:1 profile login (Admin cannot enter Supervisor and vice versa)',
     () {
       expect(
         AuthService.resolveRoleForEmail('admin@constructcheck.mx'),
         UserRole.admin,
       );
       expect(
+        AuthService.resolveRoleForEmail('supervisor@constructcheck.mx'),
+        UserRole.supervisor,
+      );
+      expect(
         AuthService.resolveRoleForEmail('capataz@constructcheck.mx'),
-        UserRole.capataz,
+        UserRole.supervisor,
       );
       expect(AuthService.resolveRoleForEmail('dev@constructcheck.mx'), isNull);
 
-      // Admin trying to sign into Capataz profile -> rejected
+      // Admin trying to sign into Supervisor profile -> rejected
       expect(
         AuthService.validateExpectedRole(
           resolvedRole: UserRole.admin,
-          expectedRole: UserRole.capataz,
+          expectedRole: UserRole.supervisor,
         ),
         isNotNull,
       );
-      // Capataz trying to sign into Admin profile -> rejected
+      // Supervisor trying to sign into Admin profile -> rejected
       expect(
         AuthService.validateExpectedRole(
-          resolvedRole: UserRole.capataz,
+          resolvedRole: UserRole.supervisor,
           expectedRole: UserRole.admin,
         ),
         isNotNull,
@@ -318,11 +324,99 @@ void main() {
       );
       expect(
         AuthService.validateExpectedRole(
-          resolvedRole: UserRole.capataz,
-          expectedRole: UserRole.capataz,
+          resolvedRole: UserRole.supervisor,
+          expectedRole: UserRole.supervisor,
         ),
         isNull,
       );
+    },
+  );
+
+  test(
+    'buildWorkerDayAttendances classifies on-time (green), late (orange), and missing (red)',
+    () {
+      const obra = ObraModel.defaultObra; // 08:00 - 17:00
+      final day = DateTime(2026, 12, 28);
+      final workers = [
+        const EmpleadoModel(
+          id: 'e1',
+          nombre: 'Ana Puntual',
+          puesto: 'Residente',
+          cuadrilla: 'A',
+          obraId: 'obra_01',
+        ),
+        const EmpleadoModel(
+          id: 'e2',
+          nombre: 'Luis Retardo',
+          puesto: 'Fierrero',
+          cuadrilla: 'B',
+          obraId: 'obra_01',
+        ),
+        const EmpleadoModel(
+          id: 'e3',
+          nombre: 'Pedro Ausente',
+          puesto: 'Albañil',
+          cuadrilla: 'A',
+          obraId: 'obra_01',
+        ),
+      ];
+
+      final records = [
+        AsistenciaModel(
+          id: 'a1',
+          empleadoId: 'e1',
+          empleadoNombre: 'Ana Puntual',
+          obraId: 'obra_01',
+          tipo: 'ENTRADA',
+          timestamp: DateTime(2026, 12, 28, 7, 55),
+          latitud: obra.latitud,
+          longitud: obra.longitud,
+          distanciaMetros: 5,
+          confianzaFacial: 96,
+          estadoSync: 'SINCRONIZADO',
+        ),
+        AsistenciaModel(
+          id: 'a2',
+          empleadoId: 'e1',
+          empleadoNombre: 'Ana Puntual',
+          obraId: 'obra_01',
+          tipo: 'SALIDA',
+          timestamp: DateTime(2026, 12, 28, 17, 5),
+          latitud: obra.latitud,
+          longitud: obra.longitud,
+          distanciaMetros: 5,
+          confianzaFacial: 95,
+          estadoSync: 'SINCRONIZADO',
+        ),
+        AsistenciaModel(
+          id: 'a3',
+          empleadoId: 'e2',
+          empleadoNombre: 'Luis Retardo',
+          obraId: 'obra_01',
+          tipo: 'ENTRADA',
+          timestamp: DateTime(2026, 12, 28, 8, 25),
+          latitud: obra.latitud,
+          longitud: obra.longitud,
+          distanciaMetros: 8,
+          confianzaFacial: 94,
+          estadoSync: 'SINCRONIZADO',
+        ),
+      ];
+
+      final rows = buildWorkerDayAttendances(
+        empleados: workers,
+        asistencias: records,
+        date: day,
+        resolveObra: (_) => obra,
+        fallbackObra: obra,
+      );
+
+      expect(rows[0].checkIn.status, CheckStatusColor.onTime);
+      expect(rows[0].checkOut.status, CheckStatusColor.onTime);
+      expect(rows[1].checkIn.status, CheckStatusColor.lateOrEarly);
+      expect(rows[1].checkOut.status, CheckStatusColor.missing);
+      expect(rows[2].checkIn.status, CheckStatusColor.missing);
+      expect(rows[2].checkOut.status, CheckStatusColor.missing);
     },
   );
 }

@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import {
   BarChart3,
+  CheckCircle2,
   Construction,
   FolderKanban,
   HardHat,
@@ -33,6 +34,7 @@ import type {
   Empleado,
   GastoTicket,
   Obra,
+  SolicitudCambio,
   TicketComment,
   WebUser,
 } from './types';
@@ -40,6 +42,7 @@ import { enrichAsistencias } from './utils/analytics';
 import { LoginView } from './components/LoginView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { AndroidEmulatorView } from './components/AndroidEmulatorView';
+import { AprobacionesView } from './components/AprobacionesView';
 import { DevPortal } from './components/DevPortal';
 import { SprintsStudio } from './components/SprintsStudio';
 import {
@@ -63,6 +66,7 @@ function parseFirestoreDate(raw: unknown): Date {
 
 const TAB_TITLE: Record<WebTab, string> = {
   hub: 'Inicio',
+  aprobaciones: 'Aprobaciones',
   analytics: 'Reportes',
   rh: 'Recursos Humanos',
   activos: 'Activos y Maquinaria',
@@ -106,6 +110,7 @@ export default function App() {
   const [activos, setActivos] = useState<Activo[]>([]);
   const [gastos, setGastos] = useState<GastoTicket[]>([]);
   const [avances, setAvances] = useState<AvanceObra[]>([]);
+  const [solicitudes, setSolicitudes] = useState<SolicitudCambio[]>([]);
   const [modulesPermissionMissing, setModulesPermissionMissing] = useState(false);
 
   useEffect(() => {
@@ -353,6 +358,47 @@ export default function App() {
       },
     );
 
+    const unsubSolicitudes = onSnapshot(
+      collection(db, 'solicitudes_cambio'),
+      (snap) => {
+        const list: SolicitudCambio[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              tipo: String(data.tipo ?? 'OBRA_CONFIG'),
+              obraId: String(data.obraId ?? 'obra_01'),
+              targetId: String(data.targetId ?? ''),
+              resumen: String(data.resumen ?? ''),
+              datosAnteriores:
+                typeof data.datosAnteriores === 'object' && data.datosAnteriores
+                  ? (data.datosAnteriores as Record<string, unknown>)
+                  : {},
+              datosPropuestos:
+                typeof data.datosPropuestos === 'object' && data.datosPropuestos
+                  ? (data.datosPropuestos as Record<string, unknown>)
+                  : {},
+              solicitadoPor: String(data.solicitadoPor ?? 'Supervisor'),
+              estado: String(data.estado ?? 'PENDIENTE'),
+              fechaSolicitud: parseFirestoreDate(data.fechaSolicitud),
+              resueltoPor:
+                typeof data.resueltoPor === 'string' ? data.resueltoPor : undefined,
+              notaAdmin:
+                typeof data.notaAdmin === 'string' ? data.notaAdmin : undefined,
+              fechaResolucion: data.fechaResolucion
+                ? parseFirestoreDate(data.fechaResolucion)
+                : undefined,
+            };
+          })
+          .sort((a, b) => b.fechaSolicitud.getTime() - a.fechaSolicitud.getTime());
+        setSolicitudes(list);
+      },
+      () => {
+        setSolicitudes([]);
+        setModulesPermissionMissing(true);
+      },
+    );
+
     return () => {
       unsubObras();
       unsubEmpleados();
@@ -361,6 +407,7 @@ export default function App() {
       unsubActivos();
       unsubGastos();
       unsubAvances();
+      unsubSolicitudes();
     };
   }, [user]);
 
@@ -377,6 +424,11 @@ export default function App() {
   const pendingGastosCount = useMemo(
     () => gastos.filter((g) => g.estado === 'Pendiente').length,
     [gastos],
+  );
+
+  const pendingSolicitudesCount = useMemo(
+    () => solicitudes.filter((s) => s.estado === 'PENDIENTE').length,
+    [solicitudes],
   );
 
   if (!authReady) {
@@ -440,6 +492,18 @@ export default function App() {
           >
             <LayoutGrid size={18} aria-hidden="true" />
             <span>Inicio (Index)</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'aprobaciones' ? 'active' : ''}`}
+            onClick={() => selectTab('aprobaciones')}
+          >
+            <CheckCircle2 size={18} aria-hidden="true" />
+            <span>Aprobaciones</span>
+            {pendingSolicitudesCount > 0 && (
+              <span className="nav-badge">{pendingSolicitudesCount}</span>
+            )}
           </button>
 
           <button
@@ -586,8 +650,15 @@ export default function App() {
               activos={activos}
               gastos={gastos}
               avances={avances}
+              pendingSolicitudes={pendingSolicitudesCount}
               openTickets={openTicketCount}
               onNavigate={selectTab}
+            />
+          ) : activeTab === 'aprobaciones' ? (
+            <AprobacionesView
+              user={user}
+              solicitudes={solicitudes}
+              missingPermission={modulesPermissionMissing}
             />
           ) : activeTab === 'analytics' ? (
             <AnalyticsDashboard

@@ -12,9 +12,12 @@ import '../models/obra_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_side_panel.dart';
+import '../widgets/attendance_status_board.dart';
+import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
+import '../widgets/smooth_segmented_control.dart';
 
 class AdminScreen extends StatefulWidget {
   const AdminScreen({super.key});
@@ -23,39 +26,23 @@ class AdminScreen extends StatefulWidget {
   State<AdminScreen> createState() => _AdminScreenState();
 }
 
-class _AdminScreenState extends State<AdminScreen>
-    with SingleTickerProviderStateMixin {
+class _AdminScreenState extends State<AdminScreen> {
   static const String _webDashboardUrl = 'https://constructcheck-uvm.web.app';
 
-  late final TabController _tabController;
+  int _activeTab = 0; // 0 = Asistencias, 1 = Empleados, 2 = Obras
+  int _tabDirection = 1;
 
   String _selectedObraFilter = 'TODAS';
-  DateTime? _selectedDateFilter;
+  DateTime _selectedDate = DateTime.now();
   bool _onlyPendingAuditoria = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickDateFilter() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDateFilter ?? now,
-      firstDate: DateTime(2024),
-      lastDate: DateTime(2030),
-    );
-    if (picked != null) {
-      setState(() => _selectedDateFilter = picked);
-    }
+  void _switchTab(int idx) {
+    if (idx == _activeTab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _tabDirection = idx > _activeTab ? 1 : -1;
+      _activeTab = idx;
+    });
   }
 
   Future<void> _sincronizarManual() async {
@@ -825,70 +812,78 @@ class _AdminScreenState extends State<AdminScreen>
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final obras = provider.obras;
-    final dateFmt = DateFormat('dd/MM/yyyy');
     final dateTimeFmt = DateFormat('dd/MM/yyyy HH:mm');
 
-    // Filtered asistencias
-    final filteredAsistencias = provider.asistencias.where((a) {
-      final matchObra =
-          _selectedObraFilter == 'TODAS' || a.obraId == _selectedObraFilter;
-      final matchDate = _selectedDateFilter == null ||
-          (a.timestamp.year == _selectedDateFilter!.year &&
-              a.timestamp.month == _selectedDateFilter!.month &&
-              a.timestamp.day == _selectedDateFilter!.day);
-      final matchPending = !_onlyPendingAuditoria || a.pendienteAuditoria;
-      return matchObra && matchDate && matchPending;
-    }).toList();
-
-    // Filtered empleados
     final filteredEmpleados = provider.empleados.where((e) {
       return _selectedObraFilter == 'TODAS' || e.obraId == _selectedObraFilter;
     }).toList();
 
+    final filteredAsistencias = provider.asistencias.where((a) {
+      return _selectedObraFilter == 'TODAS' || a.obraId == _selectedObraFilter;
+    }).toList();
+
+    final pendingAuditItems = filteredAsistencias
+        .where((a) => a.pendienteAuditoria)
+        .toList();
+
+    final attendanceRows = buildWorkerDayAttendances(
+      empleados: filteredEmpleados.where((e) => e.activo).toList(),
+      asistencias: filteredAsistencias,
+      date: _selectedDate,
+      resolveObra: provider.getObraById,
+      fallbackObra: provider.activeObra,
+    );
+
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bool showOfflineException =
+        !provider.isOnline || provider.pendingSyncCount > 0;
 
     return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
       drawer: const AppSidePanel(currentRoute: '/admin/asistencias'),
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
         surfaceTintColor: Colors.transparent,
+        shape: Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+        ),
         leading: IconButton(
-          tooltip: 'Volver al panel Admin',
+          tooltip: 'Volver',
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () {
             FocusManager.instance.primaryFocus?.unfocus();
             context.go('/admin');
           },
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Asistencias y Obras',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-            Text(
-              provider.currentIdentity,
-              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-            ),
-          ],
+        title: Text(
+          'Asistencias y Obras',
+          style: TextStyle(
+            fontSize: 16.5,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.textPrimary,
+          ),
         ),
         actions: [
+          if (showOfflineException)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Center(
+                child: NetworkStatusBadge(
+                  isOnline: provider.isOnline,
+                  pendingCount: provider.pendingSyncCount,
+                ),
+              ),
+            ),
           IconButton(
-            tooltip: 'Sincronizar con Firestore ahora',
+            tooltip: 'Sincronizar',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
             icon: provider.isSyncing
                 ? SizedBox(
-                    width: 19,
-                    height: 19,
+                    width: 18,
+                    height: 18,
                     child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
+                      strokeWidth: 2,
                       color: AppTheme.textPrimary,
                     ),
                   )
@@ -899,30 +894,13 @@ class _AdminScreenState extends State<AdminScreen>
             onPressed: _volverAKiosco,
             icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: NetworkStatusBadge(
-              isOnline: provider.isOnline,
-              pendingCount: provider.pendingSyncCount,
-            ),
-          ),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(icon: Icon(Icons.fact_check_rounded), text: 'ASISTENCIAS'),
-            Tab(icon: Icon(Icons.people_alt_rounded), text: 'EMPLEADOS'),
-            Tab(icon: Icon(Icons.apartment_rounded), text: 'OBRAS'),
-          ],
-        ),
       ),
       body: Column(
         children: [
-          // Consolidated Global Metrics Strip (collapses when keyboard is open)
           if (!keyboardOpen)
-            Container(
-              color: AppTheme.wellBg.withValues(alpha: 0.65),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
               child: Column(
                 children: [
                   Row(
@@ -934,69 +912,53 @@ class _AdminScreenState extends State<AdminScreen>
                       ),
                       const SizedBox(width: 8),
                       _AdminMetric(
-                        label: 'Empleados',
+                        label: 'Personal',
                         value: '${provider.empleados.length}',
                         color: AppTheme.bsInfo,
                       ),
                       const SizedBox(width: 8),
                       _AdminMetric(
-                        label: 'Checadas Hoy',
+                        label: 'Hoy',
                         value: '${provider.asistenciasHoyGlobal}',
-                        color: AppTheme.greenSuccess,
-                      ),
-                      const SizedBox(width: 8),
-                      _AdminMetric(
-                        label: 'Pend. Sync',
-                        value: '${provider.pendingSyncCount}',
-                        color: AppTheme.orangeAction,
+                        color: AppTheme.bsSuccess,
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  // Compact Web Portal Link + WhatsApp Share Row
+                  // Compact Web Portal strip (tap strip to open; copy & WhatsApp actions without redundant open button)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 7,
+                      vertical: 6,
                     ),
                     decoration: BoxDecoration(
                       color: AppTheme.cardBg,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(11),
                       border: Border.all(color: AppTheme.borderSubtle),
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.language_rounded,
-                          size: 20,
-                          color: AppTheme.textPrimary,
-                        ),
-                        const SizedBox(width: 8),
                         Expanded(
                           child: InkWell(
                             onTap: _abrirPortalWeb,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            child: Row(
                               children: [
-                                Text(
-                                  'Portal Web de Reportes y Excel',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.textPrimary,
-                                  ),
+                                Icon(
+                                  Icons.language_rounded,
+                                  size: 18,
+                                  color: AppTheme.bsAccent,
                                 ),
-                                Text(
-                                  'Portal analítico en línea',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.bsInfo,
-                                    decoration: TextDecoration.underline,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Portal Web y Excel',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1009,660 +971,479 @@ class _AdminScreenState extends State<AdminScreen>
                           onPressed: _copiarEnlaceWeb,
                           icon: Icon(
                             Icons.copy_rounded,
-                            size: 18,
+                            size: 17,
                             color: AppTheme.textSecondary,
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Abrir en navegador',
+                          tooltip: 'Compartir por WhatsApp',
                           visualDensity: VisualDensity.compact,
-                          onPressed: _abrirPortalWeb,
-                          icon: Icon(
-                            Icons.open_in_new_rounded,
-                            size: 19,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF16A34A),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            textStyle: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
                           onPressed: _compartirPorWhatsApp,
-                          icon: const Icon(Icons.share_rounded, size: 15),
-                          label: const Text('WhatsApp'),
+                          icon: Icon(
+                            Icons.share_rounded,
+                            size: 17,
+                            color: AppTheme.bsSuccess,
+                          ),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(double.infinity, 44),
-                        backgroundColor: AppTheme.cardBg,
-                        foregroundColor: provider.pendingSyncCount > 0
-                            ? AppTheme.orangeAction
-                            : AppTheme.textPrimary,
-                        side: BorderSide(
-                          color: provider.pendingSyncCount > 0
-                              ? AppTheme.orangeAction
-                              : AppTheme.borderSubtle,
-                          width: 1.3,
-                        ),
-                      ),
-                      onPressed: provider.isSyncing ? null : _sincronizarManual,
-                      icon: provider.isSyncing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync_rounded, size: 19),
-                      label: Text(
-                        provider.isSyncing
-                            ? 'Sincronizando con Firestore...'
-                            : provider.pendingSyncCount > 0
-                                ? 'Sincronizar ${provider.pendingSyncCount} pendiente(s) ahora'
-                                : 'Sincronizar con Cloud Firestore',
-                      ),
                     ),
                   ),
                 ],
               ),
             ),
 
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                // TAB 1: ASISTENCIAS (READ + AUDITED UPDATE + DELETE)
-                Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _selectedObraFilter,
-                              isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Filtrar por obra',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: 'TODAS',
-                                  child: Text('Todas las obras'),
-                                ),
-                                ...obras.map(
-                                  (o) => DropdownMenuItem(
-                                    value: o.id,
-                                    child: Text(
-                                      o.nombre,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _selectedObraFilter = val);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 48),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                            ),
-                            onPressed: _pickDateFilter,
-                            icon: const Icon(Icons.calendar_month, size: 18),
-                            label: Text(
-                              _selectedDateFilter == null
-                                  ? 'Fecha'
-                                  : dateFmt.format(_selectedDateFilter!),
-                            ),
-                          ),
-                          if (_selectedDateFilter != null)
-                            IconButton(
-                              tooltip: 'Mostrar todas las fechas',
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () =>
-                                  setState(() => _selectedDateFilter = null),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (provider.pendingAuditoriaCount > 0 ||
-                        _onlyPendingAuditoria)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FilterChip(
-                            selected: _onlyPendingAuditoria,
-                            selectedColor: AppTheme.orangeSoft,
-                            avatar: Icon(
-                              Icons.pending_actions_rounded,
-                              size: 17,
-                              color: AppTheme.orangeAction,
-                            ),
-                            label: Text(
-                              'Pendientes de Auditoría (${provider.pendingAuditoriaCount})',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.orangeAction,
-                              ),
-                            ),
-                            onSelected: (v) =>
-                                setState(() => _onlyPendingAuditoria = v),
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: filteredAsistencias.isEmpty
-                          ? Center(
-                              child: Text(
-                                'No hay registros con los filtros aplicados.',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
-                              itemCount: filteredAsistencias.length,
-                              itemBuilder: (context, index) {
-                                final item = filteredAsistencias[index];
-                                final obra = provider.getObraById(item.obraId);
-                                final accent = item.esEntrada
-                                    ? AppTheme.greenSuccess
-                                    : AppTheme.orangeAction;
-
-                                return Card(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            CircleAvatar(
-                                              backgroundColor: accent,
-                                              radius: 18,
-                                              child: Icon(
-                                                item.esEntrada
-                                                    ? Icons.login_rounded
-                                                    : Icons.logout_rounded,
-                                                color: Colors.white,
-                                                size: 18,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    item.empleadoNombre,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      fontSize: 15,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    '${item.tipo} • ${dateTimeFmt.format(item.timestamp)} • ${obra?.nombre ?? item.obraId}',
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: AppTheme
-                                                          .textSecondary,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            IconButton(
-                                              tooltip: 'Editar con auditoría',
-                                              icon: Icon(
-                                                Icons.edit_note_rounded,
-                                                color: AppTheme.navyPrimary,
-                                              ),
-                                              onPressed: () =>
-                                                  _showEditAsistenciaDialog(
-                                                item,
-                                              ),
-                                            ),
-                                            IconButton(
-                                              tooltip: 'Eliminar registro',
-                                              icon: Icon(
-                                                Icons.delete_outline_rounded,
-                                                color: AppTheme.redDanger,
-                                              ),
-                                              onPressed: () =>
-                                                  _confirmDeleteAsistencia(
-                                                item,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          'Dist: ${item.distanciaMetros.toStringAsFixed(1)}m • Facial: ${item.confianzaFacial.toStringAsFixed(1)}% • Sync: ${item.estadoSync}',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                        if (item.requiereAuditoria) ...[
-                                          const SizedBox(height: 8),
-                                          Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.all(9),
-                                            decoration: BoxDecoration(
-                                              color: item.pendienteAuditoria
-                                                  ? AppTheme.redSoft
-                                                  : item.estadoAuditoria ==
-                                                          'APROBADO'
-                                                      ? AppTheme.greenSoft
-                                                      : AppTheme.redSoft,
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              border: Border.all(
-                                                color: item.pendienteAuditoria
-                                                    ? AppTheme.redDanger
-                                                    : item.estadoAuditoria ==
-                                                            'APROBADO'
-                                                        ? AppTheme.greenSuccess
-                                                        : AppTheme.redDanger,
-                                              ),
-                                            ),
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Row(
-                                                  children: [
-                                                    if (item.fotoEvidenciaBase64 !=
-                                                            null &&
-                                                        item.fotoEvidenciaBase64!
-                                                            .isNotEmpty)
-                                                      Padding(
-                                                        padding:
-                                                            const EdgeInsets.only(
-                                                          right: 10,
-                                                        ),
-                                                        child: ClipRRect(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
-                                                          child: Image.memory(
-                                                            base64Decode(
-                                                              item.fotoEvidenciaBase64!,
-                                                            ),
-                                                            width: 48,
-                                                            height: 48,
-                                                            fit: BoxFit.cover,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    Expanded(
-                                                      child: Column(
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .start,
-                                                        children: [
-                                                          Text(
-                                                            'CONTINGENCIA 60s • ${item.estadoAuditoria ?? 'PENDIENTE_AUDITORIA'}',
-                                                            style: TextStyle(
-                                                              fontSize: 11.5,
-                                                              fontWeight:
-                                                                  FontWeight.w900,
-                                                              color: item
-                                                                      .pendienteAuditoria
-                                                                  ? AppTheme
-                                                                      .redDanger
-                                                                  : item.estadoAuditoria ==
-                                                                          'APROBADO'
-                                                                      ? AppTheme
-                                                                          .greenSuccess
-                                                                      : AppTheme
-                                                                          .redDanger,
-                                                            ),
-                                                          ),
-                                                          if (item.motivoExcepcion !=
-                                                              null)
-                                                            Text(
-                                                              item.motivoExcepcion!,
-                                                              style:
-                                                                  const TextStyle(
-                                                                fontSize: 11,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                              ),
-                                                            ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                if (item.pendienteAuditoria) ...[
-                                                  const SizedBox(height: 8),
-                                                  Row(
-                                                    children: [
-                                                      Expanded(
-                                                        child: FilledButton.icon(
-                                                          style: FilledButton
-                                                              .styleFrom(
-                                                            backgroundColor:
-                                                                AppTheme
-                                                                    .greenSuccess,
-                                                            minimumSize:
-                                                                const Size(
-                                                              0,
-                                                              38,
-                                                            ),
-                                                          ),
-                                                          onPressed: () =>
-                                                              _resolverAuditoria(
-                                                            item,
-                                                            aprobar: true,
-                                                          ),
-                                                          icon: const Icon(
-                                                            Icons.check_rounded,
-                                                            size: 16,
-                                                          ),
-                                                          label: const Text(
-                                                            'Aprobar',
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      Expanded(
-                                                        child: FilledButton.icon(
-                                                          style: FilledButton
-                                                              .styleFrom(
-                                                            backgroundColor:
-                                                                AppTheme
-                                                                    .redDanger,
-                                                            minimumSize:
-                                                                const Size(
-                                                              0,
-                                                              38,
-                                                            ),
-                                                          ),
-                                                          onPressed: () =>
-                                                              _resolverAuditoria(
-                                                            item,
-                                                            aprobar: false,
-                                                          ),
-                                                          icon: const Icon(
-                                                            Icons.close_rounded,
-                                                            size: 16,
-                                                          ),
-                                                          label: const Text(
-                                                            'Rechazar',
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                        if (item.fueEditado) ...[
-                                          const SizedBox(height: 6),
-                                          Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.orangeSoft,
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
-                                            child: Text(
-                                              'AUDITADO por ${item.editadoPor}: "${item.motivoAuditoria}"'
-                                              '${item.fechaEdicion != null ? ' (${dateTimeFmt.format(item.fechaEdicion!)})' : ''}',
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppTheme.orangeAction,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: SmoothSegmentedControl(
+              selectedIndex: _activeTab,
+              onChanged: _switchTab,
+              items: [
+                SmoothSegmentItem(
+                  label: 'Asistencias',
+                  badgeCount: provider.pendingAuditoriaCount,
                 ),
-
-                // TAB 2: EMPLEADOS (FULL CRUD)
-                Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.greenSuccess,
-                          minimumSize: const Size(double.infinity, 52),
-                        ),
-                        onPressed: () => _showEmpleadoFormDialog(),
-                        icon: const Icon(Icons.person_add_rounded),
-                        label: const Text('NUEVO EMPLEADO'),
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
-                        itemCount: filteredEmpleados.length,
-                        itemBuilder: (context, index) {
-                          final emp = filteredEmpleados[index];
-                          final obra = provider.getObraById(emp.obraId);
-                          return Card(
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: AppTheme.navyPrimary,
-                                child: Text(
-                                  emp.iniciales,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                              title: Text(
-                                emp.nombre,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${emp.puesto} • ${emp.cuadrilla}\nObra: ${obra?.nombre ?? emp.obraId} • ${emp.hasFaceDescriptor ? 'Mapeo 3D OK' : 'Sin rostro'}',
-                              ),
-                              isThreeLine: true,
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Enrolar / Actualizar Rostro',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      Icons.face_retouching_natural_rounded,
-                                      color: emp.hasFaceDescriptor
-                                          ? AppTheme.greenSuccess
-                                          : AppTheme.orangeAction,
-                                    ),
-                                    onPressed: () => _enrolarRostroEmpleado(emp),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Editar empleado',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      Icons.edit_rounded,
-                                      color: AppTheme.navyPrimary,
-                                    ),
-                                    onPressed: () => _showEmpleadoFormDialog(
-                                      existing: emp,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Eliminar empleado',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      Icons.delete_forever_rounded,
-                                      color: AppTheme.redDanger,
-                                    ),
-                                    onPressed: () =>
-                                        _confirmDeleteEmpleado(emp),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-
-                // TAB 3: OBRAS (CREATE / READ / UPDATE)
-                Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.orangeAction,
-                          minimumSize: const Size(double.infinity, 52),
-                        ),
-                        onPressed: () => _showObraFormDialog(),
-                        icon: const Icon(Icons.add_business_rounded),
-                        label: const Text('CREAR NUEVA OBRA'),
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
-                        itemCount: obras.length,
-                        itemBuilder: (context, index) {
-                          final obra = obras[index];
-                          final isSelectedKiosco =
-                              obra.id == provider.activeObra.id;
-                          return Card(
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: isSelectedKiosco
-                                    ? AppTheme.greenSuccess
-                                    : AppTheme.navyPrimary,
-                                child: const Icon(
-                                  Icons.location_city_rounded,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              title: Text(
-                                '${obra.nombre} (${obra.id})',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              subtitle: Text(
-                                'GPS: ${obra.latitud.toStringAsFixed(4)}, ${obra.longitud.toStringAsFixed(4)} • Radio: ${obra.radioMetros.round()}m\nHorario: ${obra.horaEntrada} - ${obra.horaSalida}',
-                              ),
-                              isThreeLine: true,
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (!isSelectedKiosco)
-                                    IconButton(
-                                      tooltip: 'Activar en Quiosco',
-                                      icon: Icon(
-                                        Icons.check_circle_outline_rounded,
-                                        color: AppTheme.greenSuccess,
-                                      ),
-                                      onPressed: () {
-                                        provider.setActiveObra(obra.id);
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'Obra activa del quiosco: ${obra.nombre}',
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  IconButton(
-                                    tooltip: 'Editar obra',
-                                    icon: Icon(
-                                      Icons.edit_location_alt_rounded,
-                                      color: AppTheme.navyPrimary,
-                                    ),
-                                    onPressed: () =>
-                                        _showObraFormDialog(existing: obra),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+                const SmoothSegmentItem(label: 'Empleados'),
+                const SmoothSegmentItem(label: 'Obras'),
               ],
             ),
           ),
-          KeyboardSafeActionBar(
-            label: 'Cerrar Sesión y Volver al Inicio',
-            compactLabel: 'Cerrar Sesión',
-            icon: Icons.logout_rounded,
-            destructive: true,
-            isKeyboardOpen: keyboardOpen,
-            onPressed: _volverAKiosco,
+
+          Expanded(
+            child: SmoothContentSwitcher(
+              direction: _tabDirection,
+              child: switch (_activeTab) {
+                0 => _buildAsistenciasTab(
+                    provider: provider,
+                    obras: obras,
+                    attendanceRows: attendanceRows,
+                    pendingAuditItems: pendingAuditItems,
+                    dateTimeFmt: dateTimeFmt,
+                  ),
+                1 => _buildEmpleadosTab(provider, filteredEmpleados),
+                _ => _buildObrasTab(provider, obras),
+              },
+            ),
           ),
+
+          if (keyboardOpen)
+            KeyboardSafeActionBar(
+              label: 'Cerrar sesión',
+              compactLabel: 'Cerrar sesión',
+              icon: Icons.logout_rounded,
+              destructive: true,
+              isKeyboardOpen: true,
+              onPressed: _volverAKiosco,
+            ),
         ],
       ),
+    );
+  }
+
+  Widget _buildAsistenciasTab({
+    required AppProvider provider,
+    required List<ObraModel> obras,
+    required List<WorkerDayAttendance> attendanceRows,
+    required List<AsistenciaModel> pendingAuditItems,
+    required DateFormat dateTimeFmt,
+  }) {
+    return Column(
+      key: const ValueKey('admin_tab_asistencias'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedObraFilter,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Obra',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'TODAS',
+                      child: Text('Todas las obras'),
+                    ),
+                    ...obras.map(
+                      (o) => DropdownMenuItem(
+                        value: o.id,
+                        child: Text(
+                          o.nombre,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedObraFilter = val);
+                    }
+                  },
+                ),
+              ),
+              if (provider.pendingAuditoriaCount > 0 ||
+                  _onlyPendingAuditoria) ...[
+                const SizedBox(width: 8),
+                FilterChip(
+                  selected: _onlyPendingAuditoria,
+                  selectedColor: AppTheme.bsWarningSoft,
+                  label: Text(
+                    'Auditar (${provider.pendingAuditoriaCount})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.bsWarning,
+                    ),
+                  ),
+                  onSelected: (v) => setState(() => _onlyPendingAuditoria = v),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: _onlyPendingAuditoria
+              ? _buildPendingAuditList(provider, pendingAuditItems, dateTimeFmt)
+              : AttendanceStatusBoard(
+                  selectedDate: _selectedDate,
+                  onDateChanged: (d) => setState(() => _selectedDate = d),
+                  rows: attendanceRows,
+                  showObraName: _selectedObraFilter == 'TODAS',
+                  isAdmin: true,
+                  onEditRecord: _showEditAsistenciaDialog,
+                  onDeleteRecord: _confirmDeleteAsistencia,
+                  onResolveAuditoria: (rec, approve) =>
+                      _resolverAuditoria(rec, aprobar: approve),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPendingAuditList(
+    AppProvider provider,
+    List<AsistenciaModel> items,
+    DateFormat dateTimeFmt,
+  ) {
+    if (items.isEmpty) {
+      return Center(
+        child: Text(
+          'Sin registros pendientes de auditoría.',
+          style: TextStyle(color: AppTheme.textSecondary),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final obra = provider.getObraById(item.obraId);
+        return BsCard(
+          bodyPadding: const EdgeInsets.all(13),
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (item.fotoEvidenciaBase64 != null &&
+                      item.fotoEvidenciaBase64!.isNotEmpty) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(
+                        base64Decode(item.fotoEvidenciaBase64!),
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.empleadoNombre,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '${item.tipo} · ${dateTimeFmt.format(item.timestamp)} · ${obra?.nombre ?? item.obraId}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (item.motivoExcepcion != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  item.motivoExcepcion!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.bsDanger,
+                        side: BorderSide(color: AppTheme.bsDangerBorder),
+                      ),
+                      onPressed: () =>
+                          _resolverAuditoria(item, aprobar: false),
+                      child: const Text('Rechazar'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.bsSuccess,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => _resolverAuditoria(item, aprobar: true),
+                      child: const Text('Aprobar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEmpleadosTab(
+    AppProvider provider,
+    List<EmpleadoModel> filteredEmpleados,
+  ) {
+    return Column(
+      key: const ValueKey('admin_tab_empleados'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: ElevatedButton.icon(
+            onPressed: () => _showEmpleadoFormDialog(),
+            icon: const Icon(Icons.person_add_rounded, size: 19),
+            label: const Text('Nuevo empleado'),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            itemCount: filteredEmpleados.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final emp = filteredEmpleados[index];
+              final obra = provider.getObraById(emp.obraId);
+              return BsCard(
+                bodyPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                body: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: AppTheme.wellBg,
+                      child: Text(
+                        emp.iniciales,
+                        style: TextStyle(
+                          color: AppTheme.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            emp.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${emp.puesto} · ${obra?.nombre ?? emp.obraId}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Biometría facial',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.face_retouching_natural_rounded,
+                        size: 19,
+                        color: emp.hasFaceDescriptor
+                            ? AppTheme.bsSuccess
+                            : AppTheme.bsWarning,
+                      ),
+                      onPressed: () => _enrolarRostroEmpleado(emp),
+                    ),
+                    IconButton(
+                      tooltip: 'Editar',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        size: 19,
+                        color: AppTheme.textPrimary,
+                      ),
+                      onPressed: () => _showEmpleadoFormDialog(existing: emp),
+                    ),
+                    IconButton(
+                      tooltip: 'Eliminar',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 19,
+                        color: AppTheme.bsDanger,
+                      ),
+                      onPressed: () => _confirmDeleteEmpleado(emp),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildObrasTab(AppProvider provider, List<ObraModel> obras) {
+    return Column(
+      key: const ValueKey('admin_tab_obras'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: ElevatedButton.icon(
+            onPressed: () => _showObraFormDialog(),
+            icon: const Icon(Icons.add_business_rounded, size: 19),
+            label: const Text('Nueva obra'),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            itemCount: obras.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final obra = obras[index];
+              final isSelected = obra.id == provider.activeObra.id;
+              return BsCard(
+                bodyPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                body: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppTheme.bsSuccessSoft
+                            : AppTheme.wellBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.location_city_rounded,
+                        size: 20,
+                        color: isSelected
+                            ? AppTheme.bsSuccess
+                            : AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            obra.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${obra.horaEntrada}–${obra.horaSalida} · ${obra.radioMetros.round()} m',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!isSelected)
+                      IconButton(
+                        tooltip: 'Activar obra',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.check_circle_outline_rounded,
+                          color: AppTheme.bsSuccess,
+                          size: 20,
+                        ),
+                        onPressed: () {
+                          provider.setActiveObra(obra.id);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Obra activa: ${obra.nombre}'),
+                            ),
+                          );
+                        },
+                      ),
+                    IconButton(
+                      tooltip: 'Editar obra',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.edit_location_alt_outlined,
+                        color: AppTheme.textPrimary,
+                        size: 20,
+                      ),
+                      onPressed: () => _showObraFormDialog(existing: obra),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1682,10 +1463,10 @@ class _AdminMetric extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
         decoration: BoxDecoration(
           color: AppTheme.cardBg,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(color: AppTheme.borderSubtle),
         ),
         child: Column(
@@ -1693,18 +1474,18 @@ class _AdminMetric extends StatelessWidget {
             Text(
               value,
               style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
                 color: color,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 1),
             Text(
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: AppTheme.textSecondary,
               ),
             ),

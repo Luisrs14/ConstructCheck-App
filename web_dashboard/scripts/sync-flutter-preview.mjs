@@ -15,15 +15,18 @@ const shouldBuildFlutter = process.argv.includes('--build');
 
 if (shouldBuildFlutter) {
   console.log('Compilando Flutter Web (/app-preview/)...');
-  execSync('flutter build web --release --base-href /app-preview/', {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  execSync(
+    'flutter build web --release --base-href /app-preview/ --pwa-strategy=none',
+    {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    },
+  );
 }
 
 if (!fs.existsSync(flutterWebOut)) {
   console.error(
-    `No se encontró ${flutterWebOut}. Ejecuta primero: flutter build web --release --base-href /app-preview/`,
+    `No se encontró ${flutterWebOut}. Ejecuta primero: flutter build web --release --base-href /app-preview/ --pwa-strategy=none`,
   );
   process.exit(1);
 }
@@ -31,9 +34,10 @@ if (!fs.existsSync(flutterWebOut)) {
 fs.rmSync(targetDir, { recursive: true, force: true });
 fs.mkdirSync(targetDir, { recursive: true });
 fs.cpSync(flutterWebOut, targetDir, { recursive: true });
+fs.rmSync(path.join(targetDir, 'flutter_service_worker.js'), { force: true });
 
 // Extract version from pubspec.yaml
-let version = '2.6.0';
+let version = '2.8.0';
 try {
   const pubspec = fs.readFileSync(path.join(repoRoot, 'pubspec.yaml'), 'utf8');
   const match = pubspec.match(/^version:\s*([^\s#]+)/m);

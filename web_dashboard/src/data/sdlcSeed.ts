@@ -291,13 +291,13 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     puntos: 8,
     versionSugerida: 'v2.5.0',
     problema:
-      'El Capataz controla asistencia, pero incidentes de obra (falta de EPP, clima, retraso de material, accidentes leves) siguen reportándose de forma informal por WhatsApp.',
+      'El Supervisor controla asistencia, pero incidentes de obra (falta de EPP, clima, retraso de material, accidentes leves) siguen reportándose de forma informal por WhatsApp.',
     solucionPropuesta:
-      'Nueva pestaña "Bitácora" en CapatazScreen para reportar incidencias con categoría, severidad, foto comprimida y coordenadas GPS automáticas, visible en vivo en el Dashboard Web.',
+      'Nueva pestaña "Bitácora" en SupervisorScreen para reportar incidencias con categoría, severidad, foto comprimida y coordenadas GPS automáticas, visible en vivo en el Dashboard Web.',
     impactoArquitectura:
       'Nueva colección Firestore "incidentes_obra" con soporte offline nativo, modelo IncidenteModel en Flutter y vista filtrable en Web Dashboard.',
     criteriosAceptacion:
-      '1) Captura offline-first desde CapatazScreen. 2) Foto evidencia comprimida <120 KB. 3) Seguimiento y exportación a Excel desde Web.',
+      '1) Captura offline-first desde SupervisorScreen. 2) Foto evidencia comprimida <120 KB. 3) Seguimiento y exportación a Excel desde Web.',
   },
   {
     id: 'prop_rbac_hardening',
@@ -305,15 +305,15 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     modulo: 'Firebase y Seguridad',
     prioridad: 'Crítica',
     puntos: 5,
-    versionSugerida: 'v2.4.0',
+    versionSugerida: 'v2.8.0',
     problema:
       'Hoy el rol se infiere por prefijo de correo (admin@ / dev@) en el cliente y las reglas de Firestore no están versionadas dentro del repositorio Git.',
     solucionPropuesta:
-      'Versionar firestore.rules auditadas con el subagente especializado en el repositorio y habilitar validación estricta por rol/UID en servidor para obras, empleados, asistencias, dev_tickets y dev_sprints.',
+      'Versionar firestore.rules auditadas con el subagente especializado en el repositorio y habilitar validación estricta por rol/UID en servidor para obras, empleados, asistencias, solicitudes_cambio, dev_tickets y dev_sprints.',
     impactoArquitectura:
       'Archivo firestore.rules + configuración en firebase.json + script administrativo de Custom Claims (sin exponer credenciales en Git).',
     criteriosAceptacion:
-      '1) Ningún usuario anónimo o capataz puede modificar/borrar asistencias históricas ni leer dev_sprints. 2) Reglas desplegables con firebase deploy --only firestore:rules.',
+      '1) Ningún usuario anónimo o supervisor puede modificar/borrar asistencias históricas ni leer dev_sprints. 2) Reglas desplegables con firebase deploy --only firestore:rules.',
   },
   {
     id: 'prop_notificaciones_fcm',

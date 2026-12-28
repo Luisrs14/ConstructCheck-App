@@ -1,0 +1,593 @@
+rules_version = '2';
+
+// ===============================================================
+// ConstructCheck (constructcheck-uvm) - Cloud Firestore Security Rules
+// ===============================================================
+//
+// Auth & Roles Model:
+//   - Internal accounts use Firebase Auth Email/Password:
+//       * Admin:      admin@* (e.g. admin@constructcheck.mx)
+//       * Dev:        dev@*   (e.g. dev@constructcheck.mx)
+//       * Supervisor: supervisor@* / capataz@* (or local PIN -> Anonymous Auth)
+//   - Kiosk / Trabajador sessions use Firebase Anonymous Auth.
+//   - NOTE: Internal Firebase Console accounts do NOT enforce email_verified.
+//
+// Assumed Data Models:
+//
+// 1. Collection: obras/{obraId}
+//    - nombre: string (required, 1..200)
+//    - latitud: number (required, -90..90)
+//    - longitud: number (required, -180..180)
+//    - radioMetros: number (required, > 0 && <= 50000)
+//    - horaEntrada: string (required, 1..20)
+//    - horaSalida: string (required, 1..20)
+//    - id: string (optional, <= 100)
+//
+// 2. Collection: empleados/{empleadoId}
+//    - nombre: string (required, 1..150)
+//    - puesto: string (required, 1..120)
+//    - cuadrilla: string (required, 1..120)
+//    - obraId: string (required, 1..100)
+//    - activo: bool (optional)
+//    - perfilFacialRegistrado: bool (optional)
+//    - fotoBase64: string (optional, <= 750000)
+//    - faceDescriptor: list (optional, <= 256)
+//    - faceTemplatesMap: map (optional, <= 10 keys)
+//    - fechaAlta: timestamp | ISO string (optional)
+//    - direccion: string (optional, <= 300)
+//    - telefono: string (optional, <= 40)
+//    - jornada: string (optional, <= 120)
+//    - numeroImss: string (optional, <= 40)
+//    - vacacionesDisponibles: number (optional, 0..365)
+//    - permisosResumen: string (optional, <= 1000)
+//    - contactoEmergenciaNombre: string (optional, <= 150)
+//    - contactoEmergenciaTelefono: string (optional, <= 40)
+//    - id: string (optional, <= 100)
+//
+// 3. Collection: asistencias/{asistenciaId}
+//    - empleadoId: string (required, immutable, 1..100)
+//    - empleadoNombre: string (required, 1..150)
+//    - obraId: string (required, immutable, 1..100)
+//    - tipo: string (required, 'ENTRADA' | 'SALIDA')
+//    - timestamp: timestamp | ISO string (required)
+//    - latitud: number (required, -90..90)
+//    - longitud: number (required, -180..180)
+//    - distanciaMetros: number (required, 0..50000000)
+//    - confianzaFacial: number (required, 0..100)
+//    - estadoSync: string (optional, 'SINCRONIZADO' | 'PENDIENTE_SYNC')
+//    - editadoPor: string (optional, Admin-only on create, <= 150)
+//    - motivoAuditoria: string (optional, Admin-only on create, <= 500)
+//    - fechaEdicion: timestamp | ISO string (optional, Admin-only on create)
+//    - requiereAuditoria: bool (optional)
+//    - estadoAuditoria: string (optional, 'PENDIENTE_AUDITORIA' | 'APROBADO' | 'RECHAZADO')
+//    - motivoExcepcion: string (optional, <= 500)
+//    - fotoEvidenciaBase64: string (optional, <= 750000)
+//    - metodoVerificacion: string (optional, <= 64)
+//    - id: string (optional, <= 100)
+//
+// 4. Collection: solicitudes_cambio/{solicitudId}
+//    - tipo: string (required, immutable, 'OBRA_CONFIG' | 'EMPLEADO_CREAR' | 'EMPLEADO_EDITAR' | 'EMPLEADO_BIOMETRIA')
+//    - estado: string (required, 'PENDIENTE' on create; Admin updates to 'APROBADA' | 'RECHAZADA' | 'APROBADO' | 'RECHAZADO')
+//    - obraId: string (required, immutable, 1..100)
+//    - datosPropuestos: map (required, immutable, <= 40 keys)
+//    - resueltoPor: null on create; string (optional, <= 150) on Admin resolution
+//    - Optional metadata fields (solicitadoPor, empleadoId, motivo, etc., capped at <= 25 total keys)
+//
+// 5. Collection: activos/{activoId}
+//    - nombre: string (required, 1..150)
+//    - categoria: string (required, 1..80)
+//    - placasSerie: string (optional, <= 80)
+//    - obraId: string (required, 1..100)
+//    - responsableId: string (optional, <= 100)
+//    - responsableNombre: string (optional, <= 150)
+//    - kilometrajeActual: number (required, 0..10000000)
+//    - estado: string (required, 'Operativo' | 'En Mantenimiento' | 'Con Falla')
+//    - fallasActuales: string (optional, <= 1000)
+//    - refaccionesPendientes: string (optional, <= 1000)
+//    - historial: list (optional, <= 200)
+//    - actualizadoEn: timestamp | ISO string (required)
+//    - id: string (optional, <= 100)
+//
+// 6. Collection: gastos_tickets/{ticketId}
+//    - empleadoId: string (required, immutable, 1..100)
+//    - empleadoNombre: string (required, 1..150)
+//    - obraId: string (required, immutable, 1..100)
+//    - concepto: string (required, 1..300)
+//    - categoria: string (required, 1..80)
+//    - monto: number (required, > 0 && <= 10000000)
+//    - requiereFactura: bool (required)
+//    - rfcFactura: string (optional, <= 30)
+//    - estado: string (required, 'Pendiente' on non-admin create; 'Pendiente' | 'Aprobado' | 'Reembolsado' | 'Rechazado')
+//    - notaAdmin: string (optional, Admin/Dev only on create, <= 1000)
+//    - fotoTicketBase64: string (optional, <= 750000)
+//    - fecha: timestamp | ISO string (required)
+//    - id: string (optional, <= 100)
+//
+// 7. Collection: avances_obra/{avanceId}
+//    - obraId: string (required, 1..100)
+//    - titulo: string (required, 1..200)
+//    - fasePlaneacion: string (required, 1..100)
+//    - periodo: string (required, 'Diario' | 'Semanal' | 'Mensual')
+//    - porcentajeReal: number (required, 0..100)
+//    - porcentajePlaneado: number (required, 0..100)
+//    - descripcion: string (optional, <= 2000)
+//    - reportadoPor: string (required, 1..150)
+//    - fotoBase64: string (optional, <= 750000)
+//    - fecha: timestamp | ISO string (required)
+//    - id: string (optional, <= 100)
+//
+// 8. Collection: dev_tickets/{ticketId}
+//    - titulo: string (required, 1..200)
+//    - modulo: string (required, 1..100)
+//    - tipo: string (required, 'Mejora' | 'Bug' | 'Mantenimiento' | 'Seguridad')
+//    - prioridad: string (required, 'Baja' | 'Media' | 'Alta' | 'Crítica')
+//    - estado: string (required, 'Abierto' | 'En Progreso' | 'En Revisión' | 'Resuelto')
+//    - descripcion: string (required, 1..4000)
+//    - creadoPor: string (required, immutable, matches auth email on create, 1..150)
+//    - creadoPorRol: string (required, immutable, 'admin' | 'dev')
+//    - fechaCreacion: timestamp (required, immutable)
+//    - fechaActualizacion: timestamp (required)
+//    - comentarios: list (required, <= 200)
+//
+// 9. Collection: dev_sprints/{sprintId}
+//    - id: string (required, 1..100)
+//    - nombre: string (required, 1..150)
+//    - objetivo: string (required, 0..1000)
+//    - versionMeta: string (required, 1..40)
+//    - estado: string (required, 'Planificado' | 'Activo' | 'Completado')
+//    - fechaInicio: string (required, 1..32)
+//    - fechaFin: string (required, 1..32)
+//    - items: list (required, <= 100)
+//    - creadoEn: string (required, 1..64)
+//    - actualizadoEn: string (required, 1..64)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Auth & Role Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('^admin@.*');
+    }
+
+    function isDev() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('^dev@.*');
+    }
+
+    function isAdminOrDev() {
+      return isAdmin() || isDev();
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNullOrAbsent(data, field) {
+      return !(field in data) || data[field] == null;
+    }
+
+    function isRequiredString(data, field, minLen, maxLen) {
+      return field in data
+        && data[field] is string
+        && data[field].size() >= minLen
+        && data[field].size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return isNullOrAbsent(data, field)
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return isNullOrAbsent(data, field) || data[field] is bool;
+    }
+
+    function isRequiredNumberInRange(data, field, minVal, maxVal) {
+      return field in data
+        && data[field] is number
+        && data[field] >= minVal
+        && data[field] <= maxVal;
+    }
+
+    function isOptionalNumberInRange(data, field, minVal, maxVal) {
+      return isNullOrAbsent(data, field)
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidDateField(data, field) {
+      return field in data
+        && (data[field] is timestamp
+            || (data[field] is string && data[field].size() >= 1 && data[field].size() <= 64));
+    }
+
+    function isOptionalDateField(data, field) {
+      return isNullOrAbsent(data, field)
+        || data[field] is timestamp
+        || (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return isNullOrAbsent(data, field)
+        || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalMap(data, field, maxKeys) {
+      return isNullOrAbsent(data, field)
+        || (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidObra(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada', 'horaSalida'
+        ])
+        && hasRequiredFields(data, [
+          'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada', 'horaSalida'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'nombre', 1, 200)
+        && isRequiredNumberInRange(data, 'latitud', -90, 90)
+        && isRequiredNumberInRange(data, 'longitud', -180, 180)
+        && data.radioMetros is number && data.radioMetros > 0 && data.radioMetros <= 50000
+        && isRequiredString(data, 'horaEntrada', 1, 20)
+        && isRequiredString(data, 'horaSalida', 1, 20);
+    }
+
+    function isValidEmpleado(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'nombre', 'puesto', 'cuadrilla', 'obraId', 'activo',
+          'perfilFacialRegistrado', 'fotoBase64', 'faceDescriptor',
+          'faceTemplatesMap', 'fechaAlta', 'direccion', 'telefono',
+          'jornada', 'numeroImss', 'vacacionesDisponibles', 'permisosResumen',
+          'contactoEmergenciaNombre', 'contactoEmergenciaTelefono'
+        ])
+        && hasRequiredFields(data, ['nombre', 'puesto', 'cuadrilla', 'obraId'])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'nombre', 1, 150)
+        && isRequiredString(data, 'puesto', 1, 120)
+        && isRequiredString(data, 'cuadrilla', 1, 120)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && isOptionalBool(data, 'activo')
+        && isOptionalBool(data, 'perfilFacialRegistrado')
+        && isOptionalString(data, 'fotoBase64', 750000)
+        && isOptionalList(data, 'faceDescriptor', 256)
+        && isOptionalMap(data, 'faceTemplatesMap', 10)
+        && isOptionalDateField(data, 'fechaAlta')
+        && isOptionalString(data, 'direccion', 300)
+        && isOptionalString(data, 'telefono', 40)
+        && isOptionalString(data, 'jornada', 120)
+        && isOptionalString(data, 'numeroImss', 40)
+        && isOptionalNumberInRange(data, 'vacacionesDisponibles', 0, 365)
+        && isOptionalString(data, 'permisosResumen', 1000)
+        && isOptionalString(data, 'contactoEmergenciaNombre', 150)
+        && isOptionalString(data, 'contactoEmergenciaTelefono', 40);
+    }
+
+    function isValidAsistencia(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'empleadoId', 'empleadoNombre', 'obraId', 'tipo', 'timestamp',
+          'latitud', 'longitud', 'distanciaMetros', 'confianzaFacial',
+          'estadoSync', 'editadoPor', 'motivoAuditoria', 'fechaEdicion',
+          'requiereAuditoria', 'estadoAuditoria', 'motivoExcepcion',
+          'fotoEvidenciaBase64', 'metodoVerificacion'
+        ])
+        && hasRequiredFields(data, [
+          'empleadoId', 'empleadoNombre', 'obraId', 'tipo', 'timestamp',
+          'latitud', 'longitud', 'distanciaMetros', 'confianzaFacial'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'empleadoId', 1, 100)
+        && isRequiredString(data, 'empleadoNombre', 1, 150)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && data.tipo in ['ENTRADA', 'SALIDA']
+        && isValidDateField(data, 'timestamp')
+        && isRequiredNumberInRange(data, 'latitud', -90, 90)
+        && isRequiredNumberInRange(data, 'longitud', -180, 180)
+        && isRequiredNumberInRange(data, 'distanciaMetros', 0, 50000000)
+        && isRequiredNumberInRange(data, 'confianzaFacial', 0, 100)
+        && (isNullOrAbsent(data, 'estadoSync') || data.estadoSync in ['SINCRONIZADO', 'PENDIENTE_SYNC'])
+        && isOptionalString(data, 'editadoPor', 150)
+        && isOptionalString(data, 'motivoAuditoria', 500)
+        && isOptionalDateField(data, 'fechaEdicion')
+        && isOptionalBool(data, 'requiereAuditoria')
+        && (isNullOrAbsent(data, 'estadoAuditoria')
+            || data.estadoAuditoria in ['PENDIENTE_AUDITORIA', 'APROBADO', 'RECHAZADO'])
+        && isOptionalString(data, 'motivoExcepcion', 500)
+        && isOptionalString(data, 'fotoEvidenciaBase64', 750000)
+        && isOptionalString(data, 'metodoVerificacion', 64);
+    }
+
+    function isValidSolicitudCambio(data) {
+      return data.keys().size() <= 25
+        && hasRequiredFields(data, ['tipo', 'estado', 'obraId', 'datosPropuestos'])
+        && data.tipo in ['OBRA_CONFIG', 'EMPLEADO_CREAR', 'EMPLEADO_EDITAR', 'EMPLEADO_BIOMETRIA']
+        && data.estado in ['PENDIENTE', 'APROBADA', 'RECHAZADA', 'APROBADO', 'RECHAZADO']
+        && isRequiredString(data, 'obraId', 1, 100)
+        && data.datosPropuestos is map && data.datosPropuestos.keys().size() <= 40
+        && isOptionalMap(data, 'datosActuales', 40)
+        && isOptionalString(data, 'empleadoId', 100)
+        && isOptionalString(data, 'empleadoNombre', 150)
+        && isOptionalString(data, 'obraNombre', 200)
+        && isOptionalString(data, 'solicitadoPor', 150)
+        && isOptionalString(data, 'solicitadoPorUid', 128)
+        && isOptionalString(data, 'resumen', 1000)
+        && isOptionalString(data, 'descripcion', 1000)
+        && isOptionalString(data, 'motivo', 1000)
+        && isOptionalString(data, 'resueltoPor', 150)
+        && isOptionalString(data, 'notaAdmin', 1000)
+        && isOptionalString(data, 'comentarioAdmin', 1000)
+        && isOptionalString(data, 'motivoRechazo', 1000)
+        && isOptionalDateField(data, 'fechaSolicitud')
+        && isOptionalDateField(data, 'creadoEn')
+        && isOptionalDateField(data, 'fechaResolucion')
+        && isOptionalDateField(data, 'resueltoEn');
+    }
+
+    function isValidActivo(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'nombre', 'categoria', 'placasSerie', 'obraId',
+          'responsableId', 'responsableNombre', 'kilometrajeActual',
+          'estado', 'fallasActuales', 'refaccionesPendientes',
+          'historial', 'actualizadoEn'
+        ])
+        && hasRequiredFields(data, [
+          'nombre', 'categoria', 'obraId', 'kilometrajeActual', 'estado', 'actualizadoEn'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'nombre', 1, 150)
+        && isRequiredString(data, 'categoria', 1, 80)
+        && isOptionalString(data, 'placasSerie', 80)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && isOptionalString(data, 'responsableId', 100)
+        && isOptionalString(data, 'responsableNombre', 150)
+        && isRequiredNumberInRange(data, 'kilometrajeActual', 0, 10000000)
+        && data.estado in ['Operativo', 'En Mantenimiento', 'Con Falla']
+        && isOptionalString(data, 'fallasActuales', 1000)
+        && isOptionalString(data, 'refaccionesPendientes', 1000)
+        && isOptionalList(data, 'historial', 200)
+        && isValidDateField(data, 'actualizadoEn');
+    }
+
+    function isValidGastoTicket(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'empleadoId', 'empleadoNombre', 'obraId', 'concepto',
+          'categoria', 'monto', 'requiereFactura', 'rfcFactura',
+          'estado', 'notaAdmin', 'fotoTicketBase64', 'fecha'
+        ])
+        && hasRequiredFields(data, [
+          'empleadoId', 'empleadoNombre', 'obraId', 'concepto',
+          'categoria', 'monto', 'requiereFactura', 'estado', 'fecha'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'empleadoId', 1, 100)
+        && isRequiredString(data, 'empleadoNombre', 1, 150)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && isRequiredString(data, 'concepto', 1, 300)
+        && isRequiredString(data, 'categoria', 1, 80)
+        && data.monto is number && data.monto > 0 && data.monto <= 10000000
+        && data.requiereFactura is bool
+        && isOptionalString(data, 'rfcFactura', 30)
+        && data.estado in ['Pendiente', 'Aprobado', 'Reembolsado', 'Rechazado']
+        && isOptionalString(data, 'notaAdmin', 1000)
+        && isOptionalString(data, 'fotoTicketBase64', 750000)
+        && isValidDateField(data, 'fecha');
+    }
+
+    function isValidAvanceObra(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'obraId', 'titulo', 'fasePlaneacion', 'periodo',
+          'porcentajeReal', 'porcentajePlaneado', 'descripcion',
+          'reportadoPor', 'fotoBase64', 'fecha'
+        ])
+        && hasRequiredFields(data, [
+          'obraId', 'titulo', 'fasePlaneacion', 'periodo',
+          'porcentajeReal', 'porcentajePlaneado', 'reportadoPor', 'fecha'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && isRequiredString(data, 'titulo', 1, 200)
+        && isRequiredString(data, 'fasePlaneacion', 1, 100)
+        && data.periodo in ['Diario', 'Semanal', 'Mensual']
+        && isRequiredNumberInRange(data, 'porcentajeReal', 0, 100)
+        && isRequiredNumberInRange(data, 'porcentajePlaneado', 0, 100)
+        && isOptionalString(data, 'descripcion', 2000)
+        && isRequiredString(data, 'reportadoPor', 1, 150)
+        && isOptionalString(data, 'fotoBase64', 750000)
+        && isValidDateField(data, 'fecha');
+    }
+
+    function isValidDevTicket(data) {
+      return hasOnlyAllowedFields(data, [
+          'titulo', 'modulo', 'tipo', 'prioridad', 'estado', 'descripcion',
+          'creadoPor', 'creadoPorRol', 'fechaCreacion', 'fechaActualizacion',
+          'comentarios'
+        ])
+        && hasRequiredFields(data, [
+          'titulo', 'modulo', 'tipo', 'prioridad', 'estado', 'descripcion',
+          'creadoPor', 'creadoPorRol', 'fechaCreacion', 'fechaActualizacion',
+          'comentarios'
+        ])
+        && isRequiredString(data, 'titulo', 1, 200)
+        && isRequiredString(data, 'modulo', 1, 100)
+        && data.tipo in ['Mejora', 'Bug', 'Mantenimiento', 'Seguridad']
+        && data.prioridad in ['Baja', 'Media', 'Alta', 'Crítica']
+        && data.estado in ['Abierto', 'En Progreso', 'En Revisión', 'Resuelto']
+        && isRequiredString(data, 'descripcion', 1, 4000)
+        && isRequiredString(data, 'creadoPor', 1, 150)
+        && data.creadoPorRol in ['admin', 'dev']
+        && data.fechaCreacion is timestamp
+        && data.fechaActualizacion is timestamp
+        && data.comentarios is list && data.comentarios.size() <= 200;
+    }
+
+    function isValidDevSprint(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'nombre', 'objetivo', 'versionMeta', 'estado',
+          'fechaInicio', 'fechaFin', 'items', 'creadoEn', 'actualizadoEn'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'nombre', 'objetivo', 'versionMeta', 'estado',
+          'fechaInicio', 'fechaFin', 'items', 'creadoEn', 'actualizadoEn'
+        ])
+        && isRequiredString(data, 'id', 1, 100)
+        && isRequiredString(data, 'nombre', 1, 150)
+        && isRequiredString(data, 'objetivo', 0, 1000)
+        && isRequiredString(data, 'versionMeta', 1, 40)
+        && data.estado in ['Planificado', 'Activo', 'Completado']
+        && isRequiredString(data, 'fechaInicio', 1, 32)
+        && isRequiredString(data, 'fechaFin', 1, 32)
+        && data.items is list && data.items.size() <= 100
+        && isRequiredString(data, 'creadoEn', 1, 64)
+        && isRequiredString(data, 'actualizadoEn', 1, 64);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Obras (geofence & schedule) - Read by any signed-in session; Admin-only mutations
+    match /obras/{obraId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidObra(request.resource.data);
+      allow update: if isAdmin() && isValidObra(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 2. Empleados (roster & biometric templates) - Read by signed-in kiosk/roles; Admin-only mutations
+    match /empleados/{empleadoId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidEmpleado(request.resource.data);
+      allow update: if isAdmin() && isValidEmpleado(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 3. Asistencias - Immutable check-ins for kiosk/supervisor; Admin-only audit updates/deletes
+    match /asistencias/{asistenciaId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidAsistencia(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            isNullOrAbsent(request.resource.data, 'editadoPor')
+            && isNullOrAbsent(request.resource.data, 'motivoAuditoria')
+            && isNullOrAbsent(request.resource.data, 'fechaEdicion')
+            && (isNullOrAbsent(request.resource.data, 'estadoAuditoria')
+                || request.resource.data.estadoAuditoria == 'PENDIENTE_AUDITORIA')
+          )
+        );
+      allow update: if isAdmin()
+        && isValidAsistencia(request.resource.data)
+        && areImmutableFieldsUnchanged(['empleadoId', 'obraId']);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Solicitudes de cambio (Supervisor -> Admin approval workflow)
+    match /solicitudes_cambio/{solicitudId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidSolicitudCambio(request.resource.data)
+        && request.resource.data.estado == 'PENDIENTE'
+        && isNullOrAbsent(request.resource.data, 'resueltoPor')
+        && isNullOrAbsent(request.resource.data, 'fechaResolucion')
+        && isNullOrAbsent(request.resource.data, 'resueltoEn')
+        && isNullOrAbsent(request.resource.data, 'notaAdmin')
+        && isNullOrAbsent(request.resource.data, 'comentarioAdmin')
+        && isNullOrAbsent(request.resource.data, 'motivoRechazo');
+      allow update: if isAdmin()
+        && isValidSolicitudCambio(request.resource.data)
+        && areImmutableFieldsUnchanged(['tipo', 'obraId', 'datosPropuestos']);
+      allow delete: if isAdmin();
+    }
+
+    // 5. Activos y Maquinaria - Admin & Dev only
+    match /activos/{activoId} {
+      allow read: if isAdminOrDev();
+      allow create: if isAdminOrDev() && isValidActivo(request.resource.data);
+      allow update: if isAdminOrDev() && isValidActivo(request.resource.data);
+      allow delete: if isAdminOrDev();
+    }
+
+    // 6. Gastos y Tickets - Kiosk/Supervisor can submit Pendiente tickets; Admin/Dev approve/edit/delete
+    match /gastos_tickets/{ticketId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidGastoTicket(request.resource.data)
+        && (
+          isAdminOrDev()
+          || (
+            request.resource.data.estado == 'Pendiente'
+            && isNullOrAbsent(request.resource.data, 'notaAdmin')
+          )
+        );
+      allow update: if isAdminOrDev()
+        && isValidGastoTicket(request.resource.data)
+        && areImmutableFieldsUnchanged(['empleadoId', 'obraId']);
+      allow delete: if isAdminOrDev();
+    }
+
+    // 7. Avances de Obra - Admin & Dev only
+    match /avances_obra/{avanceId} {
+      allow read: if isAdminOrDev();
+      allow create: if isAdminOrDev() && isValidAvanceObra(request.resource.data);
+      allow update: if isAdminOrDev() && isValidAvanceObra(request.resource.data);
+      allow delete: if isAdminOrDev();
+    }
+
+    // 8. Canal Dev (Admin <-> Dev tickets) - Admin & Dev only
+    match /dev_tickets/{ticketId} {
+      allow read: if isAdminOrDev();
+      allow create: if isAdminOrDev()
+        && isValidDevTicket(request.resource.data)
+        && request.resource.data.creadoPor.lower() == request.auth.token.email.lower()
+        && ((isAdmin() && request.resource.data.creadoPorRol == 'admin')
+            || (isDev() && request.resource.data.creadoPorRol == 'dev'));
+      allow update: if isAdminOrDev()
+        && isValidDevTicket(request.resource.data)
+        && areImmutableFieldsUnchanged(['creadoPor', 'creadoPorRol', 'fechaCreacion']);
+      allow delete: if isAdminOrDev();
+    }
+
+    // 9. Sprints y SDLC Studio - Exclusive to Dev
+    match /dev_sprints/{sprintId} {
+      allow read: if isDev();
+      allow create: if isDev() && isValidDevSprint(request.resource.data);
+      allow update: if isDev() && isValidDevSprint(request.resource.data);
+      allow delete: if isDev();
+    }
+
+    // 10. Default Deny Fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

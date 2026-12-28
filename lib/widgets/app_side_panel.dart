@@ -7,12 +7,13 @@ import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import 'bootstrap_components.dart';
 import 'network_status_badge.dart';
+import 'smooth_segmented_control.dart';
 
-/// Modern Side Panel (Drawer) integrated with Cosmic Light / Hallmark Dusk.
-/// Holds all secondary/optional controls so the main index stays clean & minimal:
-/// - Theme selector (Cosmic Light / Dusk)
-/// - Session switcher & Logout
-/// - Active site, GPS simulation/refresh & manual sync
+/// Minimalist Side Panel (Drawer) integrated with Cosmic Light / Hallmark Dusk.
+/// - Theme switcher (smooth sliding pill)
+/// - Active site, GPS refresh & sync
+/// - Minimalist Logout button (only when authenticated, no redundant navigation section)
+/// - Fixed global "Opciones de prueba" toggle pinned at the bottom for every profile
 class AppSidePanel extends StatelessWidget {
   final String currentRoute;
 
@@ -52,7 +53,7 @@ class AppSidePanel extends StatelessWidget {
     final bool isDusk = provider.isDuskTheme;
 
     return Drawer(
-      width: 312,
+      width: 304,
       backgroundColor: AppTheme.cardBg,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
@@ -64,11 +65,11 @@ class AppSidePanel extends StatelessWidget {
       child: SafeArea(
         child: Column(
           children: [
-            // Branded Header Card
+            // Compact Brand Header
             Container(
               width: double.infinity,
               margin: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
                 color: isDusk ? AppTheme.wellBg : AppTheme.bsDark,
                 borderRadius: BorderRadius.circular(18),
@@ -83,53 +84,38 @@ class AppSidePanel extends StatelessWidget {
                   Row(
                     children: [
                       Container(
-                        width: 38,
-                        height: 38,
+                        width: 36,
+                        height: 36,
                         decoration: BoxDecoration(
                           color: isDusk
                               ? AppTheme.bsAccentSoft
                               : AppTheme.inkOnDark.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(11),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
                           Icons.verified_user_outlined,
                           color: isDusk
                               ? AppTheme.bsAccent
                               : AppTheme.inkOnDark,
-                          size: 20,
+                          size: 19,
                         ),
                       ),
-                      const SizedBox(width: 11),
+                      const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ConstructCheck',
-                              style: TextStyle(
-                                color: isDusk
-                                    ? AppTheme.textPrimary
-                                    : AppTheme.inkOnDark,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                            Text(
-                              'Opciones y sesión',
-                              style: TextStyle(
-                                color: isDusk
-                                    ? AppTheme.textSecondary
-                                    : AppTheme.inkOnDark.withValues(alpha: 0.7),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'ConstructCheck',
+                          style: TextStyle(
+                            color: isDusk
+                                ? AppTheme.textPrimary
+                                : AppTheme.inkOnDark,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Cerrar panel',
+                        tooltip: 'Cerrar',
                         visualDensity: VisualDensity.compact,
                         onPressed: () => Navigator.of(context).pop(),
                         icon: Icon(
@@ -142,7 +128,7 @@ class AppSidePanel extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -162,7 +148,7 @@ class AppSidePanel extends StatelessWidget {
                               Icon(
                                 role == UserRole.admin
                                     ? Icons.admin_panel_settings_outlined
-                                    : role == UserRole.capataz
+                                    : role == UserRole.supervisor
                                         ? Icons.engineering_outlined
                                         : Icons.badge_outlined,
                                 size: 15,
@@ -174,7 +160,7 @@ class AppSidePanel extends StatelessWidget {
                               Expanded(
                                 child: Text(
                                   role == UserRole.kiosco
-                                      ? 'Modo Quiosco'
+                                      ? 'Trabajador'
                                       : provider.currentIdentity,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -207,82 +193,26 @@ class AppSidePanel extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
                 children: [
-                  // 1. APPEARANCE (Cosmic Light / Dusk)
-                  const _SectionLabel(label: 'TEMA VISUAL'),
+                  const _SectionLabel(label: 'TEMA'),
                   const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.wellBg,
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                    ),
-                    child: Row(
-                      children: [
-                        _ThemeOptionChip(
-                          label: 'Cosmic Light',
-                          icon: Icons.light_mode_outlined,
-                          selected: !isDusk,
-                          onTap: () {
-                            if (isDusk) provider.setDuskTheme(false);
-                          },
-                        ),
-                        _ThemeOptionChip(
-                          label: 'Dusk',
-                          icon: Icons.dark_mode_outlined,
-                          selected: isDusk,
-                          onTap: () {
-                            if (!isDusk) provider.setDuskTheme(true);
-                          },
-                        ),
-                      ],
-                    ),
+                  SmoothSegmentedControl(
+                    height: 42,
+                    selectedIndex: isDusk ? 1 : 0,
+                    onChanged: (idx) => provider.setDuskTheme(idx == 1),
+                    items: const [
+                      SmoothSegmentItem(
+                        label: 'Cosmic Light',
+                        icon: Icons.light_mode_outlined,
+                      ),
+                      SmoothSegmentItem(
+                        label: 'Dusk',
+                        icon: Icons.dark_mode_outlined,
+                      ),
+                    ],
                   ),
 
                   const SizedBox(height: 18),
 
-                  // 2. SESSION & NAVIGATION
-                  const _SectionLabel(label: 'SESIÓN Y NAVEGACIÓN'),
-                  const SizedBox(height: 6),
-                  if (currentRoute != '/')
-                    _PanelTile(
-                      icon: Icons.home_outlined,
-                      iconColor: AppTheme.bsAccent,
-                      title: 'Inicio de sesión',
-                      subtitle: 'Cambiar de perfil en la pantalla inicial',
-                      onTap: () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        Navigator.of(context).pop();
-                        context.go('/');
-                      },
-                    ),
-                  if (role != UserRole.kiosco) ...[
-                    _PanelTile(
-                      icon: role == UserRole.admin
-                          ? Icons.admin_panel_settings_outlined
-                          : Icons.engineering_outlined,
-                      iconColor: AppTheme.bsAccent,
-                      title: 'Ir a ${role.label}',
-                      subtitle: provider.currentIdentity,
-                      onTap: () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        Navigator.of(context).pop();
-                        context.go(role == UserRole.admin ? '/admin' : '/capataz');
-                      },
-                    ),
-                    _PanelTile(
-                      icon: Icons.logout_rounded,
-                      iconColor: AppTheme.bsDanger,
-                      title: 'Cerrar sesión',
-                      subtitle: 'Salir de ${role.label}',
-                      danger: true,
-                      onTap: () => _handleLogout(context),
-                    ),
-                  ],
-
-                  const SizedBox(height: 18),
-
-                  // 3. SITE, GPS & SYNC
                   const _SectionLabel(label: 'OBRA Y UBICACIÓN'),
                   const SizedBox(height: 8),
                   Container(
@@ -331,7 +261,7 @@ class AppSidePanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Turno ${obra.horaEntrada}–${obra.horaSalida} · ${provider.empleadosObraActiva.length} trabajadores',
+                          '${obra.horaEntrada}–${obra.horaSalida} · ${provider.empleadosObraActiva.length} activos',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppTheme.textSecondary,
@@ -343,7 +273,7 @@ class AppSidePanel extends StatelessWidget {
                             initialValue: obra.id,
                             isDense: true,
                             decoration: const InputDecoration(
-                              labelText: 'Cambiar obra activa',
+                              labelText: 'Obra activa',
                               contentPadding: EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 8,
@@ -399,32 +329,73 @@ class AppSidePanel extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  _PanelTile(
+                  _PanelActionRow(
                     icon: Icons.my_location_rounded,
                     iconColor: AppTheme.bsAccent,
                     title: provider.isRefreshingLocation
                         ? 'Actualizando GPS…'
-                        : 'Actualizar ubicación GPS',
-                    subtitle: hasGps
-                        ? 'A ${provider.distanceToActiveObraMeters!.toStringAsFixed(0)} m de la obra'
-                        : 'Obtener posición actual',
+                        : 'Actualizar GPS',
+                    trailingText: hasGps
+                        ? '${provider.distanceToActiveObraMeters!.toStringAsFixed(0)} m'
+                        : null,
                     onTap: provider.isRefreshingLocation
                         ? null
                         : () => provider.refreshLocation(),
                   ),
-                  _PanelTile(
+                  _PanelActionRow(
                     icon: Icons.sync_rounded,
                     iconColor: provider.pendingSyncCount > 0
                         ? AppTheme.bsWarning
                         : AppTheme.bsInfo,
                     title: provider.isSyncing
                         ? 'Sincronizando…'
-                        : 'Sincronizar datos',
-                    subtitle: provider.pendingSyncCount > 0
-                        ? '${provider.pendingSyncCount} registro(s) pendientes'
-                        : 'Al día con la nube',
+                        : 'Sincronizar',
+                    trailingText: provider.pendingSyncCount > 0
+                        ? '${provider.pendingSyncCount}'
+                        : null,
                     onTap: provider.isSyncing ? null : () => _handleSync(context),
                   ),
+
+                  // Minimalist Logout button (only when a privileged session is active)
+                  if (role != UserRole.kiosco) ...[
+                    const SizedBox(height: 14),
+                    const Divider(),
+                    const SizedBox(height: 10),
+                    TactileScale(
+                      pressedScale: 0.985,
+                      onTap: () => _handleLogout(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.bsDangerSoft,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.bsDangerBorder),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.logout_rounded,
+                              size: 18,
+                              color: AppTheme.bsDanger,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Cerrar sesión',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.bsDanger,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -451,29 +422,13 @@ class AppSidePanel extends StatelessWidget {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Opciones de prueba',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              provider.isTestMode
-                                  ? 'Visibles (GPS simulado y cuentas demo)'
-                                  : 'Ocultas (vista de producción)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Opciones de prueba',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
                         ),
                       ),
                       Switch.adaptive(
@@ -483,9 +438,9 @@ class AppSidePanel extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.7.1 · ${provider.isTestMode ? 'Modo prueba' : 'Producción'}',
+                    'ConstructCheck v2.8.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,
@@ -525,78 +480,19 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _ThemeOptionChip extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ThemeOptionChip({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.cardBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: selected ? AppTheme.bsShadowSm : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 15,
-                color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color:
-                        selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PanelTile extends StatelessWidget {
+class _PanelActionRow extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
   final String title;
-  final String subtitle;
+  final String? trailingText;
   final VoidCallback? onTap;
-  final bool danger;
 
-  const _PanelTile({
+  const _PanelActionRow({
     required this.icon,
     required this.iconColor,
     required this.title,
-    required this.subtitle,
+    this.trailingText,
     required this.onTap,
-    this.danger = false,
   });
 
   @override
@@ -611,45 +507,34 @@ class _PanelTile extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: iconColor.withValues(alpha: 0.13),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 18, color: iconColor),
+                child: Icon(icon, size: 17, color: iconColor),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color:
-                            danger ? AppTheme.bsDanger : AppTheme.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: AppTheme.textSecondary,
-              ),
+              if (trailingText != null)
+                Text(
+                  trailingText!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
             ],
           ),
         ),

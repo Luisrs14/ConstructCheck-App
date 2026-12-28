@@ -8,8 +8,8 @@ import '../widgets/app_side_panel.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 
-/// Clean Index Hub for Administrator linking all 5 interconnected modules.
-/// Secondary controls (theme, session switch, GPS, sync) live in [AppSidePanel].
+/// Clean Index Hub for Administrator linking all interconnected modules.
+/// Secondary controls (theme, GPS, sync, test toggle) live in [AppSidePanel].
 class AdminHubScreen extends StatelessWidget {
   const AdminHubScreen({super.key});
 
@@ -58,14 +58,6 @@ class AdminHubScreen extends StatelessWidget {
         ),
         actions: [
           IconButton(
-            tooltip: 'Inicio',
-            icon: const Icon(Icons.home_outlined),
-            onPressed: () {
-              FocusManager.instance.primaryFocus?.unfocus();
-              context.go('/');
-            },
-          ),
-          IconButton(
             tooltip: 'Cerrar sesión',
             icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
             onPressed: () => _logout(context),
@@ -82,6 +74,17 @@ class AdminHubScreen extends StatelessWidget {
                 bodyPadding: EdgeInsets.zero,
                 body: Column(
                   children: [
+                    _AdminModuleRow(
+                      icon: Icons.approval_outlined,
+                      title: 'Aprobaciones',
+                      quietCount: '${provider.solicitudesCambio.length}',
+                      exceptionText: provider.solicitudesPendientesCount > 0
+                          ? '${provider.solicitudesPendientesCount} pend.'
+                          : null,
+                      exceptionVariant: BsVariant.warning,
+                      onTap: () => context.push('/admin/aprobaciones'),
+                    ),
+                    const Divider(),
                     _AdminModuleRow(
                       icon: Icons.fact_check_outlined,
                       title: 'Asistencias y Obras',
@@ -133,14 +136,15 @@ class AdminHubScreen extends StatelessWidget {
               ),
             ),
           ),
-          KeyboardSafeActionBar(
-            label: 'Cerrar sesión',
-            compactLabel: 'Cerrar sesión',
-            icon: Icons.logout_rounded,
-            destructive: true,
-            isKeyboardOpen: keyboardOpen,
-            onPressed: () => _logout(context),
-          ),
+          if (keyboardOpen)
+            KeyboardSafeActionBar(
+              label: 'Cerrar sesión',
+              compactLabel: 'Cerrar sesión',
+              icon: Icons.logout_rounded,
+              destructive: true,
+              isKeyboardOpen: true,
+              onPressed: () => _logout(context),
+            ),
         ],
       ),
     );

@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
+import '../widgets/smooth_segmented_control.dart';
 
 class LoginScreen extends StatefulWidget {
   final String? initialRole;
@@ -65,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = false);
 
     if (result.success) {
-      context.go('/capataz');
+      context.go('/supervisor');
     } else {
       setState(() => _errorMessage = result.errorMessage);
     }
@@ -80,8 +81,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final expectedRole = widget.initialRole == 'admin'
         ? UserRole.admin
-        : widget.initialRole == 'capataz'
-            ? UserRole.capataz
+        : (widget.initialRole == 'supervisor' ||
+                widget.initialRole == 'capataz')
+            ? UserRole.supervisor
             : null;
 
     final provider = context.read<AppProvider>();
@@ -97,8 +99,8 @@ class _LoginScreenState extends State<LoginScreen> {
     if (result.success) {
       if (result.role == UserRole.admin) {
         context.go('/admin');
-      } else if (result.role == UserRole.capataz) {
-        context.go('/capataz');
+      } else if (result.role == UserRole.supervisor) {
+        context.go('/supervisor');
       }
     } else {
       setState(() => _errorMessage = result.errorMessage);
@@ -251,8 +253,9 @@ class _LoginScreenState extends State<LoginScreen> {
     final bool hasActiveSession = provider.currentRole != UserRole.kiosco;
     final titleText = widget.initialRole == 'admin'
         ? 'Acceso Administrador'
-        : widget.initialRole == 'capataz'
-            ? 'Acceso Capataz'
+        : (widget.initialRole == 'supervisor' ||
+                widget.initialRole == 'capataz')
+            ? 'Acceso Supervisor'
             : 'Iniciar sesión';
 
     return Scaffold(
@@ -273,17 +276,18 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
         leading: IconButton(
-          tooltip: 'Volver al Inicio',
+          tooltip: 'Volver',
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () {
+          onPressed: () async {
             FocusManager.instance.primaryFocus?.unfocus();
-            context.go('/');
+            await context.read<AppProvider>().logoutToKiosco();
+            if (context.mounted) context.go('/');
           },
         ),
         actions: [
           if (hasActiveSession)
             IconButton(
-              tooltip: 'Cerrar sesión actual',
+              tooltip: 'Cerrar sesión',
               icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
               onPressed: _logoutFromLogin,
             ),
@@ -300,36 +304,21 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       body: Column(
         children: [
-          // Animated segmented pill switcher (Micro-interactions style)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppTheme.wellBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.borderSubtle, width: 1),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _SegmentButton(
-                      label: 'PIN Capataz',
-                      icon: Icons.pin_outlined,
-                      selected: _selectedTab == 0,
-                      onTap: () => _switchTab(0),
-                    ),
-                  ),
-                  Expanded(
-                    child: _SegmentButton(
-                      label: 'Correo Firebase',
-                      icon: Icons.mail_outline_rounded,
-                      selected: _selectedTab == 1,
-                      onTap: () => _switchTab(1),
-                    ),
-                  ),
-                ],
-              ),
+            child: SmoothSegmentedControl(
+              selectedIndex: _selectedTab,
+              onChanged: _switchTab,
+              items: const [
+                SmoothSegmentItem(
+                  label: 'PIN Supervisor',
+                  icon: Icons.pin_outlined,
+                ),
+                SmoothSegmentItem(
+                  label: 'Correo',
+                  icon: Icons.mail_outline_rounded,
+                ),
+              ],
             ),
           ),
 
@@ -342,8 +331,8 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
 
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
+            child: SmoothContentSwitcher(
+              direction: _selectedTab == 1 ? 1 : -1,
               child: _selectedTab == 0
                   ? SingleChildScrollView(
                       key: const ValueKey('pin_tab'),
@@ -355,7 +344,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              'Acceso rápido de Capataz',
+                              'Acceso rápido de Supervisor',
                               style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
@@ -363,15 +352,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 letterSpacing: -0.2,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Validación local SHA-256 compatible sin conexión a internet.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 16),
                             Text(
                               'PIN de obra (6 dígitos)',
                               style: TextStyle(
@@ -407,7 +388,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               const BsAlert(
                                 variant: BsVariant.warning,
                                 icon: Icons.science_outlined,
-                                message: 'PIN de prueba configurado: 123456',
+                                message: 'PIN de prueba: 123456',
                               ),
                             ],
                             const SizedBox(height: 16),
@@ -423,7 +404,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     )
                                   : const Icon(Icons.login_rounded, size: 18),
-                              label: const Text('Ingresar como Capataz'),
+                              label: const Text('Ingresar como Supervisor'),
                             ),
                           ],
                         ),
@@ -441,24 +422,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             body: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  'Inicio de sesión corporativo',
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.textPrimary,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Autentícate con tu cuenta asignada.',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: AppTheme.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 18),
                                 Text(
                                   'Correo electrónico',
                                   style: TextStyle(
@@ -549,7 +512,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    'Modo prueba: perfiles y contraseñas',
+                                    'Modo prueba: cuentas',
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
@@ -569,10 +532,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   const Divider(),
                                   _buildDemoAccountTile(
-                                    roleLabel: 'Capataz',
-                                    email: 'capataz@constructcheck.mx',
+                                    roleLabel: 'Supervisor',
+                                    email: 'supervisor@constructcheck.mx',
                                     password: provider.demoPasswords[
-                                        'capataz@constructcheck.mx'],
+                                            'supervisor@constructcheck.mx'] ??
+                                        provider.demoPasswords[
+                                            'capataz@constructcheck.mx'],
                                     badgeVariant: BsVariant.primary,
                                   ),
                                 ],
@@ -584,71 +549,19 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
             ),
           ),
-          KeyboardSafeActionBar(
-            label: hasActiveSession
-                ? 'Cerrar sesión y volver al inicio'
-                : 'Volver al inicio',
-            compactLabel: hasActiveSession ? 'Cerrar sesión' : 'Volver',
-            icon: hasActiveSession
-                ? Icons.logout_rounded
-                : Icons.home_outlined,
-            destructive: hasActiveSession,
-            isKeyboardOpen: keyboardOpen,
-            onPressed: hasActiveSession
-                ? _logoutFromLogin
-                : () => context.go('/'),
-          ),
+          if (keyboardOpen)
+            KeyboardSafeActionBar(
+              label: hasActiveSession ? 'Cerrar sesión' : 'Volver',
+              compactLabel: hasActiveSession ? 'Cerrar sesión' : 'Volver',
+              icon: hasActiveSession
+                  ? Icons.logout_rounded
+                  : Icons.arrow_back_rounded,
+              destructive: hasActiveSession,
+              isKeyboardOpen: true,
+              onPressed:
+                  hasActiveSession ? _logoutFromLogin : () => context.go('/'),
+            ),
         ],
-      ),
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _SegmentButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
-        decoration: BoxDecoration(
-          color: selected ? AppTheme.cardBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-          boxShadow: selected ? AppTheme.bsShadowSm : null,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

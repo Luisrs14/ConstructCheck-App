@@ -1,14 +1,14 @@
 enum UserRole {
   kiosco,
-  capataz,
+  supervisor,
   admin;
 
   String get label {
     switch (this) {
       case UserRole.kiosco:
-        return 'Modo Quiosco';
-      case UserRole.capataz:
-        return 'Capataz de Obra';
+        return 'Trabajador';
+      case UserRole.supervisor:
+        return 'Supervisor';
       case UserRole.admin:
         return 'Administrador';
     }

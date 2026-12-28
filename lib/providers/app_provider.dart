@@ -7,6 +7,7 @@ import '../models/avance_obra_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
+import '../models/solicitud_cambio_model.dart';
 import '../models/user_role.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
@@ -38,7 +39,7 @@ class AppProvider extends ChangeNotifier {
   bool _simulateGpsInObra = false;
   bool _isRefreshingLocation = false;
   UserRole _currentRole = UserRole.kiosco;
-  String _currentIdentity = 'Quiosco Obra';
+  String _currentIdentity = 'Trabajador';
   String _activeObraId = 'obra_01';
 
   List<ObraModel> _obras = [ObraModel.defaultObra];
@@ -47,6 +48,7 @@ class AppProvider extends ChangeNotifier {
   List<ActivoModel> _activos = [];
   List<GastoTicketModel> _gastosTickets = [];
   List<AvanceObraModel> _avancesObra = [];
+  List<SolicitudCambioModel> _solicitudesCambio = [];
   Map<String, String> _demoPasswords = {};
   LocationSnapshot _location = const LocationSnapshot();
   AsistenciaModel? _lastComprobante;
@@ -58,6 +60,7 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<ActivoModel>>? _activosSub;
   StreamSubscription<List<GastoTicketModel>>? _gastosSub;
   StreamSubscription<List<AvanceObraModel>>? _avancesSub;
+  StreamSubscription<List<SolicitudCambioModel>>? _solicitudesSub;
 
   // -------------------- GETTERS --------------------
 
@@ -78,6 +81,14 @@ class AppProvider extends ChangeNotifier {
   List<ActivoModel> get activos => List.unmodifiable(_activos);
   List<GastoTicketModel> get gastosTickets => List.unmodifiable(_gastosTickets);
   List<AvanceObraModel> get avancesObra => List.unmodifiable(_avancesObra);
+  List<SolicitudCambioModel> get solicitudesCambio =>
+      List.unmodifiable(_solicitudesCambio);
+  List<SolicitudCambioModel> get solicitudesPendientes =>
+      _solicitudesCambio.where((s) => s.isPendiente).toList();
+  int get solicitudesPendientesCount =>
+      _solicitudesCambio.where((s) => s.isPendiente).length;
+  List<SolicitudCambioModel> get solicitudesObraActiva =>
+      _solicitudesCambio.where((s) => s.obraId == activeObra.id).toList();
   int get gastosPendientesCount =>
       _gastosTickets.where((g) => g.estado == 'Pendiente').length;
   int get activosConFallaCount =>
@@ -230,12 +241,10 @@ class AppProvider extends ChangeNotifier {
       }
     });
 
-    // 3. Firebase Auth: keep existing privileged user or start anonymous session
-    await authService.ensureAnonymousSession();
-    _currentRole = authService.resolveRoleFromCurrentUser();
-    if (_currentRole != UserRole.kiosco) {
-      _currentIdentity = authService.currentUser?.email ?? _currentRole.label;
-    }
+    // 3. Always start in logged-out login index state (Requirement: closing/restarting app logs out)
+    await authService.signOutToKiosco();
+    _currentRole = UserRole.kiosco;
+    _currentIdentity = 'Trabajador';
 
     // 4. Seed initial obra/workers if empty in Firestore
     await firestoreService.seedInitialDataIfNeeded();
@@ -298,6 +307,14 @@ class AppProvider extends ChangeNotifier {
       onError: (_) {},
     );
 
+    _solicitudesSub = firestoreService.watchSolicitudesCambio().listen(
+      (list) {
+        _solicitudesCambio = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
     // 6. Initial GPS fetch (non-blocking if slow)
     unawaited(refreshLocation());
 
@@ -346,7 +363,7 @@ class AppProvider extends ChangeNotifier {
     final result = await authService.signInWithPin(pin);
     if (result.success) {
       _currentRole = result.role;
-      _currentIdentity = result.displayIdentity ?? 'Capataz (PIN)';
+      _currentIdentity = result.displayIdentity ?? 'Supervisor (PIN)';
       notifyListeners();
     }
     return result;
@@ -443,7 +460,7 @@ class AppProvider extends ChangeNotifier {
   Future<void> logoutToKiosco() async {
     await authService.signOutToKiosco();
     _currentRole = UserRole.kiosco;
-    _currentIdentity = 'Quiosco Obra';
+    _currentIdentity = 'Trabajador';
     notifyListeners();
   }
 
@@ -708,6 +725,209 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // -------------------- SOLICITUDES DE CAMBIO (SUPERVISOR -> ADMIN) --------------------
+
+  /// Submits a pending site geofence/schedule change for Admin authorization.
+  /// Active site parameters remain untouched until Admin approves.
+  Future<SolicitudCambioModel> solicitarCambioObra({
+    required ObraModel actual,
+    required double latitud,
+    required double longitud,
+    required double radioMetros,
+    required String horaEntrada,
+    required String horaSalida,
+  }) async {
+    final solicitud = SolicitudCambioModel(
+      id: '',
+      tipo: SolicitudCambioModel.tipoObraConfig,
+      obraId: actual.id,
+      targetId: actual.id,
+      resumen:
+          '${actual.nombre}: horario $horaEntrada–$horaSalida · radio ${radioMetros.round()} m',
+      datosAnteriores: {
+        'nombre': actual.nombre,
+        'latitud': actual.latitud,
+        'longitud': actual.longitud,
+        'radioMetros': actual.radioMetros,
+        'horaEntrada': actual.horaEntrada,
+        'horaSalida': actual.horaSalida,
+      },
+      datosPropuestos: {
+        'latitud': latitud,
+        'longitud': longitud,
+        'radioMetros': radioMetros,
+        'horaEntrada': horaEntrada,
+        'horaSalida': horaSalida,
+      },
+      solicitadoPor: _currentIdentity,
+      fechaSolicitud: DateTime.now(),
+    );
+    final saved = await firestoreService.createSolicitudCambio(solicitud);
+    if (!_solicitudesCambio.any((s) => s.id == saved.id)) {
+      _solicitudesCambio = [saved, ..._solicitudesCambio];
+      notifyListeners();
+    }
+    return saved;
+  }
+
+  /// Submits a pending worker creation request for Admin authorization.
+  Future<SolicitudCambioModel> solicitarAltaEmpleado({
+    required String nombre,
+    required String puesto,
+    required String cuadrilla,
+    required String obraId,
+    bool perfilFacialRegistrado = true,
+    String? fotoBase64,
+    List<double>? faceDescriptor,
+    List<List<double>>? faceTemplates,
+  }) async {
+    final cleanNombre = nombre.trim();
+    final cleanPuesto = puesto.trim();
+    final cleanCuadrilla = cuadrilla.trim();
+
+    final Map<String, dynamic> proposed = {
+      'nombre': cleanNombre,
+      'puesto': cleanPuesto,
+      'cuadrilla': cleanCuadrilla,
+      'obraId': obraId,
+      'activo': true,
+      'perfilFacialRegistrado': perfilFacialRegistrado,
+      'fotoBase64': ?fotoBase64,
+      'faceDescriptor': ?faceDescriptor,
+      if (faceTemplates != null && faceTemplates.isNotEmpty)
+        'faceTemplatesMap': {
+          for (int i = 0; i < faceTemplates.length; i++) 't$i': faceTemplates[i],
+        },
+    };
+
+    final solicitud = SolicitudCambioModel(
+      id: '',
+      tipo: SolicitudCambioModel.tipoEmpleadoCrear,
+      obraId: obraId,
+      targetId: '',
+      resumen: 'Alta: $cleanNombre ($cleanPuesto · $cleanCuadrilla)',
+      datosAnteriores: const {},
+      datosPropuestos: proposed,
+      solicitadoPor: _currentIdentity,
+      fechaSolicitud: DateTime.now(),
+    );
+    final saved = await firestoreService.createSolicitudCambio(solicitud);
+    if (!_solicitudesCambio.any((s) => s.id == saved.id)) {
+      _solicitudesCambio = [saved, ..._solicitudesCambio];
+      notifyListeners();
+    }
+    return saved;
+  }
+
+  /// Submits a pending worker profile edit request for Admin authorization.
+  Future<SolicitudCambioModel> solicitarEdicionEmpleado({
+    required EmpleadoModel actual,
+    required String nombre,
+    required String puesto,
+    required String cuadrilla,
+  }) async {
+    final cleanNombre = nombre.trim();
+    final cleanPuesto = puesto.trim();
+    final cleanCuadrilla = cuadrilla.trim();
+
+    final solicitud = SolicitudCambioModel(
+      id: '',
+      tipo: SolicitudCambioModel.tipoEmpleadoEditar,
+      obraId: actual.obraId,
+      targetId: actual.id,
+      resumen: 'Editar: $cleanNombre ($cleanPuesto · $cleanCuadrilla)',
+      datosAnteriores: {
+        'nombre': actual.nombre,
+        'puesto': actual.puesto,
+        'cuadrilla': actual.cuadrilla,
+      },
+      datosPropuestos: {
+        'nombre': cleanNombre,
+        'puesto': cleanPuesto,
+        'cuadrilla': cleanCuadrilla,
+      },
+      solicitadoPor: _currentIdentity,
+      fechaSolicitud: DateTime.now(),
+    );
+    final saved = await firestoreService.createSolicitudCambio(solicitud);
+    if (!_solicitudesCambio.any((s) => s.id == saved.id)) {
+      _solicitudesCambio = [saved, ..._solicitudesCambio];
+      notifyListeners();
+    }
+    return saved;
+  }
+
+  /// Submits a pending facial biometric update request for Admin authorization.
+  Future<SolicitudCambioModel> solicitarBiometriaEmpleado({
+    required EmpleadoModel actual,
+    String? fotoBase64,
+    List<double>? faceDescriptor,
+    List<List<double>>? faceTemplates,
+  }) async {
+    final Map<String, dynamic> proposed = {
+      'perfilFacialRegistrado': true,
+      'fotoBase64': ?fotoBase64,
+      'faceDescriptor': ?faceDescriptor,
+      if (faceTemplates != null && faceTemplates.isNotEmpty)
+        'faceTemplatesMap': {
+          for (int i = 0; i < faceTemplates.length; i++) 't$i': faceTemplates[i],
+        },
+    };
+
+    final solicitud = SolicitudCambioModel(
+      id: '',
+      tipo: SolicitudCambioModel.tipoEmpleadoBiometria,
+      obraId: actual.obraId,
+      targetId: actual.id,
+      resumen: 'Actualizar biometría facial: ${actual.nombre}',
+      datosAnteriores: {
+        'nombre': actual.nombre,
+        'perfilFacialRegistrado': actual.hasFaceDescriptor,
+      },
+      datosPropuestos: proposed,
+      solicitadoPor: _currentIdentity,
+      fechaSolicitud: DateTime.now(),
+    );
+    final saved = await firestoreService.createSolicitudCambio(solicitud);
+    if (!_solicitudesCambio.any((s) => s.id == saved.id)) {
+      _solicitudesCambio = [saved, ..._solicitudesCambio];
+      notifyListeners();
+    }
+    return saved;
+  }
+
+  /// Admin approves or rejects a pending Supervisor change request.
+  Future<void> resolverSolicitudCambio({
+    required SolicitudCambioModel solicitud,
+    required bool aprobar,
+    String? notaAdmin,
+  }) async {
+    final resolver = _currentIdentity.isNotEmpty
+        ? _currentIdentity
+        : 'admin@constructcheck.mx';
+    await firestoreService.resolverSolicitudCambio(
+      solicitud: solicitud,
+      aprobar: aprobar,
+      resueltoPor: resolver,
+      notaAdmin: notaAdmin,
+    );
+    _solicitudesCambio = _solicitudesCambio
+        .map(
+          (s) => s.id == solicitud.id
+              ? s.copyWith(
+                  estado: aprobar
+                      ? SolicitudCambioModel.estadoAprobada
+                      : SolicitudCambioModel.estadoRechazada,
+                  resueltoPor: resolver,
+                  notaAdmin: notaAdmin,
+                  fechaResolucion: DateTime.now(),
+                )
+              : s,
+        )
+        .toList();
+    notifyListeners();
+  }
+
   Future<void> toggleTheme() async {
     await setDuskTheme(!_isDuskTheme);
   }
@@ -729,6 +949,7 @@ class AppProvider extends ChangeNotifier {
     _activosSub?.cancel();
     _gastosSub?.cancel();
     _avancesSub?.cancel();
+    _solicitudesSub?.cancel();
     super.dispose();
   }
 }

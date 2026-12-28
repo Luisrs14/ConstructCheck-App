@@ -8,7 +8,7 @@ on:
 
 jobs:
   build_and_deploy:
-    name: Build Flutter Web Preview + Dashboard & Deploy Hosting
+    name: Build Flutter Web Preview + Dashboard & Deploy Firebase
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,8 +30,8 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Build Flutter Web for Dev Emulator Preview
-        run: flutter build web --release --base-href /app-preview/
+      - name: Build Flutter Web for Dev Emulator Preview (no-cache)
+        run: flutter build web --release --base-href /app-preview/ --pwa-strategy=none
 
       - name: Sync Flutter Preview into Web Dashboard
         working-directory: web_dashboard
@@ -43,17 +43,18 @@ jobs:
           npm ci
           npm run build
 
-      - name: Deploy to Firebase Hosting (Service Account)
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CONSTRUCTCHECK_UVM != '' }}
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CONSTRUCTCHECK_UVM }}
-          channelId: live
-          projectId: constructcheck-uvm
-
-      - name: Deploy to Firebase Hosting (FIREBASE_TOKEN fallback)
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CONSTRUCTCHECK_UVM == '' && secrets.FIREBASE_TOKEN != '' }}
-        run: npx -y firebase-tools@latest deploy --only hosting --project constructcheck-uvm --non-interactive
+      - name: Deploy Hosting & Firestore Rules to Firebase
         env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CONSTRUCTCHECK_UVM }}
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "$FIREBASE_SA" > /tmp/firebase-sa.json
+            export GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json
+            npx -y firebase-tools@latest deploy --only hosting,firestore:rules --project constructcheck-uvm --non-interactive
+            rm -f /tmp/firebase-sa.json
+          elif [ -n "$FIREBASE_TOKEN" ]; then
+            npx -y firebase-tools@latest deploy --only hosting,firestore:rules --project constructcheck-uvm --non-interactive
+          else
+            echo "::warning::No FIREBASE_SERVICE_ACCOUNT_CONSTRUCTCHECK_UVM or FIREBASE_TOKEN secret configured in GitHub Actions. Build succeeded, deploy skipped."
+          fi

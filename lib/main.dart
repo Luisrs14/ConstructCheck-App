@@ -61,17 +61,27 @@ class ConstructCheckApp extends StatefulWidget {
   State<ConstructCheckApp> createState() => _ConstructCheckAppState();
 }
 
-class _ConstructCheckAppState extends State<ConstructCheckApp> {
+class _ConstructCheckAppState extends State<ConstructCheckApp>
+    with WidgetsBindingObserver {
   late final GoRouter _router;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _router = AppRouter.createRouter(widget.appProvider);
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      widget.appProvider.logoutToKiosco();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
   }
@@ -89,6 +99,8 @@ class _ConstructCheckAppState extends State<ConstructCheckApp> {
             theme: provider.isDuskTheme
                 ? AppTheme.duskTheme
                 : AppTheme.cosmicLightTheme,
+            themeAnimationDuration: const Duration(milliseconds: 280),
+            themeAnimationCurve: Curves.easeOutCubic,
             routerConfig: _router,
           );
         },

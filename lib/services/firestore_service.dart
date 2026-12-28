@@ -7,6 +7,7 @@ import '../models/avance_obra_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
+import '../models/solicitud_cambio_model.dart';
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -23,6 +24,8 @@ class FirestoreService {
       _db.collection('gastos_tickets');
   CollectionReference<Map<String, dynamic>> get _avancesRef =>
       _db.collection('avances_obra');
+  CollectionReference<Map<String, dynamic>> get _solicitudesRef =>
+      _db.collection('solicitudes_cambio');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -371,5 +374,90 @@ class FirestoreService {
 
   Future<void> deleteAvanceObra(String avanceId) async {
     await _offlineSafeWrite(_avancesRef.doc(avanceId).delete());
+  }
+
+  // -------------------- SOLICITUDES DE CAMBIO (SUPERVISOR -> ADMIN) --------------------
+
+  Stream<List<SolicitudCambioModel>> watchSolicitudesCambio() {
+    return _solicitudesRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => SolicitudCambioModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => b.fechaSolicitud.compareTo(a.fechaSolicitud));
+      return list;
+    });
+  }
+
+  Future<SolicitudCambioModel> createSolicitudCambio(
+    SolicitudCambioModel solicitud,
+  ) async {
+    final docRef = solicitud.id.isEmpty
+        ? _solicitudesRef.doc()
+        : _solicitudesRef.doc(solicitud.id);
+    final toSave = solicitud.copyWith(
+      id: docRef.id,
+      estado: SolicitudCambioModel.estadoPendiente,
+      fechaSolicitud: DateTime.now(),
+    );
+    await _offlineSafeWrite(docRef.set(toSave.toFirestoreMap()));
+    return toSave;
+  }
+
+  /// Resolves a Supervisor change request.
+  /// When [aprobar] is true, applies `datosPropuestos` to `obras` or `empleados`
+  /// in the same batch as marking the request APROBADA.
+  /// When [aprobar] is false, leaves `obras` and `empleados` untouched.
+  Future<void> resolverSolicitudCambio({
+    required SolicitudCambioModel solicitud,
+    required bool aprobar,
+    required String resueltoPor,
+    String? notaAdmin,
+  }) async {
+    final batch = _db.batch();
+    final now = DateTime.now();
+
+    if (aprobar) {
+      final proposed = Map<String, dynamic>.from(solicitud.datosPropuestos);
+      switch (solicitud.tipo) {
+        case SolicitudCambioModel.tipoObraConfig:
+          final obraId =
+              solicitud.targetId.isNotEmpty ? solicitud.targetId : solicitud.obraId;
+          batch.set(
+            _obrasRef.doc(obraId),
+            proposed,
+            SetOptions(merge: true),
+          );
+        case SolicitudCambioModel.tipoEmpleadoCrear:
+          final newEmpRef = _empleadosRef.doc();
+          proposed['activo'] ??= true;
+          proposed['fechaAlta'] = Timestamp.fromDate(now);
+          batch.set(newEmpRef, proposed);
+        case SolicitudCambioModel.tipoEmpleadoEditar:
+        case SolicitudCambioModel.tipoEmpleadoBiometria:
+          if (solicitud.targetId.isNotEmpty) {
+            batch.set(
+              _empleadosRef.doc(solicitud.targetId),
+              proposed,
+              SetOptions(merge: true),
+            );
+          }
+      }
+    }
+
+    batch.set(
+      _solicitudesRef.doc(solicitud.id),
+      {
+        'estado': aprobar
+            ? SolicitudCambioModel.estadoAprobada
+            : SolicitudCambioModel.estadoRechazada,
+        'resueltoPor': resueltoPor,
+        if (notaAdmin != null && notaAdmin.trim().isNotEmpty)
+          'notaAdmin': notaAdmin.trim(),
+        'fechaResolucion': Timestamp.fromDate(now),
+      },
+      SetOptions(merge: true),
+    );
+
+    await _offlineSafeWrite(batch.commit());
   }
 }

@@ -1,48 +1,56 @@
 import 'dart:convert';
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../models/asistencia_model.dart';
 import '../models/empleado_model.dart';
 import '../models/obra_model.dart';
+import '../models/solicitud_cambio_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_side_panel.dart';
+import '../widgets/attendance_status_board.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
 import '../widgets/network_status_badge.dart';
+import '../widgets/smooth_segmented_control.dart';
 
-/// Minimalist, uncluttered Capataz workspace aligned with Cosmic Light / Hallmark Dusk.
-/// Three clean sections: Personal (with modal enrollment), Obra (geofence & hours), Asistencias (read-only).
-class CapatazScreen extends StatefulWidget {
-  const CapatazScreen({super.key});
+/// Minimalist Supervisor workspace aligned with Cosmic Light / Hallmark Dusk.
+/// - Personal: worker roster + request creation/edits/biometrics (sent for Admin approval)
+/// - Obra: geofence & schedule proposal (sent for Admin approval; current approved state stays active)
+/// - Asistencias: traffic-light Check-In / Check-Out board grouped by worker name (read-only)
+class SupervisorScreen extends StatefulWidget {
+  const SupervisorScreen({super.key});
 
   @override
-  State<CapatazScreen> createState() => _CapatazScreenState();
+  State<SupervisorScreen> createState() => _SupervisorScreenState();
 }
 
-class _CapatazScreenState extends State<CapatazScreen> {
+class _SupervisorScreenState extends State<SupervisorScreen> {
   int _activeSection = 0; // 0 = Personal, 1 = Obra, 2 = Asistencias
+  int _sectionDirection = 1;
+  DateTime _selectedAttendanceDate = DateTime.now();
 
-  // Obra geofence / schedule state
+  // Proposed obra geofence / schedule state (kept local until approved by Admin)
   double _radioMetros = 100;
   final _latCtrl = TextEditingController();
   final _lngCtrl = TextEditingController();
   String _horaEntrada = '08:00';
   String _horaSalida = '17:00';
-  bool _obraFieldsLoaded = false;
-  bool _isSavingObra = false;
+  String? _loadedObraSnapshotKey;
+  bool _isSendingObraRequest = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_obraFieldsLoaded) {
-      final obra = context.read<AppProvider>().activeObra;
+    final obra = context.read<AppProvider>().activeObra;
+    final key =
+        '${obra.id}|${obra.latitud}|${obra.longitud}|${obra.radioMetros}|${obra.horaEntrada}|${obra.horaSalida}';
+    if (_loadedObraSnapshotKey != key) {
       _syncObraFields(obra);
-      _obraFieldsLoaded = true;
+      _loadedObraSnapshotKey = key;
     }
   }
 
@@ -61,7 +69,90 @@ class _CapatazScreenState extends State<CapatazScreen> {
     super.dispose();
   }
 
-  Future<void> _enrolarRostroExistente(EmpleadoModel empleado) async {
+  void _switchSection(int next) {
+    if (next == _activeSection) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _sectionDirection = next > _activeSection ? 1 : -1;
+      _activeSection = next;
+    });
+  }
+
+  Future<void> _abrirAccionesTrabajador(EmpleadoModel empleado) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            empleado.nombre,
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${empleado.puesto} · ${empleado.cuadrilla}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetCtx).pop();
+                    _solicitarEditarTrabajadorSheet(empleado);
+                  },
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Solicitar cambio de datos'),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetCtx).pop();
+                    _solicitarBiometriaTrabajador(empleado);
+                  },
+                  icon: const Icon(
+                    Icons.face_retouching_natural_rounded,
+                    size: 18,
+                  ),
+                  label: const Text('Solicitar actualización facial'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _solicitarBiometriaTrabajador(EmpleadoModel empleado) async {
     final result = await showModalBottomSheet<FaceCaptureResult>(
       context: context,
       isScrollControlled: true,
@@ -73,25 +164,158 @@ class _CapatazScreenState extends State<CapatazScreen> {
     );
 
     if (result != null && mounted) {
-      await context.read<AppProvider>().actualizarEmpleado(
-            empleado.copyWith(
-              perfilFacialRegistrado: true,
-              fotoBase64: result.photoBase64 ?? empleado.fotoBase64,
-              faceDescriptor: result.faceDescriptor,
-              faceTemplates: result.faceTemplates,
-            ),
+      await context.read<AppProvider>().solicitarBiometriaEmpleado(
+            actual: empleado,
+            fotoBase64: result.photoBase64 ?? empleado.fotoBase64,
+            faceDescriptor: result.faceDescriptor,
+            faceTemplates: result.faceTemplates,
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: AppTheme.bsSuccess,
+            backgroundColor: AppTheme.bsInfo,
             content: Text(
-              'Biometría facial actualizada para ${empleado.nombre}.',
+              'Biometría de ${empleado.nombre} enviada a aprobación del Administrador.',
             ),
           ),
         );
       }
     }
+  }
+
+  Future<void> _solicitarEditarTrabajadorSheet(EmpleadoModel empleado) async {
+    final formKey = GlobalKey<FormState>();
+    final nombreCtrl = TextEditingController(text: empleado.nombre);
+    final puestoCtrl = TextEditingController(text: empleado.puesto);
+    final cuadrillaCtrl = TextEditingController(text: empleado.cuadrilla);
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(18, 16, 18, bottomInset + 20),
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Solicitar cambio de trabajador',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(sheetCtx).pop(),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: nombreCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Nombre completo',
+                        ),
+                        validator: (v) => (v == null || v.trim().length < 3)
+                            ? 'Ingresa el nombre completo'
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: puestoCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(labelText: 'Puesto'),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Ingresa el puesto'
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: cuadrillaCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration:
+                            const InputDecoration(labelText: 'Cuadrilla'),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Ingresa la cuadrilla'
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                if (!formKey.currentState!.validate()) return;
+                                setSheetState(() => saving = true);
+                                try {
+                                  await context
+                                      .read<AppProvider>()
+                                      .solicitarEdicionEmpleado(
+                                        actual: empleado,
+                                        nombre: nombreCtrl.text,
+                                        puesto: puestoCtrl.text,
+                                        cuadrilla: cuadrillaCtrl.text,
+                                      );
+                                  if (sheetCtx.mounted) {
+                                    Navigator.of(sheetCtx).pop();
+                                  }
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: AppTheme.bsInfo,
+                                        content: const Text(
+                                          'Cambio enviado a aprobación del Administrador.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  setSheetState(() => saving = false);
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: AppTheme.bsDanger,
+                                        content: Text('Error al enviar: $e'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        child: Text(
+                          saving ? 'Enviando…' : 'Enviar a aprobación',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    nombreCtrl.dispose();
+    puestoCtrl.dispose();
+    cuadrillaCtrl.dispose();
   }
 
   Future<void> _abrirAltaTrabajadorSheet() async {
@@ -130,9 +354,9 @@ class _CapatazScreenState extends State<CapatazScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Nuevo trabajador',
+                              'Solicitar alta de trabajador',
                               style: TextStyle(
-                                fontSize: 18,
+                                fontSize: 17.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppTheme.textPrimary,
                                 letterSpacing: -0.3,
@@ -228,8 +452,8 @@ class _CapatazScreenState extends State<CapatazScreen> {
                         ),
                         label: Text(
                           perfilCapturado
-                              ? 'Biometría facial lista (toca para repetir)'
-                              : 'Capturar 5 fotos faciales (requerido)',
+                              ? 'Biometría facial lista'
+                              : 'Capturar 5 fotos faciales',
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -252,7 +476,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
                                 setSheetState(() => saving = true);
                                 try {
                                   final provider = context.read<AppProvider>();
-                                  await provider.crearEmpleado(
+                                  await provider.solicitarAltaEmpleado(
                                     nombre: nombreCtrl.text,
                                     puesto: puestoCtrl.text,
                                     cuadrilla: cuadrillaCtrl.text,
@@ -268,9 +492,9 @@ class _CapatazScreenState extends State<CapatazScreen> {
                                   if (mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
-                                        backgroundColor: AppTheme.bsSuccess,
+                                        backgroundColor: AppTheme.bsInfo,
                                         content: const Text(
-                                          'Trabajador dado de alta correctamente.',
+                                          'Alta enviada a aprobación del Administrador.',
                                         ),
                                       ),
                                     );
@@ -281,14 +505,14 @@ class _CapatazScreenState extends State<CapatazScreen> {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
                                         backgroundColor: AppTheme.bsDanger,
-                                        content: Text('Error al guardar: $e'),
+                                        content: Text('Error al enviar: $e'),
                                       ),
                                     );
                                   }
                                 }
                               },
                         child: Text(
-                          saving ? 'Guardando…' : 'Guardar trabajador',
+                          saving ? 'Enviando…' : 'Enviar a aprobación',
                         ),
                       ),
                     ],
@@ -346,7 +570,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.bsSuccess,
-          content: const Text('Coordenadas actualizadas con el GPS actual.'),
+          content: const Text('Coordenadas cargadas. Envíalas a aprobación.'),
         ),
       );
     } else {
@@ -362,7 +586,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
     }
   }
 
-  Future<void> _guardarParametrosObra() async {
+  Future<void> _enviarSolicitudObra() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final lat = double.tryParse(_latCtrl.text.trim());
     final lng = double.tryParse(_lngCtrl.text.trim());
@@ -370,39 +594,46 @@ class _CapatazScreenState extends State<CapatazScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.bsDanger,
-          content: const Text('Ingresa coordenadas válidas de latitud y longitud.'),
+          content:
+              const Text('Ingresa coordenadas válidas de latitud y longitud.'),
         ),
       );
       return;
     }
 
-    setState(() => _isSavingObra = true);
+    setState(() => _isSendingObraRequest = true);
     try {
       final provider = context.read<AppProvider>();
-      final updated = provider.activeObra.copyWith(
+      await provider.solicitarCambioObra(
+        actual: provider.activeObra,
         latitud: lat,
         longitud: lng,
         radioMetros: _radioMetros.roundToDouble(),
         horaEntrada: _horaEntrada,
         horaSalida: _horaSalida,
       );
-      await provider.guardarObra(updated);
+
+      // Revert editor fields to the active approved state so Supervisor sees
+      // that current live parameters stay unchanged until approved
+      _syncObraFields(provider.activeObra);
 
       if (!mounted) return;
-      setState(() => _isSavingObra = false);
+      setState(() => _isSendingObraRequest = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.bsSuccess,
-          content: const Text('Parámetros de obra guardados.'),
+          backgroundColor: AppTheme.bsInfo,
+          content: const Text(
+            'Solicitud enviada al Administrador. Los valores actuales se mantienen hasta su aprobación.',
+          ),
         ),
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isSavingObra = false);
+      setState(() => _isSendingObraRequest = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.bsDanger,
-          content: Text('Error al actualizar obra: $e'),
+          content: Text('Error al enviar solicitud: $e'),
         ),
       );
     }
@@ -419,7 +650,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
     );
   }
 
-  Future<void> _volverAKiosco() async {
+  Future<void> _cerrarSesion() async {
     FocusManager.instance.primaryFocus?.unfocus();
     await context.read<AppProvider>().logoutToKiosco();
     if (mounted) context.go('/');
@@ -432,13 +663,28 @@ class _CapatazScreenState extends State<CapatazScreen> {
     final presentes = provider.trabajadoresPresentesHoyObraActiva;
     final trabajadores = provider.empleadosObraActiva;
     final asistencias = provider.asistenciasObraActiva;
+    final solicitudesObra = provider.solicitudesObraActiva;
+    final pendingPersonal = solicitudesObra
+        .where(
+          (s) =>
+              s.isPendiente &&
+              s.tipo != SolicitudCambioModel.tipoObraConfig,
+        )
+        .length;
+    final pendingObra = solicitudesObra
+        .where(
+          (s) =>
+              s.isPendiente &&
+              s.tipo == SolicitudCambioModel.tipoObraConfig,
+        )
+        .length;
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bool showOfflineException =
         !provider.isOnline || provider.pendingSyncCount > 0;
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceBg,
-      drawer: const AppSidePanel(currentRoute: '/capataz'),
+      drawer: const AppSidePanel(currentRoute: '/supervisor'),
       appBar: AppBar(
         backgroundColor: AppTheme.cardBg,
         foregroundColor: AppTheme.textPrimary,
@@ -451,7 +697,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Capataz',
+              'Supervisor',
               style: TextStyle(
                 fontSize: 16.5,
                 fontWeight: FontWeight.w800,
@@ -479,7 +725,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
               ),
             ),
           IconButton(
-            tooltip: 'Sincronizar ahora',
+            tooltip: 'Sincronizar',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
             icon: provider.isSyncing
                 ? SizedBox(
@@ -494,17 +740,16 @@ class _CapatazScreenState extends State<CapatazScreen> {
           ),
           IconButton(
             tooltip: 'Cerrar sesión',
-            onPressed: _volverAKiosco,
+            onPressed: _cerrarSesion,
             icon: Icon(Icons.logout_rounded, color: AppTheme.bsDanger),
           ),
         ],
       ),
       body: Column(
         children: [
-          // Quiet single-line summary + minimalist 3-way segmented switcher
           if (!keyboardOpen)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
               child: Row(
                 children: [
                   Text(
@@ -529,79 +774,75 @@ class _CapatazScreenState extends State<CapatazScreen> {
 
           Padding(
             padding: EdgeInsets.fromLTRB(16, keyboardOpen ? 10 : 6, 16, 10),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppTheme.wellBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.borderSubtle),
-              ),
-              child: Row(
-                children: [
-                  _CapatazSegment(
-                    label: 'Personal',
-                    selected: _activeSection == 0,
-                    onTap: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _activeSection = 0);
-                    },
-                  ),
-                  _CapatazSegment(
-                    label: 'Obra',
-                    selected: _activeSection == 1,
-                    onTap: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _activeSection = 1);
-                    },
-                  ),
-                  _CapatazSegment(
-                    label: 'Asistencias',
-                    selected: _activeSection == 2,
-                    onTap: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _activeSection = 2);
-                    },
-                  ),
-                ],
-              ),
+            child: SmoothSegmentedControl(
+              selectedIndex: _activeSection,
+              onChanged: _switchSection,
+              items: [
+                SmoothSegmentItem(
+                  label: 'Personal',
+                  badgeCount: pendingPersonal,
+                ),
+                SmoothSegmentItem(
+                  label: 'Obra',
+                  badgeCount: pendingObra,
+                ),
+                const SmoothSegmentItem(label: 'Asistencias'),
+              ],
             ),
           ),
 
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
+            child: SmoothContentSwitcher(
+              direction: _sectionDirection,
               child: switch (_activeSection) {
-                0 => _buildPersonalSection(trabajadores),
-                1 => _buildObraSection(),
-                _ => _buildAsistenciasSection(asistencias),
+                0 => _buildPersonalSection(trabajadores, solicitudesObra),
+                1 => _buildObraSection(obra, solicitudesObra),
+                _ => _buildAsistenciasSection(
+                    provider,
+                    trabajadores,
+                    asistencias,
+                  ),
               },
             ),
           ),
 
-          KeyboardSafeActionBar(
-            label: 'Cerrar sesión',
-            compactLabel: 'Cerrar sesión',
-            icon: Icons.logout_rounded,
-            destructive: true,
-            isKeyboardOpen: keyboardOpen,
-            onPressed: _volverAKiosco,
-          ),
+          if (keyboardOpen)
+            KeyboardSafeActionBar(
+              label: 'Cerrar sesión',
+              compactLabel: 'Cerrar sesión',
+              icon: Icons.logout_rounded,
+              destructive: true,
+              isKeyboardOpen: true,
+              onPressed: _cerrarSesion,
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildPersonalSection(List<EmpleadoModel> trabajadores) {
+  Widget _buildPersonalSection(
+    List<EmpleadoModel> trabajadores,
+    List<SolicitudCambioModel> solicitudesObra,
+  ) {
+    final workerRequests = solicitudesObra
+        .where((s) => s.tipo != SolicitudCambioModel.tipoObraConfig)
+        .take(5)
+        .toList();
+
     return ListView(
-      key: const ValueKey('capataz_personal'),
+      key: const ValueKey('supervisor_personal'),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
         ElevatedButton.icon(
           onPressed: _abrirAltaTrabajadorSheet,
           icon: const Icon(Icons.person_add_alt_1_rounded, size: 19),
-          label: const Text('Nuevo trabajador'),
+          label: const Text('Solicitar alta de trabajador'),
         ),
+        if (workerRequests.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _buildRequestsCard('Solicitudes de personal', workerRequests),
+        ],
         const SizedBox(height: 14),
         if (trabajadores.isEmpty)
           BsCard(
@@ -644,7 +885,7 @@ class _CapatazScreenState extends State<CapatazScreen> {
     }
 
     return InkWell(
-      onTap: () => _enrolarRostroExistente(emp),
+      onTap: () => _abrirAccionesTrabajador(emp),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
@@ -682,9 +923,9 @@ class _CapatazScreenState extends State<CapatazScreen> {
               const BsBadge(text: 'Sin rostro', variant: BsVariant.warning)
             else
               Icon(
-                Icons.face_retouching_natural_rounded,
+                Icons.chevron_right_rounded,
                 size: 19,
-                color: AppTheme.bsAccent,
+                color: AppTheme.textSecondary,
               ),
           ],
         ),
@@ -707,14 +948,29 @@ class _CapatazScreenState extends State<CapatazScreen> {
     );
   }
 
-  Widget _buildObraSection() {
+  Widget _buildObraSection(
+    ObraModel approvedObra,
+    List<SolicitudCambioModel> solicitudesObra,
+  ) {
+    final obraRequests = solicitudesObra
+        .where((s) => s.tipo == SolicitudCambioModel.tipoObraConfig)
+        .take(4)
+        .toList();
+
     return SingleChildScrollView(
-      key: const ValueKey('capataz_obra'),
+      key: const ValueKey('supervisor_obra'),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          BsAlert(
+            variant: BsVariant.info,
+            icon: Icons.verified_user_outlined,
+            message:
+                'Estado vigente aprobado: ${approvedObra.horaEntrada}–${approvedObra.horaSalida} · ${approvedObra.radioMetros.round()} m. Los cambios requieren aprobación del Administrador.',
+          ),
+          const SizedBox(height: 12),
           BsCard(
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -804,8 +1060,8 @@ class _CapatazScreenState extends State<CapatazScreen> {
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: _isSavingObra ? null : _guardarParametrosObra,
-            icon: _isSavingObra
+            onPressed: _isSendingObraRequest ? null : _enviarSolicitudObra,
+            icon: _isSendingObraRequest
                 ? SizedBox(
                     width: 18,
                     height: 18,
@@ -814,159 +1070,115 @@ class _CapatazScreenState extends State<CapatazScreen> {
                       color: AppTheme.inkOnDark,
                     ),
                   )
-                : const Icon(Icons.check_rounded, size: 19),
-            label: const Text('Guardar cambios'),
+                : const Icon(Icons.send_rounded, size: 18),
+            label: const Text('Enviar cambios a aprobación'),
           ),
+          if (obraRequests.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _buildRequestsCard('Solicitudes de obra', obraRequests),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildAsistenciasSection(List<AsistenciaModel> asistencias) {
+  Widget _buildRequestsCard(
+    String title,
+    List<SolicitudCambioModel> items,
+  ) {
     final fmt = DateFormat('dd MMM · HH:mm');
-    return ListView(
-      key: const ValueKey('capataz_asistencias'),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10, left: 2),
-          child: Row(
-            children: [
-              Icon(
-                Icons.lock_outline_rounded,
-                size: 14,
-                color: AppTheme.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Solo lectura · Registro inmutable',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-            ],
-          ),
+    return BsCard(
+      header: Text(
+        title,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: AppTheme.textPrimary,
         ),
-        if (asistencias.isEmpty)
-          BsCard(
-            body: Text(
-              'Aún no hay registros de asistencia en esta obra.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppTheme.textSecondary),
-            ),
-          )
-        else
-          BsCard(
-            bodyPadding: EdgeInsets.zero,
-            body: Column(
-              children: [
-                for (int i = 0; i < asistencias.length; i++) ...[
-                  if (i > 0) const Divider(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Row(
+      ),
+      bodyPadding: EdgeInsets.zero,
+      body: Column(
+        children: [
+          for (int i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: asistencias[i].esEntrada
-                                ? AppTheme.bsSuccessSoft
-                                : AppTheme.bsWarningSoft,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            asistencias[i].esEntrada
-                                ? Icons.login_rounded
-                                : Icons.logout_rounded,
-                            size: 18,
-                            color: asistencias[i].esEntrada
-                                ? AppTheme.bsSuccess
-                                : AppTheme.bsWarning,
+                        Text(
+                          items[i].resumen,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textPrimary,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                asistencias[i].empleadoNombre,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                '${asistencias[i].tipo} · ${fmt.format(asistencias[i].timestamp)} · ${asistencias[i].distanciaMetros.toStringAsFixed(0)} m',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
+                        const SizedBox(height: 2),
+                        Text(
+                          fmt.format(items[i].fechaSolicitud) +
+                              (items[i].notaAdmin != null &&
+                                      items[i].notaAdmin!.isNotEmpty
+                                  ? ' · ${items[i].notaAdmin}'
+                                  : ''),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
                           ),
                         ),
-                        if (asistencias[i].hasPendingWrites)
-                          const BsBadge(
-                            text: 'Pendiente',
-                            variant: BsVariant.warning,
-                          ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  BsBadge(
+                    text: items[i].isPendiente
+                        ? 'Pendiente'
+                        : items[i].isAprobada
+                            ? 'Aprobada'
+                            : 'Rechazada',
+                    variant: items[i].isPendiente
+                        ? BsVariant.warning
+                        : items[i].isAprobada
+                            ? BsVariant.success
+                            : BsVariant.danger,
+                  ),
                 ],
-              ],
+              ),
             ),
-          ),
-      ],
+          ],
+        ],
+      ),
     );
   }
-}
 
-class _CapatazSegment extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  Widget _buildAsistenciasSection(
+    AppProvider provider,
+    List<EmpleadoModel> trabajadores,
+    List<dynamic> asistencias,
+  ) {
+    final rows = buildWorkerDayAttendances(
+      empleados: trabajadores,
+      asistencias: provider.asistenciasObraActiva,
+      date: _selectedAttendanceDate,
+      resolveObra: provider.getObraById,
+      fallbackObra: provider.activeObra,
+    );
 
-  const _CapatazSegment({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.cardBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            boxShadow: selected ? AppTheme.bsShadowSm : null,
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
-            ),
-          ),
-        ),
+    return KeyedSubtree(
+      key: const ValueKey('supervisor_asistencias'),
+      child: AttendanceStatusBoard(
+        selectedDate: _selectedAttendanceDate,
+        onDateChanged: (d) => setState(() => _selectedAttendanceDate = d),
+        rows: rows,
+        showObraName: false,
+        isAdmin: false,
       ),
     );
   }

@@ -1,21 +1,51 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/asistencia_model.dart';
 import '../models/user_role.dart';
 import '../providers/app_provider.dart';
 import '../screens/admin_activos_screen.dart';
+import '../screens/admin_aprobaciones_screen.dart';
 import '../screens/admin_avances_screen.dart';
 import '../screens/admin_hub_screen.dart';
 import '../screens/admin_rh_screen.dart';
 import '../screens/admin_screen.dart';
-import '../screens/capataz_screen.dart';
 import '../screens/comprobante_screen.dart';
 import '../screens/escaner_screen.dart';
 import '../screens/gastos_tickets_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/kiosco_screen.dart';
 import '../screens/login_screen.dart';
+import '../screens/supervisor_screen.dart';
+
+CustomTransitionPage<void> _smoothPage({
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 260),
+    reverseTransitionDuration: const Duration(milliseconds: 210),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.035, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
 
 class AppRouter {
   static GoRouter createRouter(AppProvider appProvider) {
@@ -26,14 +56,18 @@ class AppRouter {
         final location = state.matchedLocation;
         final role = appProvider.currentRole;
 
+        if (location == '/capataz') {
+          return role == UserRole.supervisor ? '/supervisor' : '/';
+        }
+
         if (location.startsWith('/admin')) {
           if (role != UserRole.admin) {
             return '/';
           }
         }
 
-        if (location.startsWith('/capataz')) {
-          if (role != UserRole.capataz) {
+        if (location.startsWith('/supervisor')) {
+          if (role != UserRole.supervisor) {
             return '/';
           }
         }
@@ -44,80 +78,125 @@ class AppRouter {
         GoRoute(
           path: '/',
           name: 'home',
-          builder: (context, state) => const HomeScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const HomeScreen(),
+          ),
         ),
         GoRoute(
           path: '/kiosco',
           name: 'kiosco',
-          builder: (context, state) => const KioscoScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const KioscoScreen(),
+          ),
         ),
         GoRoute(
           path: '/kiosco/escaner/:empleadoId',
           name: 'escaner',
-          builder: (context, state) {
+          pageBuilder: (context, state) {
             final empleadoId = state.pathParameters['empleadoId'] ?? '';
-            return EscanerScreen(empleadoId: empleadoId);
+            return _smoothPage(
+              state: state,
+              child: EscanerScreen(empleadoId: empleadoId),
+            );
           },
         ),
         GoRoute(
           path: '/kiosco/comprobante',
           name: 'comprobante',
-          builder: (context, state) {
+          pageBuilder: (context, state) {
             final asistencia = state.extra is AsistenciaModel
                 ? state.extra as AsistenciaModel
                 : null;
-            return ComprobanteScreen(asistencia: asistencia);
+            return _smoothPage(
+              state: state,
+              child: ComprobanteScreen(asistencia: asistencia),
+            );
           },
         ),
         GoRoute(
           path: '/gastos/nuevo',
           name: 'gastos_nuevo',
-          builder: (context, state) =>
-              const GastosTicketsScreen(isAdminView: false),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const GastosTicketsScreen(isAdminView: false),
+          ),
         ),
         GoRoute(
           path: '/login',
           name: 'login',
-          builder: (context, state) {
+          pageBuilder: (context, state) {
             final rol = state.uri.queryParameters['rol'];
-            return LoginScreen(initialRole: rol);
+            return _smoothPage(
+              state: state,
+              child: LoginScreen(initialRole: rol),
+            );
           },
         ),
         GoRoute(
-          path: '/capataz',
-          name: 'capataz',
-          builder: (context, state) => const CapatazScreen(),
+          path: '/supervisor',
+          name: 'supervisor',
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const SupervisorScreen(),
+          ),
         ),
         GoRoute(
           path: '/admin',
           name: 'admin_hub',
-          builder: (context, state) => const AdminHubScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminHubScreen(),
+          ),
+        ),
+        GoRoute(
+          path: '/admin/aprobaciones',
+          name: 'admin_aprobaciones',
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminAprobacionesScreen(),
+          ),
         ),
         GoRoute(
           path: '/admin/asistencias',
           name: 'admin_asistencias',
-          builder: (context, state) => const AdminScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminScreen(),
+          ),
         ),
         GoRoute(
           path: '/admin/rh',
           name: 'admin_rh',
-          builder: (context, state) => const AdminRhScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminRhScreen(),
+          ),
         ),
         GoRoute(
           path: '/admin/activos',
           name: 'admin_activos',
-          builder: (context, state) => const AdminActivosScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminActivosScreen(),
+          ),
         ),
         GoRoute(
           path: '/admin/gastos',
           name: 'admin_gastos',
-          builder: (context, state) =>
-              const GastosTicketsScreen(isAdminView: true),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const GastosTicketsScreen(isAdminView: true),
+          ),
         ),
         GoRoute(
           path: '/admin/avances',
           name: 'admin_avances',
-          builder: (context, state) => const AdminAvancesScreen(),
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminAvancesScreen(),
+          ),
         ),
       ],
     );
