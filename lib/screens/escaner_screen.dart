@@ -344,6 +344,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
     EmpleadoModel empleado,
     String tipo, {
     bool conAuditoriaExcepcional = false,
+    bool esTiempoExtra = false,
   }) async {
     if (_isSubmitting) return;
     final provider = context.read<AppProvider>();
@@ -384,6 +385,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
         metodoVerificacion: conAuditoriaExcepcional
             ? 'CONTINGENCIA_60S'
             : 'FACIAL_3D_DIRECCIONAL',
+        esTiempoExtra: esTiempoExtra,
       );
       if (!mounted) return;
       context.go('/kiosco/comprobante', extra: saved);
@@ -779,189 +781,274 @@ class _EscanerScreenState extends State<EscanerScreen> {
             ),
           ),
 
-          // Bottom Action Area (Only Entry/Exit buttons + 60s Audit Contingency when unlocked)
-          SafeArea(
-            top: false,
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: AppTheme.cardBg,
-                border: Border(
-                  top: BorderSide(color: AppTheme.borderSubtle, width: 1),
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (geofenceValid && fallbackUnlocked)
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: AppTheme.orangeSoft,
-                        borderRadius: BorderRadius.circular(12),
-                        border:
-                            Border.all(color: AppTheme.orangeAction, width: 1.6),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'REGISTRO EXCEPCIONAL (PENDIENTE AUDITORÍA ADMIN)',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppTheme.orangeAction,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 12,
+          // Bottom Action Area (Entry/Exit or Overtime buttons + 60s Audit Contingency when unlocked)
+          Builder(
+            builder: (context) {
+              final bool isOvertimeMode =
+                  provider.hasCompletedRegularShiftToday(empleado.id);
+              final bool hasOpenOvertime =
+                  provider.hasOpenOvertimeToday(empleado.id);
+
+              return SafeArea(
+                top: false,
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBg,
+                    border: Border(
+                      top: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isOvertimeMode)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0E7490).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFF0E7490).withValues(alpha: 0.45),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Row(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppTheme.navyPrimary,
-                                    minimumSize: const Size(0, 46),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                  ),
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () => _registrar(
-                                            empleado,
-                                            'ENTRADA',
-                                            conAuditoriaExcepcional: true,
-                                          ),
-                                  icon: const Icon(Icons.login_rounded, size: 17),
-                                  label: const Text(
-                                    'ENTRADA\n(AUDITORÍA)',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1.1,
-                                    ),
-                                  ),
-                                ),
+                              const Icon(
+                                Icons.more_time_rounded,
+                                size: 17,
+                                color: Color(0xFF0E7490),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppTheme.orangeAction,
-                                    minimumSize: const Size(0, 46),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                  ),
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () => _registrar(
-                                            empleado,
-                                            'SALIDA',
-                                            conAuditoriaExcepcional: true,
-                                          ),
-                                  icon:
-                                      const Icon(Icons.logout_rounded, size: 17),
-                                  label: const Text(
-                                    'SALIDA\n(AUDITORÍA)',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1.1,
-                                    ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  hasOpenOvertime
+                                      ? 'Tiempo Extra en curso · Registra tu salida extra'
+                                      : 'Jornada regular cerrada · Modo Tiempo Extra activo',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFF0E7490),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
                                   ),
                                 ),
                               ),
                             ],
                           ),
+                        ),
+                      if (geofenceValid && fallbackUnlocked)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(
+                            color: AppTheme.orangeSoft,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppTheme.orangeAction,
+                              width: 1.6,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'REGISTRO EXCEPCIONAL (PENDIENTE AUDITORÍA ADMIN)',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppTheme.orangeAction,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppTheme.navyPrimary,
+                                        minimumSize: const Size(0, 46),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : () => _registrar(
+                                                empleado,
+                                                'ENTRADA',
+                                                conAuditoriaExcepcional: true,
+                                                esTiempoExtra: isOvertimeMode,
+                                              ),
+                                      icon: const Icon(
+                                        Icons.login_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(
+                                        isOvertimeMode
+                                            ? 'ENTRADA EXTRA\n(AUDITORÍA)'
+                                            : 'ENTRADA\n(AUDITORÍA)',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                          height: 1.1,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppTheme.orangeAction,
+                                        minimumSize: const Size(0, 46),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : () => _registrar(
+                                                empleado,
+                                                'SALIDA',
+                                                conAuditoriaExcepcional: true,
+                                                esTiempoExtra: isOvertimeMode,
+                                              ),
+                                      icon: const Icon(
+                                        Icons.logout_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(
+                                        isOvertimeMode
+                                            ? 'SALIDA EXTRA\n(AUDITORÍA)'
+                                            : 'SALIDA\n(AUDITORÍA)',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                          height: 1.1,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isOvertimeMode
+                                    ? const Color(0xFF0E7490)
+                                    : AppTheme.greenSuccess,
+                                disabledBackgroundColor: (isOvertimeMode
+                                        ? const Color(0xFF0E7490)
+                                        : AppTheme.greenSuccess)
+                                    .withValues(alpha: 0.35),
+                                foregroundColor: Colors.white,
+                                disabledForegroundColor: Colors.white70,
+                                minimumSize: const Size(double.infinity, 58),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              onPressed: canRegister
+                                  ? () => _registrar(
+                                        empleado,
+                                        'ENTRADA',
+                                        esTiempoExtra: isOvertimeMode,
+                                      )
+                                  : null,
+                              icon: _isSubmitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(
+                                      isOvertimeMode
+                                          ? Icons.more_time_rounded
+                                          : Icons.login_rounded,
+                                      size: 22,
+                                    ),
+                              label: Text(
+                                isOvertimeMode
+                                    ? 'ENTRADA\nTIEMPO EXTRA'
+                                    : 'REGISTRAR\nENTRADA',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.orangeAction,
+                                disabledBackgroundColor: AppTheme.orangeAction
+                                    .withValues(alpha: 0.35),
+                                foregroundColor: AppTheme.inkOnDark,
+                                disabledForegroundColor: AppTheme.inkOnDark
+                                    .withValues(alpha: 0.65),
+                                minimumSize: const Size(double.infinity, 58),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              onPressed: canRegister
+                                  ? () => _registrar(
+                                        empleado,
+                                        'SALIDA',
+                                        esTiempoExtra: isOvertimeMode,
+                                      )
+                                  : null,
+                              icon: _isSubmitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.logout_rounded, size: 22),
+                              label: Text(
+                                isOvertimeMode
+                                    ? 'SALIDA\nTIEMPO EXTRA'
+                                    : 'REGISTRAR\nSALIDA',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
-                      ),
-                    ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.greenSuccess,
-                            disabledBackgroundColor:
-                                AppTheme.greenSuccess.withValues(alpha: 0.35),
-                            foregroundColor: Colors.white,
-                            disabledForegroundColor: Colors.white70,
-                            minimumSize: const Size(double.infinity, 58),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          onPressed: canRegister
-                              ? () => _registrar(empleado, 'ENTRADA')
-                              : null,
-                          icon: _isSubmitting
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.login_rounded, size: 22),
-                          label: const Text(
-                            'REGISTRAR\nENTRADA',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
-                              height: 1.15,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.orangeAction,
-                            disabledBackgroundColor:
-                                AppTheme.orangeAction.withValues(alpha: 0.35),
-                            foregroundColor: AppTheme.inkOnDark,
-                            disabledForegroundColor:
-                                AppTheme.inkOnDark.withValues(alpha: 0.65),
-                            minimumSize: const Size(double.infinity, 58),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          onPressed: canRegister
-                              ? () => _registrar(empleado, 'SALIDA')
-                              : null,
-                          icon: _isSubmitting
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.logout_rounded, size: 22),
-                          label: const Text(
-                            'REGISTRAR\nSALIDA',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
-                              height: 1.15,
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         ],
       ),

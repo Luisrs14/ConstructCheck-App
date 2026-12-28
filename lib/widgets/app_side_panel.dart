@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -43,6 +44,151 @@ class AppSidePanel extends StatelessWidget {
       'https://www.google.com/maps/search/?api=1&query=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}',
     );
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _confirmSeedThreeObras(
+    BuildContext context,
+    AppProvider provider,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    bool running = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Confirmar carga de escenario'),
+          content: const Text(
+            'Se crearán o actualizarán 3 obras de prueba, cada una con 7 trabajadores y 1 supervisor (24 personas en total).\n\n'
+            '¿Deseas continuar y escribir estos datos en Firebase?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: running ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton.icon(
+              onPressed: running
+                  ? null
+                  : () {
+                      setDialogState(() => running = true);
+                      Navigator.of(ctx).pop(true);
+                    },
+              icon: const Icon(Icons.domain_add_rounded, size: 18),
+              label: const Text('Confirmar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    if (context.mounted) Navigator.of(context).pop();
+    final res = await provider.cargarEscenarioTresObrasTest();
+    final msg = res.error ??
+        'Escenario cargado: ${res.obrasCreadas} obras y ${res.empleadosCreados} colaboradores.';
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _confirmRandomAttendanceDialog(
+    BuildContext context,
+    AppProvider provider,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    DateTime selectedDate = DateTime.now();
+    bool isRunning = false;
+
+    final resultDate = await showDialog<DateTime>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final formattedDate =
+              DateFormat('EEE dd/MM/yyyy', 'es').format(selectedDate);
+          return AlertDialog(
+            title: const Text('Confirmar simulación Check-In/Out'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Se generarán registros aleatorios para los ${provider.empleados.length} trabajadores actuales:',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '• ~80% Check-In/Out normal a tiempo\n'
+                  '• ~20% retardos (y alguna falta de salida)\n'
+                  '• ~10% auditorías de contingencia y tiempo extra',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Día a simular:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 44),
+                  ),
+                  onPressed: isRunning
+                      ? null
+                      : () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: selectedDate,
+                            firstDate: DateTime.now()
+                                .subtract(const Duration(days: 60)),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 14)),
+                          );
+                          if (picked != null) {
+                            setDialogState(() => selectedDate = picked);
+                          }
+                        },
+                  icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                  label: Text(formattedDate),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: isRunning ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton.icon(
+                onPressed: isRunning
+                    ? null
+                    : () {
+                        setDialogState(() => isRunning = true);
+                        Navigator.of(ctx).pop(selectedDate);
+                      },
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                label: const Text('Confirmar y generar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (resultDate == null) return;
+    if (context.mounted) Navigator.of(context).pop();
+    final sim = await provider.simularAsistenciasAleatoriasFecha(resultDate);
+    final dateStr = DateFormat('dd/MM/yyyy').format(resultDate);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Simulación $dateStr: ${sim.registrosCreados} registros '
+          '(${sim.normales} normales, ${sim.retardos} retardos, '
+          '${sim.auditorias} auditorías, ${sim.tiemposExtra} tiempo extra).',
+        ),
+      ),
+    );
   }
 
   @override
@@ -283,6 +429,23 @@ class AppSidePanel extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    _PanelActionRow(
+                      icon: Icons.domain_add_rounded,
+                      iconColor: AppTheme.bsWarning,
+                      title: 'Cargar 3 obras de prueba',
+                      subtitle: '7 trabajadores + 1 supervisor c/u',
+                      onTap: () => _confirmSeedThreeObras(context, provider),
+                    ),
+                    const SizedBox(height: 8),
+                    _PanelActionRow(
+                      icon: Icons.shuffle_rounded,
+                      iconColor: AppTheme.bsWarning,
+                      title: 'Check-In/Out aleatorio',
+                      subtitle: '80% normal · 20% retardo · elegir día',
+                      onTap: () =>
+                          _confirmRandomAttendanceDialog(context, provider),
                     ),
                   ],
 

@@ -73,6 +73,7 @@ rules_version = '2';
 //    - fotoEvidenciaBase64: string (optional, <= 750000)
 //    - metodoVerificacion: string (optional, <= 64)
 //    - origenDispositivo: string (optional, 'PERSONAL' | 'KIOSCO')
+//    - esTiempoExtra: bool (optional)
 //    - id: string (optional, <= 100)
 //
 // 4. Collection: solicitudes_cambio/{solicitudId}
@@ -199,6 +200,38 @@ rules_version = '2';
 //    - pushHabilitado: bool (required)
 //    - actualizadoEn: timestamp | ISO string (optional)
 //    - actualizadoPor: string (optional, <= 150)
+//
+// 13. Collection: eventualidades_notas/{notaId}
+//    - eventualidadId: string (required, immutable, 1..150)
+//    - empleadoId: string (optional, <= 100)
+//    - empleadoNombre: string (optional, <= 150)
+//    - obraId: string (optional, <= 100)
+//    - tipo: string (optional, <= 60)
+//    - fechaIso: string (optional, <= 64)
+//    - comentarioSupervisor: string (optional, <= 1000)
+//    - comentarioAdmin: string (optional, Admin/Dev only, <= 1000)
+//    - descartada: bool (optional, Admin/Dev only)
+//    - actualizadoPor: string (optional, <= 150)
+//    - actualizadoEn: timestamp | ISO string (required)
+//
+// 14. Collection: solicitudes_tiempo_extra/{solicitudId}
+//    - empleadoId: string (required, immutable, 1..100)
+//    - empleadoNombre: string (required, 1..150)
+//    - obraId: string (required, immutable, 1..100)
+//    - fechaClave: string (required, immutable, 8..20)
+//    - horasExtra: number (required, > 0 && <= 24)
+//    - origen: string (required, immutable, 'EXPLICITO' | 'DETECTADO_SALIDA_TARDIA')
+//    - estado: string (required, 'PENDIENTE_SUPERVISOR' | 'PENDIENTE_ADMIN' | 'APROBADO' | 'RECHAZADO')
+//    - comentarioSupervisor: string (optional, <= 1000)
+//    - comentarioAdmin: string (optional, Admin only, <= 1000)
+//    - revisadoPorSupervisor: string (optional, <= 150)
+//    - resueltoPorAdmin: string (optional, Admin only, <= 150)
+//    - horaSalidaEsperada: string (optional, <= 20)
+//    - horaSalidaReal: string (optional, <= 20)
+//    - asistenciaId: string (optional, <= 100)
+//    - creadoEn: timestamp | ISO string (required, immutable)
+//    - actualizadoEn: timestamp | ISO string (required)
+//    - id: string (optional, <= 100)
 //
 // ===============================================================
 
@@ -381,7 +414,8 @@ service cloud.firestore {
           'latitud', 'longitud', 'distanciaMetros', 'confianzaFacial',
           'estadoSync', 'editadoPor', 'motivoAuditoria', 'fechaEdicion',
           'requiereAuditoria', 'estadoAuditoria', 'motivoExcepcion',
-          'fotoEvidenciaBase64', 'metodoVerificacion', 'origenDispositivo'
+          'fotoEvidenciaBase64', 'metodoVerificacion', 'origenDispositivo',
+          'esTiempoExtra'
         ])
         && hasRequiredFields(data, [
           'empleadoId', 'empleadoNombre', 'obraId', 'tipo', 'timestamp',
@@ -408,7 +442,8 @@ service cloud.firestore {
         && isOptionalString(data, 'fotoEvidenciaBase64', 750000)
         && isOptionalString(data, 'metodoVerificacion', 64)
         && (isNullOrAbsent(data, 'origenDispositivo')
-            || data.origenDispositivo in ['PERSONAL', 'KIOSCO']);
+            || data.origenDispositivo in ['PERSONAL', 'KIOSCO'])
+        && isOptionalBool(data, 'esTiempoExtra');
     }
 
     function isValidSolicitudCambio(data) {
@@ -632,6 +667,57 @@ service cloud.firestore {
         && isOptionalString(data, 'actualizadoPor', 150);
     }
 
+    function isValidEventualidadNota(data) {
+      return hasOnlyAllowedFields(data, [
+          'eventualidadId', 'empleadoId', 'empleadoNombre', 'obraId', 'tipo',
+          'fechaIso', 'comentarioSupervisor', 'comentarioAdmin', 'descartada',
+          'actualizadoPor', 'actualizadoEn'
+        ])
+        && hasRequiredFields(data, ['eventualidadId', 'actualizadoEn'])
+        && isRequiredString(data, 'eventualidadId', 1, 150)
+        && isOptionalString(data, 'empleadoId', 100)
+        && isOptionalString(data, 'empleadoNombre', 150)
+        && isOptionalString(data, 'obraId', 100)
+        && isOptionalString(data, 'tipo', 60)
+        && isOptionalString(data, 'fechaIso', 64)
+        && isOptionalString(data, 'comentarioSupervisor', 1000)
+        && isOptionalString(data, 'comentarioAdmin', 1000)
+        && isOptionalBool(data, 'descartada')
+        && isOptionalString(data, 'actualizadoPor', 150)
+        && isValidDateField(data, 'actualizadoEn');
+    }
+
+    function isValidSolicitudTiempoExtra(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'empleadoId', 'empleadoNombre', 'obraId', 'fechaClave',
+          'horasExtra', 'origen', 'estado', 'comentarioSupervisor',
+          'comentarioAdmin', 'revisadoPorSupervisor', 'resueltoPorAdmin',
+          'horaSalidaEsperada', 'horaSalidaReal', 'asistenciaId',
+          'creadoEn', 'actualizadoEn'
+        ])
+        && hasRequiredFields(data, [
+          'empleadoId', 'empleadoNombre', 'obraId', 'fechaClave',
+          'horasExtra', 'origen', 'estado', 'creadoEn', 'actualizadoEn'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isRequiredString(data, 'empleadoId', 1, 100)
+        && isRequiredString(data, 'empleadoNombre', 1, 150)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && isRequiredString(data, 'fechaClave', 8, 20)
+        && data.horasExtra is number && data.horasExtra > 0 && data.horasExtra <= 24
+        && data.origen in ['EXPLICITO', 'DETECTADO_SALIDA_TARDIA']
+        && data.estado in ['PENDIENTE_SUPERVISOR', 'PENDIENTE_ADMIN', 'APROBADO', 'RECHAZADO']
+        && isOptionalString(data, 'comentarioSupervisor', 1000)
+        && isOptionalString(data, 'comentarioAdmin', 1000)
+        && isOptionalString(data, 'revisadoPorSupervisor', 150)
+        && isOptionalString(data, 'resueltoPorAdmin', 150)
+        && isOptionalString(data, 'horaSalidaEsperada', 20)
+        && isOptionalString(data, 'horaSalidaReal', 20)
+        && isOptionalString(data, 'asistenciaId', 100)
+        && isValidDateField(data, 'creadoEn')
+        && isValidDateField(data, 'actualizadoEn');
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -774,7 +860,62 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 13. Default Deny Fallback
+    // 13. Notas y Comentarios de Eventualidades (Supervisor <-> Admin) - Admin/Dev control comentarioAdmin & descartada
+    match /eventualidades_notas/{notaId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidEventualidadNota(request.resource.data)
+        && (
+          isAdminOrDev()
+          || (
+            isNullOrAbsent(request.resource.data, 'comentarioAdmin')
+            && isNullOrAbsent(request.resource.data, 'descartada')
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidEventualidadNota(request.resource.data)
+        && areImmutableFieldsUnchanged(['eventualidadId'])
+        && (
+          isAdminOrDev()
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'comentarioAdmin', 'descartada'
+          ])
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 14. Solicitudes de Tiempo Extra (Supervisor -> Admin approval workflow)
+    match /solicitudes_tiempo_extra/{solicitudId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidSolicitudTiempoExtra(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            request.resource.data.estado == 'PENDIENTE_SUPERVISOR'
+            && isNullOrAbsent(request.resource.data, 'comentarioAdmin')
+            && isNullOrAbsent(request.resource.data, 'resueltoPorAdmin')
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidSolicitudTiempoExtra(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'empleadoId', 'obraId', 'fechaClave', 'origen', 'creadoEn'
+        ])
+        && (
+          isAdmin()
+          || (
+            resource.data.estado == 'PENDIENTE_SUPERVISOR'
+            && request.resource.data.estado == 'PENDIENTE_ADMIN'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'comentarioSupervisor', 'revisadoPorSupervisor', 'actualizadoEn'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 15. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

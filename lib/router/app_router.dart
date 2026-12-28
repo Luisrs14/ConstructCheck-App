@@ -9,6 +9,7 @@ import '../screens/admin_activos_screen.dart';
 import '../screens/admin_aprobaciones_screen.dart';
 import '../screens/admin_avances_screen.dart';
 import '../screens/admin_hub_screen.dart';
+import '../screens/admin_nominas_screen.dart';
 import '../screens/admin_rh_screen.dart';
 import '../screens/admin_screen.dart';
 import '../screens/comprobante_screen.dart';
@@ -206,6 +207,14 @@ class AppRouter {
           pageBuilder: (context, state) => _smoothPage(
             state: state,
             child: const GastosTicketsScreen(isAdminView: true),
+          ),
+        ),
+        GoRoute(
+          path: '/admin/nominas',
+          name: 'admin_nominas',
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const AdminNominasScreen(),
           ),
         ),
         GoRoute(

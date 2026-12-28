@@ -62,6 +62,7 @@ export type WebTab =
   | 'obras'
   | 'aprobaciones'
   | 'analytics'
+  | 'nominas'
   | 'rh'
   | 'activos'
   | 'gastos'
@@ -188,6 +189,7 @@ interface AdminHubProps {
   gastos: GastoTicket[];
   avances: AvanceObra[];
   pendingSolicitudes: number;
+  pendingTiempoExtra?: number;
   openTickets: number;
   onNavigate: (tab: WebTab) => void;
 }
@@ -201,6 +203,7 @@ export function AdminHubView({
   gastos,
   avances,
   pendingSolicitudes,
+  pendingTiempoExtra = 0,
   openTickets,
   onNavigate,
 }: AdminHubProps) {
@@ -258,6 +261,15 @@ export function AdminHubView({
       title: 'Reportes y Asistencias',
       metric: `${totalAsistencias} registros (${obras.length} obra)`,
       icon: BarChart3,
+    },
+    {
+      tab: 'nominas',
+      title: 'Nóminas y Tiempo Extra',
+      metric: `${empleados.length} colaboradores · Gráficas y pagos`,
+      exceptionBadge:
+        pendingTiempoExtra > 0 ? `${pendingTiempoExtra} extra` : undefined,
+      exceptionTone: 'badge-amber',
+      icon: Clock,
     },
     {
       tab: 'rh',
@@ -1510,7 +1522,8 @@ export function ActivosModuleView({
     setSavingTimeline(true);
     setFeedback(null);
     const now = Timestamp.now();
-    const tipoLabel = moneyTipo === 'PETICION_DINERO' ? 'Petición de Dinero' : 'Ticket de Compra';
+    const tipoLabel =
+      moneyTipo === 'PETICION_DINERO' ? 'Requisición de Fondos' : 'Comprobación de Gasto';
     const bitacoraItem: BitacoraActivoItem = {
       id: `gas_${Date.now()}`,
       tipo: tipoLabel,
@@ -1555,8 +1568,8 @@ export function ActivosModuleView({
         kind: 'success',
         text:
           moneyTipo === 'PETICION_DINERO'
-            ? `Petición de $${monto.toLocaleString('es-MX')} enviada a Gastos y vinculada a ${timelineTarget.nombre}.`
-            : `Ticket de $${monto.toLocaleString('es-MX')} registrado y vinculado a ${timelineTarget.nombre}.`,
+            ? `Requisición de fondos por $${monto.toLocaleString('es-MX')} enviada y vinculada a ${timelineTarget.nombre}.`
+            : `Comprobación de gasto por $${monto.toLocaleString('es-MX')} registrada en ${timelineTarget.nombre}.`,
       });
     } catch {
       setFeedback({
@@ -2228,16 +2241,16 @@ export function ActivosModuleView({
             id: `e_${ev.id}`,
             fecha: new Date(ev.fechaIso),
             kind:
-              ev.tipo === 'Petición de Dinero'
+              ev.tipo === 'Requisición de Fondos' || ev.tipo === 'Petición de Dinero'
                 ? 'money'
-                : ev.tipo === 'Ticket de Compra'
+                : ev.tipo === 'Comprobación de Gasto' || ev.tipo === 'Ticket de Compra'
                   ? 'ticket'
                   : 'event',
             badge: ev.tipo,
             title: ev.descripcion,
             detail:
               ev.costo !== undefined
-                ? `Monto: $${ev.costo.toLocaleString('es-MX')} MXN`
+                ? `Importe: $${ev.costo.toLocaleString('es-MX')} MXN`
                 : ev.kilometraje !== undefined
                   ? `${ev.kilometraje.toLocaleString('es-MX')} km/hrs`
                   : 'Registro operativo',
@@ -2248,7 +2261,7 @@ export function ActivosModuleView({
             id: `g_${g.id}`,
             fecha: g.fecha,
             kind: g.tipoGasto === 'PETICION_DINERO' ? 'money' : 'ticket',
-            badge: g.tipoGasto === 'PETICION_DINERO' ? 'Petición dinero' : 'Ticket compra',
+            badge: g.tipoGasto === 'PETICION_DINERO' ? 'Requisición' : 'Comprobante',
             title: `${g.concepto} · $${g.monto.toLocaleString('es-MX')} MXN`,
             detail: `${g.empleadoNombre} · Estado: ${g.estado}`,
           });
@@ -2378,7 +2391,7 @@ export function ActivosModuleView({
                       setTimelineActionMode((m) => (m === 'money' ? 'none' : 'money'))
                     }
                   >
-                    <Receipt size={14} aria-hidden="true" /> Pedir dinero / Ticket
+                    <Receipt size={14} aria-hidden="true" /> Requisición / Comprobación
                   </button>
                 </div>
 
@@ -2467,11 +2480,11 @@ export function ActivosModuleView({
                   </form>
                 )}
 
-                {/* Inline Form 2: Money Request to Admin OR Purchase Ticket */}
+                {/* Inline Form 2: ERP Funds Requisition OR Expense Verification */}
                 {timelineActionMode === 'money' && (
                   <form className="asset-inline-form" onSubmit={(e) => void handleSaveTimelineMoney(e)}>
                     <div className="asset-inline-form-title">
-                      Petición de dinero o ticket de compra
+                      Requisición de fondos / Comprobación de gasto
                     </div>
                     <div className="preset-group" style={{ marginBottom: 10 }}>
                       <button
@@ -2479,14 +2492,14 @@ export function ActivosModuleView({
                         className={`preset-tab ${moneyTipo === 'PETICION_DINERO' ? 'active' : ''}`}
                         onClick={() => setMoneyTipo('PETICION_DINERO')}
                       >
-                        Pedir dinero al Admin
+                        Requisición de fondos
                       </button>
                       <button
                         type="button"
                         className={`preset-tab ${moneyTipo === 'TICKET_COMPRA' ? 'active' : ''}`}
                         onClick={() => setMoneyTipo('TICKET_COMPRA')}
                       >
-                        Subir ticket de compra
+                        Comprobación de gasto
                       </button>
                     </div>
 
@@ -2503,7 +2516,7 @@ export function ActivosModuleView({
                         />
                       </div>
                       <div className="form-group">
-                        <label htmlFor="mon-monto">Monto (MXN)</label>
+                        <label htmlFor="mon-monto">Importe (MXN)</label>
                         <input
                           id="mon-monto"
                           type="number"
@@ -2521,8 +2534,8 @@ export function ActivosModuleView({
                     <div className="form-group">
                       <label htmlFor="mon-foto">
                         {moneyTipo === 'TICKET_COMPRA'
-                          ? 'Foto del ticket de compra'
-                          : 'Foto de evidencia / cotización (opcional)'}
+                          ? 'Comprobante / factura de compra'
+                          : 'Cotización o evidencia (opcional)'}
                       </label>
                       <input
                         id="mon-foto"
@@ -2545,8 +2558,8 @@ export function ActivosModuleView({
                         {savingTimeline
                           ? 'Enviando…'
                           : moneyTipo === 'PETICION_DINERO'
-                            ? 'Enviar petición de dinero'
-                            : 'Guardar ticket vinculado'}
+                            ? 'Enviar requisición'
+                            : 'Registrar comprobante'}
                       </button>
                     </div>
                   </form>
@@ -3139,7 +3152,7 @@ export function GastosModuleView({
                       >
                         <span>{g.categoria}</span>
                         {g.tipoGasto === 'PETICION_DINERO' && (
-                          <span className="badge badge-amber">Petición dinero</span>
+                          <span className="badge badge-amber">Requisición</span>
                         )}
                         {g.activoNombre && (
                           <span className="badge badge-blue">{g.activoNombre}</span>

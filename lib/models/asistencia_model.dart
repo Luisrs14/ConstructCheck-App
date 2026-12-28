@@ -22,6 +22,7 @@ class AsistenciaModel {
   final String? fotoEvidenciaBase64;
   final String metodoVerificacion; // "FACIAL_1A1", "CONTINGENCIA_60S"
   final String origenDispositivo; // "PERSONAL" | "KIOSCO"
+  final bool esTiempoExtra;
 
   const AsistenciaModel({
     required this.id,
@@ -45,6 +46,7 @@ class AsistenciaModel {
     this.fotoEvidenciaBase64,
     this.metodoVerificacion = 'FACIAL_1A1',
     this.origenDispositivo = 'KIOSCO',
+    this.esTiempoExtra = false,
   });
 
   bool get fueEditado =>
@@ -106,6 +108,7 @@ class AsistenciaModel {
           (data['origenDispositivo'] as String?) == 'PERSONAL'
               ? 'PERSONAL'
               : 'KIOSCO',
+      esTiempoExtra: (data['esTiempoExtra'] as bool?) ?? false,
     );
   }
 
@@ -132,6 +135,7 @@ class AsistenciaModel {
         'fotoEvidenciaBase64': fotoEvidenciaBase64,
       'metodoVerificacion': metodoVerificacion,
       'origenDispositivo': origenDispositivo,
+      if (esTiempoExtra) 'esTiempoExtra': true,
     };
   }
 
@@ -160,6 +164,7 @@ class AsistenciaModel {
         'fotoEvidenciaBase64': fotoEvidenciaBase64,
       'metodoVerificacion': metodoVerificacion,
       'origenDispositivo': origenDispositivo,
+      'esTiempoExtra': esTiempoExtra,
     };
   }
 
@@ -192,6 +197,7 @@ class AsistenciaModel {
           (json['origenDispositivo'] as String?) == 'PERSONAL'
               ? 'PERSONAL'
               : 'KIOSCO',
+      esTiempoExtra: (json['esTiempoExtra'] as bool?) ?? false,
     );
   }
 
@@ -217,6 +223,7 @@ class AsistenciaModel {
     String? fotoEvidenciaBase64,
     String? metodoVerificacion,
     String? origenDispositivo,
+    bool? esTiempoExtra,
   }) {
     return AsistenciaModel(
       id: id ?? this.id,
@@ -240,6 +247,7 @@ class AsistenciaModel {
       fotoEvidenciaBase64: fotoEvidenciaBase64 ?? this.fotoEvidenciaBase64,
       metodoVerificacion: metodoVerificacion ?? this.metodoVerificacion,
       origenDispositivo: origenDispositivo ?? this.origenDispositivo,
+      esTiempoExtra: esTiempoExtra ?? this.esTiempoExtra,
     );
   }
 }

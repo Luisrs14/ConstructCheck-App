@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/demo_catalog_seed.dart';
+import '../data/test_scenario_seed.dart';
 import '../models/activo_model.dart';
 import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
@@ -9,9 +10,11 @@ import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
 import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
+import '../models/eventualidad_nota_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
 import '../models/solicitud_cambio_model.dart';
+import '../models/solicitud_tiempo_extra_model.dart';
 import '../models/user_role.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
@@ -56,6 +59,8 @@ class AppProvider extends ChangeNotifier {
   List<AvanceObraModel> _avancesObra = [];
   List<SolicitudCambioModel> _solicitudesCambio = [];
   List<AlertaAdminModel> _alertasAdmin = [];
+  List<EventualidadNotaModel> _eventualidadesNotas = [];
+  List<SolicitudTiempoExtraModel> _solicitudesTiempoExtra = [];
   CatalogosOperacionModel _catalogos = CatalogosOperacionModel.defaults;
   ConfigNotificacionesModel _configNotificaciones =
       ConfigNotificacionesModel.defaults;
@@ -74,6 +79,8 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<AlertaAdminModel>>? _alertasSub;
   StreamSubscription<CatalogosOperacionModel>? _catalogosSub;
   StreamSubscription<ConfigNotificacionesModel>? _configNotifSub;
+  StreamSubscription<List<EventualidadNotaModel>>? _eventNotasSub;
+  StreamSubscription<List<SolicitudTiempoExtraModel>>? _tiempoExtraSub;
 
   // -------------------- GETTERS --------------------
 
@@ -113,6 +120,57 @@ class AppProvider extends ChangeNotifier {
   List<SolicitudCambioModel> get solicitudesCambio =>
       List.unmodifiable(_solicitudesCambio);
   List<AlertaAdminModel> get alertasAdmin => List.unmodifiable(_alertasAdmin);
+  List<EventualidadNotaModel> get eventualidadesNotas =>
+      List.unmodifiable(_eventualidadesNotas);
+  List<SolicitudTiempoExtraModel> get solicitudesTiempoExtra =>
+      List.unmodifiable(_solicitudesTiempoExtra);
+  int get tiempoExtraPendienteSupervisorCount =>
+      _solicitudesTiempoExtra.where((s) => s.pendienteSupervisor).length;
+  int get tiempoExtraPendienteAdminCount => _solicitudesTiempoExtra
+      .where((s) => s.pendienteSupervisor || s.pendienteAdmin)
+      .length;
+  EventualidadNotaModel? notaForEventualidad(String evId) {
+    for (final n in _eventualidadesNotas) {
+      if (n.eventualidadId == evId) return n;
+    }
+    return null;
+  }
+
+  /// Returns true if the worker already completed a regular Check-In and Check-Out today.
+  bool hasCompletedRegularShiftToday(String empleadoId) {
+    final now = DateTime.now();
+    bool hasIn = false;
+    bool hasOut = false;
+    for (final a in _asistencias) {
+      if (a.empleadoId == empleadoId &&
+          !a.esTiempoExtra &&
+          a.timestamp.year == now.year &&
+          a.timestamp.month == now.month &&
+          a.timestamp.day == now.day) {
+        if (a.esEntrada) hasIn = true;
+        if (!a.esEntrada) hasOut = true;
+      }
+    }
+    return hasIn && hasOut;
+  }
+
+  /// Returns true if the worker currently has an open overtime Check-In today.
+  bool hasOpenOvertimeToday(String empleadoId) {
+    final now = DateTime.now();
+    final otToday = _asistencias
+        .where(
+          (a) =>
+              a.empleadoId == empleadoId &&
+              a.esTiempoExtra &&
+              a.timestamp.year == now.year &&
+              a.timestamp.month == now.month &&
+              a.timestamp.day == now.day,
+        )
+        .toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return otToday.isNotEmpty && otToday.last.esEntrada;
+  }
+
   int get alertasSinLeerCount => _alertasAdmin.where((a) => !a.leida).length;
   List<EmpleadoModel> get empleadosAutorizadosGastos =>
       _empleados.where((e) => e.activo && e.puedeRegistrarGastos).toList();
@@ -404,6 +462,22 @@ class AppProvider extends ChangeNotifier {
       onError: (_) {},
     );
 
+    _eventNotasSub = firestoreService.watchEventualidadesNotas().listen(
+      (list) {
+        _eventualidadesNotas = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _tiempoExtraSub = firestoreService.watchSolicitudesTiempoExtra().listen(
+      (list) {
+        _solicitudesTiempoExtra = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
     // 6. Initial GPS fetch (non-blocking if slow)
     unawaited(refreshLocation());
 
@@ -579,12 +653,14 @@ class AppProvider extends ChangeNotifier {
     String? motivoExcepcion,
     String? fotoEvidenciaBase64,
     String metodoVerificacion = 'FACIAL_1A1',
+    bool esTiempoExtra = false,
   }) async {
-    final obra = activeObra;
+    final obra = getObraById(empleado.obraId) ?? activeObra;
     final lat = effectiveLatitud ?? obra.latitud;
     final lng = effectiveLongitud ?? obra.longitud;
     final dist = distanceToActiveObraMeters ?? 0.0;
     final syncStatus = _isOnline ? 'SINCRONIZADO' : 'PENDIENTE_SYNC';
+    final now = DateTime.now();
 
     final origen =
         (_linkedEmpleadoId != null && _linkedEmpleadoId == empleado.id)
@@ -597,7 +673,7 @@ class AppProvider extends ChangeNotifier {
       empleadoNombre: empleado.nombre,
       obraId: obra.id,
       tipo: tipo,
-      timestamp: DateTime.now(),
+      timestamp: now,
       latitud: lat,
       longitud: lng,
       distanciaMetros: dist,
@@ -610,6 +686,7 @@ class AppProvider extends ChangeNotifier {
       fotoEvidenciaBase64: fotoEvidenciaBase64,
       metodoVerificacion: metodoVerificacion,
       origenDispositivo: origen,
+      esTiempoExtra: esTiempoExtra,
     );
 
     final saved = await firestoreService.createAsistencia(draft);
@@ -619,6 +696,78 @@ class AppProvider extends ChangeNotifier {
     if (!_asistencias.any((a) => a.id == saved.id)) {
       _asistencias = [saved, ..._asistencias];
       await cacheService.saveAsistencias(_asistencias);
+    }
+
+    // Automatic Overtime Detection (Explicit Overtime Check-Out OR Regular Check-Out > 30 min after horaSalida)
+    if (tipo.toUpperCase() == 'SALIDA') {
+      final dateKey =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final realHhmm =
+          '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+      if (esTiempoExtra) {
+        final otStart = _asistencias
+            .where(
+              (a) =>
+                  a.empleadoId == empleado.id &&
+                  a.esTiempoExtra &&
+                  a.esEntrada &&
+                  a.timestamp.year == now.year &&
+                  a.timestamp.month == now.month &&
+                  a.timestamp.day == now.day,
+            )
+            .toList()
+          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+        final double extraHrs = otStart.isNotEmpty
+            ? (now.difference(otStart.last.timestamp).inMinutes / 60.0)
+                .clamp(0.25, 24.0)
+            : 1.0;
+        await firestoreService.crearSolicitudTiempoExtra(
+          SolicitudTiempoExtraModel(
+            id: '',
+            empleadoId: empleado.id,
+            empleadoNombre: empleado.nombre,
+            obraId: obra.id,
+            fechaClave: dateKey,
+            horasExtra: double.parse(extraHrs.toStringAsFixed(2)),
+            origen: 'EXPLICITO',
+            estado: 'PENDIENTE_SUPERVISOR',
+            horaSalidaEsperada: obra.horaSalida,
+            horaSalidaReal: realHhmm,
+            asistenciaId: saved.id,
+            creadoEn: now,
+            actualizadoEn: now,
+          ),
+        );
+      } else {
+        final parts = obra.horaSalida.split(':');
+        final schedExitMin = parts.length >= 2
+            ? ((int.tryParse(parts[0].trim()) ?? 17) * 60 +
+                (int.tryParse(parts[1].trim()) ?? 0))
+            : 17 * 60;
+        final actualMin = now.hour * 60 + now.minute;
+        final extraMin = actualMin - schedExitMin;
+        if (extraMin > 30) {
+          final extraHrs = (extraMin / 60.0).clamp(0.5, 24.0);
+          await firestoreService.crearSolicitudTiempoExtra(
+            SolicitudTiempoExtraModel(
+              id: '',
+              empleadoId: empleado.id,
+              empleadoNombre: empleado.nombre,
+              obraId: obra.id,
+              fechaClave: dateKey,
+              horasExtra: double.parse(extraHrs.toStringAsFixed(2)),
+              origen: 'DETECTADO_SALIDA_TARDIA',
+              estado: 'PENDIENTE_SUPERVISOR',
+              horaSalidaEsperada: obra.horaSalida,
+              horaSalidaReal: realHhmm,
+              asistenciaId: saved.id,
+              creadoEn: now,
+              actualizadoEn: now,
+            ),
+          );
+        }
+      }
     }
 
     notifyListeners();
@@ -1331,6 +1480,145 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // -------------------- EVENTUALIDADES NOTAS & TIEMPO EXTRA --------------------
+
+  Future<void> guardarComentarioEventualidad({
+    required String eventualidadId,
+    String? empleadoId,
+    String? empleadoNombre,
+    String? obraId,
+    String? tipo,
+    String? fechaIso,
+    required String comentario,
+    required bool esSupervisor,
+  }) async {
+    final trimmed = comentario.trim();
+    if (trimmed.isEmpty) return;
+    final existing = notaForEventualidad(eventualidadId);
+    final nota = EventualidadNotaModel(
+      eventualidadId: eventualidadId,
+      empleadoId: empleadoId ?? existing?.empleadoId,
+      empleadoNombre: empleadoNombre ?? existing?.empleadoNombre,
+      obraId: obraId ?? existing?.obraId,
+      tipo: tipo ?? existing?.tipo,
+      fechaIso: fechaIso ?? existing?.fechaIso,
+      comentarioSupervisor: esSupervisor ? trimmed : existing?.comentarioSupervisor,
+      comentarioAdmin: esSupervisor ? existing?.comentarioAdmin : trimmed,
+      descartada: existing?.descartada ?? false,
+      actualizadoPor: _currentIdentity,
+      actualizadoEn: DateTime.now(),
+    );
+    await firestoreService.saveEventualidadNota(
+      nota,
+      forSupervisorOnly: esSupervisor,
+    );
+  }
+
+  Future<void> descartarEventualidad(String eventualidadId) async {
+    final existing = notaForEventualidad(eventualidadId);
+    final nota = EventualidadNotaModel(
+      eventualidadId: eventualidadId,
+      empleadoId: existing?.empleadoId,
+      empleadoNombre: existing?.empleadoNombre,
+      obraId: existing?.obraId,
+      tipo: existing?.tipo,
+      fechaIso: existing?.fechaIso,
+      comentarioSupervisor: existing?.comentarioSupervisor,
+      comentarioAdmin: existing?.comentarioAdmin,
+      descartada: true,
+      actualizadoPor: _currentIdentity,
+      actualizadoEn: DateTime.now(),
+    );
+    await firestoreService.saveEventualidadNota(nota, forSupervisorOnly: false);
+  }
+
+  Future<void> revisarTiempoExtraSupervisor({
+    required String solicitudId,
+    required String comentarioSupervisor,
+  }) async {
+    await firestoreService.revisarTiempoExtraSupervisor(
+      solicitudId: solicitudId,
+      comentarioSupervisor: comentarioSupervisor,
+      revisadoPorSupervisor:
+          _currentIdentity.isNotEmpty ? _currentIdentity : 'Supervisor',
+    );
+  }
+
+  Future<void> resolverTiempoExtraAdmin({
+    required String solicitudId,
+    required bool aprobar,
+    String? comentarioAdmin,
+  }) async {
+    await firestoreService.resolverTiempoExtraAdmin(
+      solicitudId: solicitudId,
+      aprobar: aprobar,
+      resueltoPorAdmin:
+          _currentIdentity.isNotEmpty ? _currentIdentity : 'Administrador',
+      comentarioAdmin: comentarioAdmin,
+    );
+  }
+
+  // -------------------- TEST MODE: 3 OBRAS + SIMULADOR CHECK-IN/OUT --------------------
+
+  /// Seeds 3 distinct Obras, each with 7 workers + 1 Supervisor (24 people).
+  /// Requires Admin session when writing to production Firestore rules.
+  Future<({int obrasCreadas, int empleadosCreados, String? error})>
+      cargarEscenarioTresObrasTest() async {
+    final obrasSeed = buildTestScenarioObras();
+    final empsSeed = buildTestScenarioEmpleados();
+    int obrasCount = 0;
+    int empsCount = 0;
+    try {
+      for (final o in obrasSeed) {
+        await firestoreService.saveObra(o);
+        obrasCount++;
+      }
+      for (final e in empsSeed) {
+        await firestoreService.updateEmpleado(e);
+        empsCount++;
+      }
+      return (obrasCreadas: obrasCount, empleadosCreados: empsCount, error: null);
+    } catch (err) {
+      return (
+        obrasCreadas: obrasCount,
+        empleadosCreados: empsCount,
+        error: 'Requiere sesión de Administrador para crear obras/empleados ($err)',
+      );
+    }
+  }
+
+  /// Generates realistic randomized Check-In / Check-Out (80% normal, 20% late,
+  /// ~10% 60s audits, plus overtime requests) for all active workers on [targetDate].
+  Future<({
+    int registrosCreados,
+    int normales,
+    int retardos,
+    int auditorias,
+    int tiemposExtra,
+  })> simularAsistenciasAleatoriasFecha(DateTime targetDate) async {
+    final batch = buildRandomAttendanceForDate(
+      targetDate: targetDate,
+      empleados: _empleados,
+      obras: _obras,
+    );
+    int created = 0;
+    for (final a in batch.asistencias) {
+      await firestoreService.createAsistencia(a);
+      created++;
+    }
+    for (final ot in batch.solicitudesExtra) {
+      await firestoreService.crearSolicitudTiempoExtra(ot);
+    }
+    notifyListeners();
+    return (
+      registrosCreados: created,
+      normales: batch.normales,
+      retardos: batch.retardos,
+      auditorias: batch.auditorias,
+      tiemposExtra: batch.tiemposExtra,
+    );
+  }
+
   Future<void> toggleTheme() async {
     await setDuskTheme(!_isDuskTheme);
   }
@@ -1356,6 +1644,8 @@ class AppProvider extends ChangeNotifier {
     _alertasSub?.cancel();
     _catalogosSub?.cancel();
     _configNotifSub?.cancel();
+    _eventNotasSub?.cancel();
+    _tiempoExtraSub?.cancel();
     super.dispose();
   }
 }

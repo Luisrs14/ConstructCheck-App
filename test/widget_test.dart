@@ -3,12 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:constructcheck/data/demo_catalog_seed.dart';
+import 'package:constructcheck/data/test_scenario_seed.dart';
 import 'package:constructcheck/models/activo_model.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/catalogos_operacion_model.dart';
 import 'package:constructcheck/models/config_notificaciones_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
+import 'package:constructcheck/models/eventualidad_nota_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
+import 'package:constructcheck/models/solicitud_tiempo_extra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
 import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
@@ -739,4 +742,88 @@ void main() {
     expect(restored.horaResumen, '18:30');
     expect(restored.incluirFaltasSalida, isFalse);
   });
+
+  test(
+    'Test scenario generates 3 distinct Obras with 7 workers + 1 Supervisor each and realistic random Check-In/Out',
+    () {
+      final obras = buildTestScenarioObras();
+      final empleados = buildTestScenarioEmpleados();
+
+      expect(obras.length, 3);
+      expect(empleados.length, 24);
+      for (final obra in obras) {
+        final byObra = empleados.where((e) => e.obraId == obra.id).toList();
+        expect(byObra.length, 8);
+        expect(
+          byObra.where((e) => e.puesto == 'Supervisor de Obra').length,
+          1,
+        );
+      }
+
+      final targetDay = DateTime(2026, 12, 22);
+      final sim = buildRandomAttendanceForDate(
+        targetDate: targetDay,
+        empleados: empleados,
+        obras: obras,
+        random: math.Random(42),
+      );
+
+      expect(sim.asistencias.length, greaterThanOrEqualTo(24));
+      expect(sim.normales + sim.retardos, 24);
+      expect(sim.normales, greaterThan(sim.retardos));
+      expect(
+        sim.asistencias.every(
+          (a) =>
+              a.timestamp.year == 2026 &&
+              a.timestamp.month == 12 &&
+              a.timestamp.day == 22,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'EventualidadNotaModel and SolicitudTiempoExtraModel serialize cleanly',
+    () {
+      final nota = EventualidadNotaModel(
+        eventualidadId: 'retardo_abc',
+        obraId: 'obra_01',
+        empleadoId: 'emp_01',
+        empleadoNombre: 'Carlos Mendoza Ruiz',
+        fechaIso: '2026-12-28',
+        tipo: 'Retardo +18 min',
+        descartada: false,
+        comentarioSupervisor: 'Tráfico en acceso norte',
+        comentarioAdmin: 'Justificado',
+        actualizadoEn: DateTime(2026, 12, 28, 9, 0),
+      );
+      final restoredNota =
+          EventualidadNotaModel.fromMap('retardo_abc', nota.toMap());
+      expect(restoredNota.comentarioSupervisor, 'Tráfico en acceso norte');
+      expect(restoredNota.comentarioAdmin, 'Justificado');
+      expect(restoredNota.descartada, isFalse);
+
+      final extra = SolicitudTiempoExtraModel(
+        id: 'te_01',
+        obraId: 'obra_01',
+        empleadoId: 'emp_01',
+        empleadoNombre: 'Carlos Mendoza Ruiz',
+        fechaClave: '2026-12-28',
+        origen: 'DETECTADO_SALIDA_TARDIA',
+        horaSalidaEsperada: '17:00',
+        horaSalidaReal: '19:30',
+        horasExtra: 2.5,
+        estado: 'PENDIENTE_ADMIN',
+        comentarioSupervisor: 'Colado de losa de emergencia',
+        creadoEn: DateTime(2026, 12, 28, 19, 31),
+        actualizadoEn: DateTime(2026, 12, 28, 19, 35),
+      );
+      final restoredExtra =
+          SolicitudTiempoExtraModel.fromMap('te_01', extra.toMap());
+      expect(restoredExtra.horasExtra, 2.5);
+      expect(restoredExtra.pendienteAdmin, isTrue);
+      expect(restoredExtra.comentarioSupervisor, 'Colado de losa de emergencia');
+    },
+  );
 }

@@ -1323,6 +1323,142 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     );
   }
 
+  Future<void> _openSupervisorEventualidadCommentDialog({
+    required AppProvider provider,
+    required String eventualidadId,
+    required String obraId,
+    required String empleadoId,
+    required String empleadoNombre,
+    required String fecha,
+    required String resumen,
+    String? currentComment,
+  }) async {
+    final ctrl = TextEditingController(text: currentComment ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enviar comentario al Admin'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              resumen,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'Escribe tu nota para el Administrador...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    final txt = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && txt.isNotEmpty) {
+      await provider.guardarComentarioEventualidad(
+        eventualidadId: eventualidadId,
+        obraId: obraId,
+        empleadoId: empleadoId,
+        empleadoNombre: empleadoNombre,
+        fechaIso: fecha,
+        tipo: resumen,
+        comentario: txt,
+        esSupervisor: true,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Comentario enviado al Administrador.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openSupervisorOvertimeReviewDialog({
+    required AppProvider provider,
+    required String solicitudId,
+    required String empleadoNombre,
+    required double horasExtra,
+    required String fechaClave,
+  }) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Revisar Tiempo Extra'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$empleadoNombre · +${horasExtra.toStringAsFixed(1)} h ($fechaClave)',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'Motivo o validación del trabajo realizado...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Enviar a Admin'),
+          ),
+        ],
+      ),
+    );
+    final txt = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true) {
+      await provider.revisarTiempoExtraSupervisor(
+        solicitudId: solicitudId,
+        comentarioSupervisor:
+            txt.isEmpty ? 'Validado en campo por Supervisor.' : txt,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tiempo extra enviado a aprobación del Administrador.'),
+          ),
+        );
+      }
+    }
+  }
+
   Widget _buildAsistenciasSection(
     AppProvider provider,
     List<EmpleadoModel> trabajadores,
@@ -1336,14 +1472,258 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
       fallbackObra: provider.activeObra,
     );
 
+    final obra = provider.activeObra;
+    final selectedDateKey =
+        DateFormat('yyyy-MM-dd').format(_selectedAttendanceDate);
+
+    int parseMin(String hhmm, int fallback) {
+      final p = hhmm.split(':');
+      if (p.length < 2) return fallback;
+      final h = int.tryParse(p[0].trim());
+      final m = int.tryParse(p[1].trim());
+      return (h == null || m == null) ? fallback : h * 60 + m;
+    }
+
+    final pendingOvertime = provider.solicitudesTiempoExtra
+        .where((s) => s.obraId == obra.id && s.pendienteSupervisor)
+        .toList();
+
+    final List<({
+      String id,
+      String empleadoId,
+      String empleadoNombre,
+      String resumen,
+    })> dayEventualities = [];
+    final schedIn = parseMin(obra.horaEntrada, 8 * 60);
+
+    for (final a in provider.asistenciasObraActiva) {
+      final dKey = DateFormat('yyyy-MM-dd').format(a.timestamp);
+      if (dKey != selectedDateKey) continue;
+      if (a.esEntrada && !a.esTiempoExtra) {
+        final actual = a.timestamp.hour * 60 + a.timestamp.minute;
+        if (actual > schedIn + obra.toleranciaDespuesMinutos) {
+          dayEventualities.add((
+            id: 'retardo_${a.id}',
+            empleadoId: a.empleadoId,
+            empleadoNombre: a.empleadoNombre,
+            resumen:
+                '${a.empleadoNombre} · Retardo +${actual - schedIn} min (${DateFormat('HH:mm').format(a.timestamp)})',
+          ));
+        } else if (actual < schedIn - obra.toleranciaAntesMinutos) {
+          dayEventualities.add((
+            id: 'anticipada_${a.id}',
+            empleadoId: a.empleadoId,
+            empleadoNombre: a.empleadoNombre,
+            resumen:
+                '${a.empleadoNombre} · Entrada anticipada -${schedIn - actual} min (${DateFormat('HH:mm').format(a.timestamp)})',
+          ));
+        }
+      }
+      if (a.requiereAuditoria) {
+        dayEventualities.add((
+          id: 'audit_${a.id}',
+          empleadoId: a.empleadoId,
+          empleadoNombre: a.empleadoNombre,
+          resumen: '${a.empleadoNombre} · Contingencia 60s',
+        ));
+      }
+    }
+
     return KeyedSubtree(
       key: const ValueKey('supervisor_asistencias'),
-      child: AttendanceStatusBoard(
-        selectedDate: _selectedAttendanceDate,
-        onDateChanged: (d) => setState(() => _selectedAttendanceDate = d),
-        rows: rows,
-        showObraName: false,
-        isAdmin: false,
+      child: Column(
+        children: [
+          AttendanceStatusBoard(
+            selectedDate: _selectedAttendanceDate,
+            onDateChanged: (d) => setState(() => _selectedAttendanceDate = d),
+            rows: rows,
+            showObraName: false,
+            isAdmin: false,
+          ),
+          if (pendingOvertime.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            BsCard(
+              header: Row(
+                children: [
+                  Icon(Icons.more_time_rounded,
+                      size: 18, color: AppTheme.bsWarning),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Tiempo Extra por Revisar',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  BsBadge(
+                    text: '${pendingOvertime.length}',
+                    variant: BsVariant.warning,
+                  ),
+                ],
+              ),
+              body: Column(
+                children: [
+                  for (final s in pendingOvertime)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${s.empleadoNombre} · +${s.horasExtra.toStringAsFixed(1)} h',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${s.fechaClave} · ${s.origen == 'DETECTADO_SALIDA_TARDIA' ? 'Salida tardía detectada' : 'Check-in extra'}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              minimumSize: const Size(0, 36),
+                            ),
+                            onPressed: () =>
+                                _openSupervisorOvertimeReviewDialog(
+                              provider: provider,
+                              solicitudId: s.id,
+                              empleadoNombre: s.empleadoNombre,
+                              horasExtra: s.horasExtra,
+                              fechaClave: s.fechaClave,
+                            ),
+                            child: const Text(
+                              'Revisar',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          if (dayEventualities.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            BsCard(
+              header: Row(
+                children: [
+                  Icon(Icons.comment_outlined,
+                      size: 18, color: AppTheme.bsAccent),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Eventualidades del día',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  BsBadge(
+                    text: '${dayEventualities.length}',
+                    variant: BsVariant.info,
+                  ),
+                ],
+              ),
+              body: Column(
+                children: [
+                  for (final ev in dayEventualities) ...[
+                    Builder(
+                      builder: (context) {
+                        final nota = provider.notaForEventualidad(ev.id);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppTheme.borderSubtle),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      ev.resumen,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                    if (nota?.comentarioSupervisor != null &&
+                                        nota!.comentarioSupervisor!
+                                            .isNotEmpty) ...[
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        'Tu nota: ${nota.comentarioSupervisor}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppTheme.bsAccent,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  minimumSize: const Size(0, 34),
+                                ),
+                                onPressed: () =>
+                                    _openSupervisorEventualidadCommentDialog(
+                                  provider: provider,
+                                  eventualidadId: ev.id,
+                                  obraId: obra.id,
+                                  empleadoId: ev.empleadoId,
+                                  empleadoNombre: ev.empleadoNombre,
+                                  fecha: selectedDateKey,
+                                  resumen: ev.resumen,
+                                  currentComment: nota?.comentarioSupervisor,
+                                ),
+                                child: Text(
+                                  nota?.comentarioSupervisor != null
+                                      ? 'Editar nota'
+                                      : 'Comentar',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

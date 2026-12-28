@@ -639,8 +639,8 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
               id: 'gas_${g.id}',
               fecha: g.fecha,
               badge: g.tipoGasto == 'PETICION_DINERO'
-                  ? 'Petición dinero'
-                  : 'Ticket compra',
+                  ? 'Requisición'
+                  : 'Comprobante',
               variant: g.estado == 'Aprobado' || g.estado == 'Reembolsado'
                   ? BsVariant.success
                   : BsVariant.warning,
@@ -731,7 +731,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                           if (showMoneyForm) showEventForm = false;
                         }),
                         icon: const Icon(Icons.receipt_long_outlined, size: 16),
-                        label: const Text('Pedir dinero / Ticket'),
+                        label: const Text('Requisición / Comprobación'),
                       ),
                     ],
                   ),
@@ -852,7 +852,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Petición de dinero o ticket de refacción',
+                            'Requisición de fondos / Comprobación de gasto',
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,
@@ -864,11 +864,11 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                             segments: const [
                               ButtonSegment(
                                 value: 'PETICION_DINERO',
-                                label: Text('Pedir dinero'),
+                                label: Text('Requisición'),
                               ),
                               ButtonSegment(
                                 value: 'TICKET_COMPRA',
-                                label: Text('Ya compré (Ticket)'),
+                                label: Text('Comprobación'),
                               ),
                             ],
                             selected: {tipoGasto},
@@ -890,7 +890,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                               decimal: true,
                             ),
                             decoration: const InputDecoration(
-                              labelText: 'Monto estimado / pagado (MXN)',
+                              labelText: 'Importe (MXN)',
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -900,7 +900,7 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                                 context: ctx,
                                 isScrollControlled: true,
                                 builder: (_) => const QuickPhotoSheet(
-                                  title: 'Foto de ticket o evidencia',
+                                  title: 'Comprobante o cotización',
                                   preferBackCamera: true,
                                 ),
                               );
@@ -911,8 +911,8 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                             icon: const Icon(Icons.camera_alt_outlined, size: 17),
                             label: Text(
                               ticketFoto == null
-                                  ? 'Adjuntar foto (opcional)'
-                                  : 'Foto adjuntada ✓',
+                                  ? 'Adjuntar soporte (opcional)'
+                                  : 'Soporte adjuntado ✓',
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -930,8 +930,8 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                                     await provider.registrarEventoActivo(
                                       activo: activo,
                                       tipo: tipoGasto == 'PETICION_DINERO'
-                                          ? 'Petición de Dinero'
-                                          : 'Ticket de Compra',
+                                          ? 'Requisición de Fondos'
+                                          : 'Comprobación de Gasto',
                                       descripcion: conceptoCtrl.text.trim(),
                                       montoSolicitud: monto,
                                       tipoGasto: tipoGasto,
@@ -949,8 +949,8 @@ class _AdminActivosScreenState extends State<AdminActivosScreen> {
                               saving
                                   ? 'Enviando…'
                                   : (tipoGasto == 'PETICION_DINERO'
-                                      ? 'Enviar petición al Admin'
-                                      : 'Subir ticket vinculado'),
+                                      ? 'Enviar requisición'
+                                      : 'Registrar comprobante'),
                             ),
                           ),
                         ],

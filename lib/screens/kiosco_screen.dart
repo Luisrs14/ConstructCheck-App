@@ -254,6 +254,10 @@ class _KioscoScreenState extends State<KioscoScreen> {
                         empleado: linkedWorker,
                         lastAsistencia:
                             provider.getLastAsistenciaToday(linkedWorker.id),
+                        completedRegularShift: provider
+                            .hasCompletedRegularShiftToday(linkedWorker.id),
+                        hasOpenOvertime:
+                            provider.hasOpenOvertimeToday(linkedWorker.id),
                         onTap: () {
                           FocusManager.instance.primaryFocus?.unfocus();
                           context.push('/kiosco/escaner/${linkedWorker.id}');
@@ -450,6 +454,9 @@ class _KioscoScreenState extends State<KioscoScreen> {
                   child: _WorkerCarouselCard(
                     empleado: worker,
                     lastAsistencia: lastCheck,
+                    completedRegularShift:
+                        provider.hasCompletedRegularShiftToday(worker.id),
+                    hasOpenOvertime: provider.hasOpenOvertimeToday(worker.id),
                     onBindPhone: () =>
                         _confirmBindPersonalPhone(context, provider, worker),
                     onTap: () {
@@ -566,12 +573,16 @@ class _ViewToggleBtn extends StatelessWidget {
 class _WorkerCarouselCard extends StatelessWidget {
   final EmpleadoModel empleado;
   final AsistenciaModel? lastAsistencia;
+  final bool completedRegularShift;
+  final bool hasOpenOvertime;
   final VoidCallback onTap;
   final VoidCallback? onBindPhone;
 
   const _WorkerCarouselCard({
     required this.empleado,
     required this.lastAsistencia,
+    this.completedRegularShift = false,
+    this.hasOpenOvertime = false,
     required this.onTap,
     this.onBindPhone,
   });
@@ -583,9 +594,13 @@ class _WorkerCarouselCard extends StatelessWidget {
     final isEntrada = lastAsistencia?.esEntrada ?? false;
     final nextAction = !hasCheck
         ? 'Registrar Entrada'
-        : isEntrada
-            ? 'Registrar Salida'
-            : 'Registrar Entrada';
+        : hasOpenOvertime
+            ? 'Salida Tiempo Extra'
+            : completedRegularShift
+                ? 'Entrada Tiempo Extra'
+                : isEntrada
+                    ? 'Registrar Salida'
+                    : 'Registrar Entrada';
 
     Widget avatar;
     if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
@@ -645,30 +660,43 @@ class _WorkerCarouselCard extends StatelessWidget {
             BsBadge(
               text: !hasCheck
                   ? 'Sin registro hoy'
-                  : '${lastAsistencia!.tipo} · ${timeFormat.format(lastAsistencia!.timestamp)}',
+                  : '${lastAsistencia!.tipo}${lastAsistencia!.esTiempoExtra ? ' TE' : ''} · ${timeFormat.format(lastAsistencia!.timestamp)}',
               variant: !hasCheck
                   ? BsVariant.secondary
-                  : isEntrada
-                      ? BsVariant.success
-                      : BsVariant.warning,
+                  : lastAsistencia!.esTiempoExtra
+                      ? BsVariant.info
+                      : isEntrada
+                          ? BsVariant.success
+                          : BsVariant.warning,
               icon: !hasCheck
                   ? Icons.schedule_rounded
-                  : isEntrada
-                      ? Icons.login_rounded
-                      : Icons.logout_rounded,
+                  : lastAsistencia!.esTiempoExtra
+                      ? Icons.more_time_rounded
+                      : isEntrada
+                          ? Icons.login_rounded
+                          : Icons.logout_rounded,
             ),
             const Spacer(),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.bsAccent,
-                foregroundColor: AppTheme.bsAccentInk,
+                backgroundColor: completedRegularShift
+                    ? const Color(0xFF0E7490)
+                    : AppTheme.bsAccent,
+                foregroundColor: completedRegularShift
+                    ? Colors.white
+                    : AppTheme.bsAccentInk,
                 minimumSize: const Size(double.infinity, 50),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(13),
                 ),
               ),
               onPressed: onTap,
-              icon: const Icon(Icons.face_retouching_natural_rounded, size: 20),
+              icon: Icon(
+                completedRegularShift
+                    ? Icons.more_time_rounded
+                    : Icons.face_retouching_natural_rounded,
+                size: 20,
+              ),
               label: Text(nextAction),
             ),
             if (onBindPhone != null) ...[

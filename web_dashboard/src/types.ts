@@ -278,6 +278,47 @@ export interface Asistencia {
   estadoAuditoria?: string;
   motivoExcepcion?: string;
   origenDispositivo?: 'PERSONAL' | 'KIOSCO';
+  esTiempoExtra?: boolean;
+}
+
+export interface EventualidadNota {
+  eventualidadId: string;
+  empleadoId?: string;
+  empleadoNombre?: string;
+  obraId?: string;
+  tipo?: string;
+  fechaIso?: string;
+  comentarioSupervisor?: string;
+  comentarioAdmin?: string;
+  descartada?: boolean;
+  actualizadoPor?: string;
+  actualizadoEn: Date;
+}
+
+export type EstadoTiempoExtra =
+  | 'PENDIENTE_SUPERVISOR'
+  | 'PENDIENTE_ADMIN'
+  | 'APROBADO'
+  | 'RECHAZADO';
+
+export interface SolicitudTiempoExtra {
+  id: string;
+  empleadoId: string;
+  empleadoNombre: string;
+  obraId: string;
+  fechaClave: string;
+  horasExtra: number;
+  origen: 'EXPLICITO' | 'DETECTADO_SALIDA_TARDIA';
+  estado: EstadoTiempoExtra;
+  comentarioSupervisor?: string;
+  comentarioAdmin?: string;
+  revisadoPorSupervisor?: string;
+  resueltoPorAdmin?: string;
+  horaSalidaEsperada?: string;
+  horaSalidaReal?: string;
+  asistenciaId?: string;
+  creadoEn: Date;
+  actualizadoEn: Date;
 }
 
 export interface EnrichedAsistencia extends Asistencia {

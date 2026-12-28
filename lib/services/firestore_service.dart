@@ -8,9 +8,11 @@ import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
 import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
+import '../models/eventualidad_nota_model.dart';
 import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
 import '../models/solicitud_cambio_model.dart';
+import '../models/solicitud_tiempo_extra_model.dart';
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -35,6 +37,10 @@ class FirestoreService {
       _db.collection('alertas_admin');
   CollectionReference<Map<String, dynamic>> get _configNotifRef =>
       _db.collection('config_notificaciones');
+  CollectionReference<Map<String, dynamic>> get _eventualidadesNotasRef =>
+      _db.collection('eventualidades_notas');
+  CollectionReference<Map<String, dynamic>> get _solicitudesTiempoExtraRef =>
+      _db.collection('solicitudes_tiempo_extra');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -577,6 +583,81 @@ class FirestoreService {
       _configNotifRef
           .doc('admin')
           .set(config.toMap(actualizadoPor: actualizadoPor)),
+    );
+  }
+
+  // -------------------- EVENTUALIDADES NOTAS (SUPERVISOR <-> ADMIN) --------------------
+
+  Stream<List<EventualidadNotaModel>> watchEventualidadesNotas() {
+    return _eventualidadesNotasRef.snapshots().map((snap) {
+      return snap.docs
+          .map((d) => EventualidadNotaModel.fromMap(d.id, d.data()))
+          .toList();
+    });
+  }
+
+  Future<void> saveEventualidadNota(
+    EventualidadNotaModel nota, {
+    bool forSupervisorOnly = false,
+  }) async {
+    await _offlineSafeWrite(
+      _eventualidadesNotasRef
+          .doc(nota.eventualidadId)
+          .set(nota.toMap(forSupervisorOnly: forSupervisorOnly), SetOptions(merge: true)),
+    );
+  }
+
+  // -------------------- TIEMPO EXTRA (DETECCIÓN + SUPERVISOR -> ADMIN) --------------------
+
+  Stream<List<SolicitudTiempoExtraModel>> watchSolicitudesTiempoExtra() {
+    return _solicitudesTiempoExtraRef.snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => SolicitudTiempoExtraModel.fromMap(d.id, d.data()))
+          .toList();
+      list.sort((a, b) => b.creadoEn.compareTo(a.creadoEn));
+      return list;
+    });
+  }
+
+  Future<SolicitudTiempoExtraModel> crearSolicitudTiempoExtra(
+    SolicitudTiempoExtraModel sol,
+  ) async {
+    final docRef = sol.id.isEmpty
+        ? _solicitudesTiempoExtraRef.doc()
+        : _solicitudesTiempoExtraRef.doc(sol.id);
+    await _offlineSafeWrite(docRef.set(sol.toMap()));
+    return SolicitudTiempoExtraModel.fromMap(docRef.id, sol.toMap());
+  }
+
+  Future<void> revisarTiempoExtraSupervisor({
+    required String solicitudId,
+    required String comentarioSupervisor,
+    required String revisadoPorSupervisor,
+  }) async {
+    await _offlineSafeWrite(
+      _solicitudesTiempoExtraRef.doc(solicitudId).update({
+        'estado': 'PENDIENTE_ADMIN',
+        'comentarioSupervisor': comentarioSupervisor.trim(),
+        'revisadoPorSupervisor': revisadoPorSupervisor,
+        'actualizadoEn': Timestamp.now(),
+      }),
+    );
+  }
+
+  Future<void> resolverTiempoExtraAdmin({
+    required String solicitudId,
+    required bool aprobar,
+    required String resueltoPorAdmin,
+    String? comentarioAdmin,
+  }) async {
+    await _offlineSafeWrite(
+      _solicitudesTiempoExtraRef.doc(solicitudId).update({
+        'estado': aprobar ? 'APROBADO' : 'RECHAZADO',
+        'resueltoPorAdmin': resueltoPorAdmin,
+        if (comentarioAdmin != null && comentarioAdmin.trim().isNotEmpty)
+          'comentarioAdmin': comentarioAdmin.trim(),
+        'actualizadoEn': Timestamp.now(),
+      }),
     );
   }
 }

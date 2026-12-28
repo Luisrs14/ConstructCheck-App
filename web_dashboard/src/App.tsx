@@ -14,9 +14,12 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
+  Building2,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Construction,
+  DollarSign,
   FolderKanban,
   HardHat,
   LayoutGrid,
@@ -25,6 +28,7 @@ import {
   Menu,
   Moon,
   Receipt,
+  Send,
   SlidersHorizontal,
   Smartphone,
   Sun,
@@ -46,20 +50,27 @@ import {
   type ConfigNotificaciones,
   type DevTicket,
   type Empleado,
+  type EventualidadNota,
   type GastoTicket,
   type MedicionCombustible,
   type Obra,
   type SolicitudCambio,
+  type SolicitudTiempoExtra,
   type TicketComment,
   type TurnoCatalogo,
   type WebUser,
 } from './types';
-import { buildEventualidadesGrupos, enrichAsistencias } from './utils/analytics';
+import {
+  buildEventualidadesGrupos,
+  enrichAsistencias,
+  type EventualidadItem,
+} from './utils/analytics';
 import { LoginView } from './components/LoginView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { AndroidEmulatorView } from './components/AndroidEmulatorView';
 import { AprobacionesView } from './components/AprobacionesView';
 import { DevPortal } from './components/DevPortal';
+import { NominasView } from './components/NominasView';
 import { ObrasGeofenceView } from './components/ObrasGeofenceView';
 import { SprintsStudio } from './components/SprintsStudio';
 import {
@@ -86,6 +97,7 @@ const TAB_TITLE: Record<WebTab, string> = {
   obras: 'Obra',
   aprobaciones: 'Aprobaciones',
   analytics: 'Reportes',
+  nominas: 'Nóminas',
   rh: 'Recursos Humanos',
   activos: 'Activos y Maquinaria',
   gastos: 'Gastos y Tickets',
@@ -131,7 +143,12 @@ export default function App() {
   const [avances, setAvances] = useState<AvanceObra[]>([]);
   const [solicitudes, setSolicitudes] = useState<SolicitudCambio[]>([]);
   const [alertas, setAlertas] = useState<AlertaAdmin[]>([]);
+  const [eventualidadNotas, setEventualidadNotas] = useState<Record<string, EventualidadNota>>({});
+  const [solicitudesTiempoExtra, setSolicitudesTiempoExtra] = useState<SolicitudTiempoExtra[]>([]);
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const alertsWrapRef = useRef<HTMLDivElement | null>(null);
   const [notifTab, setNotifTab] = useState<'eventualidades' | 'activos' | 'config'>('eventualidades');
   const [eventMode, setEventMode] = useState<'day' | 'week'>('day');
   const [configNotif, setConfigNotif] = useState<ConfigNotificaciones>(
@@ -145,6 +162,27 @@ export default function App() {
   const prevUnreadCountRef = useRef<number>(-1);
   const [catalogos, setCatalogos] = useState<CatalogosOperacion>(DEFAULT_CATALOGOS_OPERACION);
   const [modulesPermissionMissing, setModulesPermissionMissing] = useState(false);
+
+  // Close Notifications popover on outside click OR Escape key
+  useEffect(() => {
+    if (!alertsOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (alertsWrapRef.current && !alertsWrapRef.current.contains(e.target as Node)) {
+        setAlertsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAlertsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [alertsOpen]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
@@ -290,6 +328,7 @@ export default function App() {
             motivoExcepcion:
               typeof data.motivoExcepcion === 'string' ? data.motivoExcepcion : undefined,
             origenDispositivo: data.origenDispositivo === 'PERSONAL' ? 'PERSONAL' : 'KIOSCO',
+            esTiempoExtra: Boolean(data.esTiempoExtra ?? false),
           };
         });
         setAsistencias(list);
@@ -594,6 +633,96 @@ export default function App() {
       },
     );
 
+    const unsubEventNotas = onSnapshot(
+      collection(db, 'eventualidades_notas'),
+      (snap) => {
+        const map: Record<string, EventualidadNota> = {};
+        for (const d of snap.docs) {
+          const data = d.data();
+          const id = String(data.eventualidadId ?? d.id);
+          map[id] = {
+            eventualidadId: id,
+            empleadoId: typeof data.empleadoId === 'string' ? data.empleadoId : undefined,
+            empleadoNombre:
+              typeof data.empleadoNombre === 'string' ? data.empleadoNombre : undefined,
+            obraId: typeof data.obraId === 'string' ? data.obraId : undefined,
+            tipo: typeof data.tipo === 'string' ? data.tipo : undefined,
+            fechaIso: typeof data.fechaIso === 'string' ? data.fechaIso : undefined,
+            comentarioSupervisor:
+              typeof data.comentarioSupervisor === 'string'
+                ? data.comentarioSupervisor
+                : undefined,
+            comentarioAdmin:
+              typeof data.comentarioAdmin === 'string' ? data.comentarioAdmin : undefined,
+            descartada: Boolean(data.descartada ?? false),
+            actualizadoPor:
+              typeof data.actualizadoPor === 'string' ? data.actualizadoPor : undefined,
+            actualizadoEn: parseFirestoreDate(data.actualizadoEn),
+          };
+        }
+        setEventualidadNotas(map);
+      },
+      () => {
+        setEventualidadNotas({});
+      },
+    );
+
+    const unsubTiempoExtra = onSnapshot(
+      collection(db, 'solicitudes_tiempo_extra'),
+      (snap) => {
+        const list: SolicitudTiempoExtra[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const rawEst = String(data.estado ?? 'PENDIENTE_SUPERVISOR');
+            const estado: SolicitudTiempoExtra['estado'] =
+              rawEst === 'APROBADO' ||
+              rawEst === 'RECHAZADO' ||
+              rawEst === 'PENDIENTE_ADMIN'
+                ? rawEst
+                : 'PENDIENTE_SUPERVISOR';
+            const origen: SolicitudTiempoExtra['origen'] =
+              data.origen === 'EXPLICITO' ? 'EXPLICITO' : 'DETECTADO_SALIDA_TARDIA';
+            return {
+              id: d.id,
+              empleadoId: String(data.empleadoId ?? ''),
+              empleadoNombre: String(data.empleadoNombre ?? 'Trabajador'),
+              obraId: String(data.obraId ?? 'obra_01'),
+              fechaClave: String(data.fechaClave ?? ''),
+              horasExtra: Number(data.horasExtra ?? 0),
+              origen,
+              estado,
+              comentarioSupervisor:
+                typeof data.comentarioSupervisor === 'string'
+                  ? data.comentarioSupervisor
+                  : undefined,
+              comentarioAdmin:
+                typeof data.comentarioAdmin === 'string' ? data.comentarioAdmin : undefined,
+              revisadoPorSupervisor:
+                typeof data.revisadoPorSupervisor === 'string'
+                  ? data.revisadoPorSupervisor
+                  : undefined,
+              resueltoPorAdmin:
+                typeof data.resueltoPorAdmin === 'string' ? data.resueltoPorAdmin : undefined,
+              horaSalidaEsperada:
+                typeof data.horaSalidaEsperada === 'string'
+                  ? data.horaSalidaEsperada
+                  : undefined,
+              horaSalidaReal:
+                typeof data.horaSalidaReal === 'string' ? data.horaSalidaReal : undefined,
+              asistenciaId:
+                typeof data.asistenciaId === 'string' ? data.asistenciaId : undefined,
+              creadoEn: parseFirestoreDate(data.creadoEn),
+              actualizadoEn: parseFirestoreDate(data.actualizadoEn),
+            };
+          })
+          .sort((a, b) => b.creadoEn.getTime() - a.creadoEn.getTime());
+        setSolicitudesTiempoExtra(list);
+      },
+      () => {
+        setSolicitudesTiempoExtra([]);
+      },
+    );
+
     const unsubCatalogos = onSnapshot(
       doc(db, 'catalogos', 'operacion'),
       (snap) => {
@@ -642,6 +771,8 @@ export default function App() {
       unsubSolicitudes();
       unsubAlertas();
       unsubConfigNotif();
+      unsubEventNotas();
+      unsubTiempoExtra();
       unsubCatalogos();
     };
   }, [user]);
@@ -651,16 +782,90 @@ export default function App() {
     [asistencias, empleados, obras],
   );
 
-  const eventualidadesGrupos = useMemo(
-    () => buildEventualidadesGrupos(enrichedAsistencias, eventMode),
-    [enrichedAsistencias, eventMode],
-  );
+  const eventualidadesGrupos = useMemo(() => {
+    const raw = buildEventualidadesGrupos(enrichedAsistencias, eventMode);
+    return raw
+      .map((g) => {
+        const visibleItems = g.items.filter((ev) => !eventualidadNotas[ev.id]?.descartada);
+        return {
+          ...g,
+          items: visibleItems,
+          retardos: visibleItems.filter((i) => i.tipo === 'RETARDO').length,
+          anticipados: visibleItems.filter((i) => i.tipo === 'ANTICIPADO').length,
+          sinCheckout: visibleItems.filter((i) => i.tipo === 'SIN_CHECKOUT').length,
+          auditorias: visibleItems.filter((i) => i.tipo === 'AUDITORIA_60S').length,
+        };
+      })
+      .filter((g) => g.items.length > 0);
+  }, [enrichedAsistencias, eventMode, eventualidadNotas]);
 
   const totalEventualidadesRecientes = useMemo(
     () =>
       eventualidadesGrupos.slice(0, 1).reduce((acc, g) => acc + g.items.length, 0),
     [eventualidadesGrupos],
   );
+
+  const pendingTiempoExtraCount = useMemo(
+    () =>
+      solicitudesTiempoExtra.filter(
+        (s) => s.estado === 'PENDIENTE_SUPERVISOR' || s.estado === 'PENDIENTE_ADMIN',
+      ).length,
+    [solicitudesTiempoExtra],
+  );
+
+  const handleDismissEventualidad = async (ev: EventualidadItem) => {
+    setEventualidadNotas((prev) => ({
+      ...prev,
+      [ev.id]: {
+        ...(prev[ev.id] ?? { eventualidadId: ev.id, actualizadoEn: new Date() }),
+        descartada: true,
+        actualizadoEn: new Date(),
+      },
+    }));
+    try {
+      await setDoc(
+        doc(db, 'eventualidades_notas', ev.id),
+        {
+          eventualidadId: ev.id,
+          empleadoNombre: ev.empleadoNombre,
+          tipo: ev.tipo,
+          fechaIso: ev.fecha.toISOString(),
+          descartada: true,
+          actualizadoPor: user?.displayName ?? 'Administrador',
+          actualizadoEn: Timestamp.now(),
+        },
+        { merge: true },
+      );
+    } catch {
+      // Ignore transient permission error
+    }
+  };
+
+  const handleSaveEventualidadComment = async (ev: EventualidadItem) => {
+    const text = (commentDrafts[ev.id] ?? '').trim();
+    if (!text) return;
+    setSavingNoteId(ev.id);
+    try {
+      await setDoc(
+        doc(db, 'eventualidades_notas', ev.id),
+        {
+          eventualidadId: ev.id,
+          empleadoNombre: ev.empleadoNombre,
+          tipo: ev.tipo,
+          fechaIso: ev.fecha.toISOString(),
+          comentarioAdmin: text,
+          actualizadoPor: user?.displayName ?? 'Administrador',
+          actualizadoEn: Timestamp.now(),
+        },
+        { merge: true },
+      );
+      setCommentDrafts((prev) => ({ ...prev, [ev.id]: '' }));
+    } catch {
+      // Ignore transient error
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
 
   const openTicketCount = useMemo(
     () => tickets.filter((t) => t.estado !== 'Resuelto').length,
@@ -859,6 +1064,18 @@ export default function App() {
 
           <button
             type="button"
+            className={`nav-item ${activeTab === 'nominas' ? 'active' : ''}`}
+            onClick={() => selectTab('nominas')}
+          >
+            <DollarSign size={18} aria-hidden="true" />
+            <span>Nóminas</span>
+            {pendingTiempoExtraCount > 0 && (
+              <span className="nav-badge">{pendingTiempoExtraCount}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${activeTab === 'rh' ? 'active' : ''}`}
             onClick={() => selectTab('rh')}
           >
@@ -954,24 +1171,28 @@ export default function App() {
             <div className="topbar-title topbar-title-row">
               <h2>{currentTitle}</h2>
               {activeTab === 'obras' && obras.length > 0 && (
-                <select
-                  aria-label="Seleccionar obra activa"
-                  className="input topbar-obra-select"
-                  value={selectedObraId}
-                  onChange={(e) => setSelectedObraId(e.target.value)}
-                >
-                  {obras.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.nombre}
-                    </option>
-                  ))}
-                </select>
+                <div className="topbar-obra-select-wrap">
+                  <Building2 size={14} className="topbar-obra-icon" aria-hidden="true" />
+                  <select
+                    aria-label="Seleccionar obra activa"
+                    className="topbar-obra-select"
+                    value={selectedObraId}
+                    onChange={(e) => setSelectedObraId(e.target.value)}
+                  >
+                    {obras.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={15} className="topbar-obra-chevron" aria-hidden="true" />
+                </div>
               )}
             </div>
           </div>
 
           <div className="topbar-right">
-            <div className="alerts-popover-wrap">
+            <div className="alerts-popover-wrap" ref={alertsWrapRef}>
               <button
                 type="button"
                 className={`theme-toggle-btn ${unreadAlertsCount > 0 || totalEventualidadesRecientes > 0 ? 'alerts-bell-active' : ''}`}
@@ -1064,7 +1285,7 @@ export default function App() {
 
                       {eventualidadesGrupos.length === 0 ? (
                         <div className="alerts-popover-empty cell-muted">
-                          Sin eventualidades de Check-In/Out registradas.
+                          Sin eventualidades pendientes.
                         </div>
                       ) : (
                         <div className="alerts-popover-list">
@@ -1099,13 +1320,72 @@ export default function App() {
                                 )}
                               </div>
                               <div className="event-group-items">
-                                {grupo.items.slice(0, 4).map((ev) => (
-                                  <div key={ev.id} className="event-group-row">
-                                    <span className="cell-strong">{ev.empleadoNombre}</span>
-                                    <span className="cell-muted">{ev.detalle}</span>
-                                  </div>
-                                ))}
-                                {grupo.items.length > 4 && (
+                                {grupo.items.slice(0, 5).map((ev) => {
+                                  const nota = eventualidadNotas[ev.id];
+                                  return (
+                                    <div key={ev.id} className="event-group-row">
+                                      <div className="event-row-top">
+                                        <div>
+                                          <div className="cell-strong">{ev.empleadoNombre}</div>
+                                          <div className="cell-muted">{ev.detalle}</div>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          className="event-dismiss-btn"
+                                          title="Descartar notificación"
+                                          aria-label="Descartar notificación"
+                                          onClick={() => void handleDismissEventualidad(ev)}
+                                        >
+                                          <X size={13} aria-hidden="true" />
+                                        </button>
+                                      </div>
+
+                                      {nota?.comentarioSupervisor && (
+                                        <div className="event-note-chip">
+                                          <strong>Supervisor:</strong> {nota.comentarioSupervisor}
+                                        </div>
+                                      )}
+                                      {nota?.comentarioAdmin && (
+                                        <div className="event-note-chip">
+                                          <strong>Admin:</strong> {nota.comentarioAdmin}
+                                        </div>
+                                      )}
+
+                                      <form
+                                        className="event-comment-bar"
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          void handleSaveEventualidadComment(ev);
+                                        }}
+                                      >
+                                        <input
+                                          type="text"
+                                          className="input event-comment-input"
+                                          placeholder="Comentario…"
+                                          value={commentDrafts[ev.id] ?? ''}
+                                          onChange={(e) =>
+                                            setCommentDrafts((prev) => ({
+                                              ...prev,
+                                              [ev.id]: e.target.value,
+                                            }))
+                                          }
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="event-comment-send"
+                                          aria-label="Guardar comentario"
+                                          disabled={
+                                            savingNoteId === ev.id ||
+                                            !(commentDrafts[ev.id] ?? '').trim()
+                                          }
+                                        >
+                                          <Send size={12} aria-hidden="true" />
+                                        </button>
+                                      </form>
+                                    </div>
+                                  );
+                                })}
+                                {grupo.items.length > 5 && (
                                   <button
                                     type="button"
                                     className="btn-link-subtle"
@@ -1114,7 +1394,7 @@ export default function App() {
                                       selectTab('analytics');
                                     }}
                                   >
-                                    Ver {grupo.items.length - 4} más en Reportes
+                                    Ver {grupo.items.length - 5} más en Reportes
                                   </button>
                                 )}
                               </div>
@@ -1124,49 +1404,49 @@ export default function App() {
                       )}
                     </div>
                   ) : notifTab === 'activos' ? (
-                    alertas.length === 0 ? (
+                    alertas.filter((a) => !a.leida).length === 0 ? (
                       <div className="alerts-popover-empty cell-muted">
-                        Sin anomalías registradas.
+                        Sin anomalías pendientes.
                       </div>
                     ) : (
                       <div className="alerts-popover-list">
-                        {alertas.slice(0, 8).map((al) => (
-                          <div
-                            key={al.id}
-                            className={`alert-feed-item ${al.leida ? 'is-read' : 'is-unread'}`}
-                          >
-                            <div className="alert-feed-top">
-                              <span className="alert-feed-title">
-                                <AlertTriangle size={13} aria-hidden="true" /> {al.titulo}
-                              </span>
-                              <span className="cell-muted num" style={{ fontSize: 11 }}>
-                                {al.fecha.toLocaleDateString('es-MX')}
-                              </span>
-                            </div>
-                            <p className="alert-feed-msg">{al.mensaje}</p>
-                            <div className="alert-feed-actions">
-                              <button
-                                type="button"
-                                className="btn-link-subtle"
-                                onClick={() => {
-                                  setAlertsOpen(false);
-                                  selectTab('activos');
-                                }}
-                              >
-                                Ver en Activos
-                              </button>
-                              {!al.leida && (
+                        {alertas
+                          .filter((a) => !a.leida)
+                          .slice(0, 8)
+                          .map((al) => (
+                            <div key={al.id} className="alert-feed-item is-unread">
+                              <div className="alert-feed-top">
+                                <span className="alert-feed-title">
+                                  <AlertTriangle size={13} aria-hidden="true" /> {al.titulo}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="event-dismiss-btn"
+                                  title="Descartar alerta"
+                                  aria-label="Descartar alerta"
+                                  onClick={() => void markAlertRead(al.id)}
+                                >
+                                  <X size={13} aria-hidden="true" />
+                                </button>
+                              </div>
+                              <p className="alert-feed-msg">{al.mensaje}</p>
+                              <div className="alert-feed-actions">
                                 <button
                                   type="button"
                                   className="btn-link-subtle"
-                                  onClick={() => void markAlertRead(al.id)}
+                                  onClick={() => {
+                                    setAlertsOpen(false);
+                                    selectTab('activos');
+                                  }}
                                 >
-                                  Marcar atendida
+                                  Ver en Activos
                                 </button>
-                              )}
+                                <span className="cell-muted num" style={{ fontSize: 11 }}>
+                                  {al.fecha.toLocaleDateString('es-MX')}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          ))}
                       </div>
                     )
                   ) : (
@@ -1346,6 +1626,7 @@ export default function App() {
               gastos={gastos}
               avances={avances}
               pendingSolicitudes={pendingSolicitudesCount}
+              pendingTiempoExtra={pendingTiempoExtraCount}
               openTickets={openTicketCount}
               onNavigate={selectTab}
             />
@@ -1369,6 +1650,14 @@ export default function App() {
               obras={obras}
               empleados={empleados}
               enrichedAsistencias={enrichedAsistencias}
+            />
+          ) : activeTab === 'nominas' ? (
+            <NominasView
+              user={user}
+              obras={obras}
+              empleados={empleados}
+              asistencias={asistencias}
+              solicitudesTiempoExtra={solicitudesTiempoExtra}
             />
           ) : activeTab === 'rh' ? (
             <RhModuleView

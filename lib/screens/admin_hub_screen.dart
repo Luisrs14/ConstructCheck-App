@@ -23,6 +23,8 @@ class AdminHubScreen extends StatelessWidget {
   void _openNotificationsSheet(BuildContext context) {
     String mode = 'day'; // 'day' | 'week'
     int tab = 0; // 0 = Eventualidades, 1 = Configurar
+    final Map<String, TextEditingController> commentCtrls = {};
+    final Set<String> savingIds = {};
 
     showModalBottomSheet<void>(
       context: context,
@@ -39,9 +41,29 @@ class AdminHubScreen extends StatelessWidget {
           final todayKey = DateFormat('yyyy-MM-dd').format(now);
 
           // Group check-in/out eventualities by Day or Week
-          final Map<String, ({String label, List<String> lines})> groups = {};
-          final Map<String, ({bool hasIn, bool hasOut, DateTime? inTime, String nombre})>
-              workerDay = {};
+          final Map<
+              String,
+              ({
+                String label,
+                List<({
+                  String id,
+                  String obraId,
+                  String empleadoId,
+                  String empleadoNombre,
+                  String fecha,
+                  String resumen,
+                })> items
+              })> groups = {};
+          final Map<
+              String,
+              ({
+                bool hasIn,
+                bool hasOut,
+                DateTime? inTime,
+                String nombre,
+                String empleadoId,
+                String obraId,
+              })> workerDay = {};
 
           int parseMin(String hhmm, int fallback) {
             final p = hhmm.split(':');
@@ -71,40 +93,78 @@ class AdminHubScreen extends StatelessWidget {
             );
           }
 
-          void addEvent(DateTime dt, String line) {
+          void addEvent({
+            required String id,
+            required DateTime dt,
+            required String obraId,
+            required String empleadoId,
+            required String empleadoNombre,
+            required String resumen,
+          }) {
+            final nota = provider.notaForEventualidad(id);
+            if (nota?.descartada == true) return;
             final b = bucketFor(dt);
             final cur = groups.putIfAbsent(
               b.key,
-              () => (label: b.label, lines: <String>[]),
+              () => (label: b.label, items: []),
             );
-            cur.lines.add(line);
+            cur.items.add((
+              id: id,
+              obraId: obraId,
+              empleadoId: empleadoId,
+              empleadoNombre: empleadoNombre,
+              fecha: DateFormat('yyyy-MM-dd').format(dt),
+              resumen: resumen,
+            ));
           }
 
           for (final a in provider.asistencias) {
             final dKey = DateFormat('yyyy-MM-dd').format(a.timestamp);
             final wdKey = '${a.empleadoId}_$dKey';
             final prev = workerDay[wdKey] ??
-                (hasIn: false, hasOut: false, inTime: null, nombre: a.empleadoNombre);
+                (
+                  hasIn: false,
+                  hasOut: false,
+                  inTime: null,
+                  nombre: a.empleadoNombre,
+                  empleadoId: a.empleadoId,
+                  obraId: a.obraId,
+                );
             if (a.esEntrada) {
               workerDay[wdKey] = (
                 hasIn: true,
                 hasOut: prev.hasOut,
                 inTime: prev.inTime ?? a.timestamp,
                 nombre: a.empleadoNombre,
+                empleadoId: a.empleadoId,
+                obraId: a.obraId,
               );
-              final obra = provider.getObraById(a.obraId) ?? provider.activeObra;
-              final sched = parseMin(obra.horaEntrada, 8 * 60);
-              final actual = a.timestamp.hour * 60 + a.timestamp.minute;
-              if (actual > sched + obra.toleranciaDespuesMinutos) {
-                addEvent(
-                  a.timestamp,
-                  '${a.empleadoNombre} · Retardo +${actual - sched} min (${DateFormat('HH:mm').format(a.timestamp)})',
-                );
-              } else if (actual < sched - obra.toleranciaAntesMinutos) {
-                addEvent(
-                  a.timestamp,
-                  '${a.empleadoNombre} · Entrada anticipada -${sched - actual} min (${DateFormat('HH:mm').format(a.timestamp)})',
-                );
+              if (!a.esTiempoExtra) {
+                final obra =
+                    provider.getObraById(a.obraId) ?? provider.activeObra;
+                final sched = parseMin(obra.horaEntrada, 8 * 60);
+                final actual = a.timestamp.hour * 60 + a.timestamp.minute;
+                if (actual > sched + obra.toleranciaDespuesMinutos) {
+                  addEvent(
+                    id: 'retardo_${a.id}',
+                    dt: a.timestamp,
+                    obraId: a.obraId,
+                    empleadoId: a.empleadoId,
+                    empleadoNombre: a.empleadoNombre,
+                    resumen:
+                        '${a.empleadoNombre} · Retardo +${actual - sched} min (${DateFormat('HH:mm').format(a.timestamp)})',
+                  );
+                } else if (actual < sched - obra.toleranciaAntesMinutos) {
+                  addEvent(
+                    id: 'anticipada_${a.id}',
+                    dt: a.timestamp,
+                    obraId: a.obraId,
+                    empleadoId: a.empleadoId,
+                    empleadoNombre: a.empleadoNombre,
+                    resumen:
+                        '${a.empleadoNombre} · Entrada anticipada -${sched - actual} min (${DateFormat('HH:mm').format(a.timestamp)})',
+                  );
+                }
               }
             } else {
               workerDay[wdKey] = (
@@ -112,12 +172,19 @@ class AdminHubScreen extends StatelessWidget {
                 hasOut: true,
                 inTime: prev.inTime,
                 nombre: a.empleadoNombre,
+                empleadoId: a.empleadoId,
+                obraId: a.obraId,
               );
             }
             if (a.requiereAuditoria) {
               addEvent(
-                a.timestamp,
-                '${a.empleadoNombre} · Contingencia 60s (${a.estadoAuditoria ?? 'Pendiente'})',
+                id: 'audit_${a.id}',
+                dt: a.timestamp,
+                obraId: a.obraId,
+                empleadoId: a.empleadoId,
+                empleadoNombre: a.empleadoNombre,
+                resumen:
+                    '${a.empleadoNombre} · Contingencia 60s (${a.estadoAuditoria ?? 'Pendiente'})',
               );
             }
           }
@@ -126,23 +193,34 @@ class AdminHubScreen extends StatelessWidget {
             final v = entry.value;
             if (!v.hasIn || v.hasOut || v.inTime == null) continue;
             final dKey = DateFormat('yyyy-MM-dd').format(v.inTime!);
-            if (dKey.compareTo(todayKey) < 0 || (dKey == todayKey && now.hour >= 19)) {
+            if (dKey.compareTo(todayKey) < 0 ||
+                (dKey == todayKey && now.hour >= 19)) {
               addEvent(
-                v.inTime!,
-                '${v.nombre} · Sin registro de salida',
+                id: 'sin_salida_${entry.key}',
+                dt: v.inTime!,
+                obraId: v.obraId,
+                empleadoId: v.empleadoId,
+                empleadoNombre: v.nombre,
+                resumen: '${v.nombre} · Sin registro de salida',
               );
             }
           }
 
-          final sortedKeys = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+          final sortedKeys = groups.keys.toList()
+            ..sort((a, b) => b.compareTo(a));
 
           return DraggableScrollableSheet(
-            initialChildSize: 0.78,
+            initialChildSize: 0.80,
             minChildSize: 0.5,
-            maxChildSize: 0.92,
+            maxChildSize: 0.94,
             expand: false,
             builder: (_, scrollCtrl) => Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                20 + MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
               child: ListView(
                 controller: scrollCtrl,
                 children: [
@@ -189,10 +267,12 @@ class AdminHubScreen extends StatelessWidget {
                         SegmentedButton<String>(
                           segments: const [
                             ButtonSegment(value: 'day', label: Text('Por Día')),
-                            ButtonSegment(value: 'week', label: Text('Por Semana')),
+                            ButtonSegment(
+                                value: 'week', label: Text('Por Semana')),
                           ],
                           selected: {mode},
-                          onSelectionChanged: (s) => setModalState(() => mode = s.first),
+                          onSelectionChanged: (s) =>
+                              setModalState(() => mode = s.first),
                         ),
                       ],
                     ),
@@ -205,7 +285,7 @@ class AdminHubScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          'Sin eventualidades de Check-In/Out registradas.',
+                          'Sin eventualidades pendientes.',
                           style: TextStyle(color: AppTheme.textSecondary),
                         ),
                       )
@@ -223,7 +303,8 @@ class AdminHubScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     groups[k]!.label,
@@ -234,23 +315,161 @@ class AdminHubScreen extends StatelessWidget {
                                     ),
                                   ),
                                   BsBadge(
-                                    text: '${groups[k]!.lines.length}',
+                                    text: '${groups[k]!.items.length}',
                                     variant: BsVariant.warning,
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 6),
-                              for (final line in groups[k]!.lines.take(5))
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 3),
-                                  child: Text(
-                                    '• $line',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                  ),
+                              const SizedBox(height: 8),
+                              for (final ev in groups[k]!.items.take(6)) ...[
+                                Builder(
+                                  builder: (context) {
+                                    final nota =
+                                        provider.notaForEventualidad(ev.id);
+                                    final ctrl = commentCtrls.putIfAbsent(
+                                      ev.id,
+                                      () => TextEditingController(
+                                        text: nota?.comentarioAdmin ?? '',
+                                      ),
+                                    );
+                                    final isSaving = savingIds.contains(ev.id);
+
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(9),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.cardBg,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                            color: AppTheme.borderSubtle),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  ev.resumen,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: AppTheme.textPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                              InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                                onTap: () => provider
+                                                    .descartarEventualidad(
+                                                  ev.id,
+                                                ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.all(2),
+                                                  child: Icon(
+                                                    Icons.close_rounded,
+                                                    size: 16,
+                                                    color:
+                                                        AppTheme.textSecondary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          if (nota?.comentarioSupervisor !=
+                                                  null &&
+                                              nota!.comentarioSupervisor!
+                                                  .isNotEmpty) ...[
+                                            const SizedBox(height: 5),
+                                            Text(
+                                              'Supervisor: ${nota.comentarioSupervisor}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppTheme.bsAccent,
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(height: 6),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: ctrl,
+                                                  style: const TextStyle(
+                                                      fontSize: 12),
+                                                  decoration:
+                                                      const InputDecoration(
+                                                    isDense: true,
+                                                    hintText: 'Comentario...',
+                                                    contentPadding:
+                                                        EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 8,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: isSaving
+                                                    ? const SizedBox(
+                                                        width: 15,
+                                                        height: 15,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                                strokeWidth: 2),
+                                                      )
+                                                    : Icon(
+                                                        Icons.send_rounded,
+                                                        size: 17,
+                                                        color:
+                                                            AppTheme.bsAccent,
+                                                      ),
+                                                onPressed: isSaving
+                                                    ? null
+                                                    : () async {
+                                                        final txt =
+                                                            ctrl.text.trim();
+                                                        if (txt.isEmpty) return;
+                                                        setModalState(() =>
+                                                            savingIds
+                                                                .add(ev.id));
+                                                        await provider
+                                                            .guardarComentarioEventualidad(
+                                                          eventualidadId: ev.id,
+                                                          obraId: ev.obraId,
+                                                          empleadoId:
+                                                              ev.empleadoId,
+                                                          empleadoNombre:
+                                                              ev.empleadoNombre,
+                                                          fechaIso: ev.fecha,
+                                                          tipo: ev.resumen,
+                                                          comentario: txt,
+                                                          esSupervisor: false,
+                                                        );
+                                                        if (ctx.mounted) {
+                                                          setModalState(() =>
+                                                              savingIds.remove(
+                                                                  ev.id));
+                                                        }
+                                                      },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 ),
+                              ],
                             ],
                           ),
                         ),
@@ -338,7 +557,11 @@ class AdminHubScreen extends StatelessWidget {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      for (final c in commentCtrls.values) {
+        c.dispose();
+      }
+    });
   }
 
   @override
@@ -427,6 +650,17 @@ class AdminHubScreen extends StatelessWidget {
                           : null,
                       exceptionVariant: BsVariant.danger,
                       onTap: () => context.push('/admin/asistencias'),
+                    ),
+                    const Divider(),
+                    _AdminModuleRow(
+                      icon: Icons.payments_outlined,
+                      title: 'Nóminas y Tiempo Extra',
+                      quietCount: '${provider.solicitudesTiempoExtra.length} TE',
+                      exceptionText: provider.tiempoExtraPendienteAdminCount > 0
+                          ? '${provider.tiempoExtraPendienteAdminCount} revisar'
+                          : null,
+                      exceptionVariant: BsVariant.warning,
+                      onTap: () => context.push('/admin/nominas'),
                     ),
                     const Divider(),
                     _AdminModuleRow(
