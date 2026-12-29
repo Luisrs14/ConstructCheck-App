@@ -29,7 +29,7 @@ class _HomeScreenState extends State<HomeScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final AnimationController _entryController;
 
-  int _selectedProfileIdx = 0; // 0 = Trabajador, 1 = Supervisor, 2 = Admin
+  int _selectedProfileIdx = 0; // 0 = Trabajador, 1 = Supervisor, 2 = Admin, 3 = Dev (solo modo prueba)
   int _profileDirection = 1;
   int _supervisorMethod = 0; // 0 = PIN de obra, 1 = Correo
   int _methodDirection = 1;
@@ -42,11 +42,15 @@ class _HomeScreenState extends State<HomeScreen>
   bool _obscurePassword = true;
   String? _errorMessage;
 
-  UserRole get _selectedProfile => switch (_selectedProfileIdx) {
-        1 => UserRole.supervisor,
-        2 => UserRole.admin,
-        _ => UserRole.kiosco,
-      };
+  UserRole _selectedProfileFor(bool isTestMode) {
+    final safeIdx = !isTestMode && _selectedProfileIdx > 2 ? 0 : _selectedProfileIdx;
+    return switch (safeIdx) {
+      1 => UserRole.supervisor,
+      2 => UserRole.admin,
+      3 => UserRole.dev,
+      _ => UserRole.kiosco,
+    };
+  }
 
   @override
   void initState() {
@@ -147,6 +151,8 @@ class _HomeScreenState extends State<HomeScreen>
       _passwordController.clear();
       if (expectedRole == UserRole.admin) {
         context.go('/admin');
+      } else if (expectedRole == UserRole.dev) {
+        context.go('/dev');
       } else if (expectedRole == UserRole.supervisor) {
         context.go('/supervisor');
       }
@@ -348,23 +354,30 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                       ),
 
-                      // Smooth sliding-pill 3-profile selector
+                      // Smooth sliding-pill profile selector (3 in Production, 4 with Dev in Test Mode)
                       SmoothSegmentedControl(
-                        selectedIndex: _selectedProfileIdx,
+                        selectedIndex: !provider.isTestMode && _selectedProfileIdx > 2
+                            ? 0
+                            : _selectedProfileIdx,
                         onChanged: _selectProfileIndex,
-                        items: const [
-                          SmoothSegmentItem(
+                        items: [
+                          const SmoothSegmentItem(
                             label: 'Trabajador',
                             icon: Icons.badge_outlined,
                           ),
-                          SmoothSegmentItem(
+                          const SmoothSegmentItem(
                             label: 'Supervisor',
                             icon: Icons.engineering_outlined,
                           ),
-                          SmoothSegmentItem(
+                          const SmoothSegmentItem(
                             label: 'Admin',
                             icon: Icons.admin_panel_settings_outlined,
                           ),
+                          if (provider.isTestMode)
+                            const SmoothSegmentItem(
+                              label: 'Dev',
+                              icon: Icons.developer_mode_rounded,
+                            ),
                         ],
                       ),
 
@@ -388,12 +401,13 @@ class _HomeScreenState extends State<HomeScreen>
                       SmoothContentSwitcher(
                         direction: _profileDirection,
                         child: KeyedSubtree(
-                          key: ValueKey(_selectedProfile),
-                          child: switch (_selectedProfile) {
+                          key: ValueKey(_selectedProfileFor(provider.isTestMode)),
+                          child: switch (_selectedProfileFor(provider.isTestMode)) {
                             UserRole.kiosco => _buildTrabajadorCard(provider),
                             UserRole.supervisor =>
                               _buildSupervisorCard(provider),
                             UserRole.admin => _buildAdminCard(provider),
+                            UserRole.dev => _buildDevCard(provider),
                           },
                         ),
                       ),
@@ -806,6 +820,49 @@ class _HomeScreenState extends State<HomeScreen>
                 _editDemoPassword('admin@constructcheck.mx', adminPass),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildDevCard(AppProvider provider) {
+    if (kIsWeb) {
+      return _buildEmulatorQuickRoleCard(
+        icon: Icons.developer_mode_rounded,
+        title: 'Panel Dev (Kanban · PRD · SDLC)',
+        buttonLabel: 'Entrar como Desarrollador',
+        onEnter: () {
+          provider.enterEmulatorRole(UserRole.dev);
+          context.go('/dev');
+        },
+      );
+    }
+
+    final devPass = provider.demoPasswords['dev@constructcheck.mx'];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BsCard(
+          bodyPadding: const EdgeInsets.all(18),
+          body: _buildEmailPasswordFields(
+            hintEmail: 'dev@constructcheck.mx',
+            submitLabel: 'Ingresar como Desarrollador',
+            onSubmit: () => _submitEmailForRole(UserRole.dev),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _DemoCredentialStrip(
+          roleLabel: 'Dev',
+          email: 'dev@constructcheck.mx',
+          password: devPass,
+          onUse: () {
+            _emailController.text = 'dev@constructcheck.mx';
+            if (devPass != null && devPass.isNotEmpty) {
+              _passwordController.text = devPass;
+            }
+          },
+          onEdit: () => _editDemoPassword('dev@constructcheck.mx', devPass),
+        ),
       ],
     );
   }

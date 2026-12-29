@@ -451,6 +451,39 @@ export interface AgentProposal {
   criteriosAceptacion: string;
 }
 
+export type BacklogColumn = 'todo' | 'in_progress' | 'done';
+
+export interface BacklogTask {
+  id: string;
+  code: string;
+  title: string;
+  column: BacklogColumn;
+  isMvp: boolean;
+  module: string;
+  testSteps: string;
+  priorityOrder: number;
+  sprintTag?: string;
+  companyId?: string;
+  updatedAt?: string;
+}
+
+export interface PrdSection {
+  title: string;
+  bullets: string[];
+}
+
+export interface PrdChecklistItem {
+  id: string;
+  done: boolean;
+  label: string;
+}
+
+export interface PrdDocument {
+  raw: string;
+  sections: PrdSection[];
+  checklist: PrdChecklistItem[];
+}
+
 // ==================== CATÁLOGOS MAESTROS DE OPERACIÓN ====================
 
 export interface TurnoCatalogo {

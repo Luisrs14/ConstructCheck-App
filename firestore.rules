@@ -295,6 +295,43 @@ rules_version = '2';
 //    - timezoneOffsetMinutes: number (optional, -720..840)
 //    - platform: string (optional, <= 40)
 //
+// 18. Collection: dev_backlog/{taskId} (Dev Kanban Backlog - Tenant-isolated; Admin/Dev read, Dev-only write)
+//    - companyId: string (optional, immutable once set, 1..100)
+//    - title: string (required, 1..200)
+//    - column: string (required, 'todo' | 'in_progress' | 'done')
+//    - id: string (optional, <= 100)
+//    - code: string (optional, <= 32)
+//    - description: string (optional, <= 2000)
+//    - testStep / prueba: string (optional, <= 1000)
+//    - category / module / area: string (optional, <= 100)
+//    - tag: string (optional, <= 60)
+//    - tags: list (optional, <= 20)
+//    - isMvp / mvp: bool (optional)
+//    - scope: string (optional, <= 40)
+//    - priority: string (<= 40) | number (0..100) (optional)
+//    - order / position: number (optional, -100000..100000)
+//    - sprintId: string (optional, <= 100)
+//    - sdlcPhase: string (optional, <= 80)
+//    - assignee / createdBy / updatedBy: string (optional, <= 150)
+//    - createdAt / creadoEn: timestamp | ISO string (optional, immutable once set)
+//    - updatedAt / actualizadoEn: timestamp | ISO string (optional)
+//    - Capped at <= 30 total keys to prevent schema-flooding DoS
+//
+// 19. Collection: dev_prd/{docId} (Dev Product Requirements Document - Tenant-isolated; Admin/Dev read, Dev-only write)
+//    - companyId: string (optional, immutable once set, 1..100)
+//    - id: string (optional, <= 100)
+//    - title / titulo: string (optional, <= 200)
+//    - version: string (optional, <= 40)
+//    - product / producto: string (optional, <= 300)
+//    - summary / resumen: string (optional, <= 2000)
+//    - content / markdown / body: string (optional, <= 100000)
+//    - sections: list (<= 50) | map (<= 50 keys) (optional)
+//    - criteria / mvpCriteria / acceptanceCriteria / outOfScope / edgeCases: list (optional, <= 100)
+//    - createdBy / updatedBy / actualizadoPor: string (optional, <= 150)
+//    - createdAt / creadoEn: timestamp | ISO string (optional, immutable once set)
+//    - updatedAt / actualizadoEn: timestamp | ISO string (optional)
+//    - Capped at 1..40 total keys to prevent empty docs and schema-flooding DoS
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -926,6 +963,74 @@ service cloud.firestore {
         && isOptionalString(data, 'platform', 40);
     }
 
+    function isValidDevBacklogTask(data) {
+      return data.keys().size() <= 30
+        && hasRequiredFields(data, ['title', 'column'])
+        && isOptionalCompanyId(data)
+        && isRequiredString(data, 'title', 1, 200)
+        && data.column is string
+        && data.column in ['todo', 'in_progress', 'done']
+        && isOptionalString(data, 'id', 100)
+        && isOptionalString(data, 'code', 32)
+        && isOptionalString(data, 'description', 2000)
+        && isOptionalString(data, 'testStep', 1000)
+        && isOptionalString(data, 'prueba', 1000)
+        && isOptionalString(data, 'category', 100)
+        && isOptionalString(data, 'module', 100)
+        && isOptionalString(data, 'area', 100)
+        && isOptionalString(data, 'tag', 60)
+        && isOptionalList(data, 'tags', 20)
+        && isOptionalBool(data, 'isMvp')
+        && isOptionalBool(data, 'mvp')
+        && isOptionalString(data, 'scope', 40)
+        && (isNullOrAbsent(data, 'priority')
+            || (data.priority is string && data.priority.size() <= 40)
+            || (data.priority is number && data.priority >= 0 && data.priority <= 100))
+        && isOptionalNumberInRange(data, 'order', -100000, 100000)
+        && isOptionalNumberInRange(data, 'position', -100000, 100000)
+        && isOptionalString(data, 'sprintId', 100)
+        && isOptionalString(data, 'sdlcPhase', 80)
+        && isOptionalString(data, 'assignee', 150)
+        && isOptionalString(data, 'createdBy', 150)
+        && isOptionalString(data, 'updatedBy', 150)
+        && isOptionalDateField(data, 'createdAt')
+        && isOptionalDateField(data, 'updatedAt')
+        && isOptionalDateField(data, 'creadoEn')
+        && isOptionalDateField(data, 'actualizadoEn');
+    }
+
+    function isValidDevPrdDoc(data) {
+      return data.keys().size() >= 1
+        && data.keys().size() <= 40
+        && isOptionalCompanyId(data)
+        && isOptionalString(data, 'id', 100)
+        && isOptionalString(data, 'title', 200)
+        && isOptionalString(data, 'titulo', 200)
+        && isOptionalString(data, 'version', 40)
+        && isOptionalString(data, 'product', 300)
+        && isOptionalString(data, 'producto', 300)
+        && isOptionalString(data, 'summary', 2000)
+        && isOptionalString(data, 'resumen', 2000)
+        && isOptionalString(data, 'content', 100000)
+        && isOptionalString(data, 'markdown', 100000)
+        && isOptionalString(data, 'body', 100000)
+        && (isNullOrAbsent(data, 'sections')
+            || (data.sections is list && data.sections.size() <= 50)
+            || (data.sections is map && data.sections.keys().size() <= 50))
+        && isOptionalList(data, 'criteria', 100)
+        && isOptionalList(data, 'mvpCriteria', 100)
+        && isOptionalList(data, 'acceptanceCriteria', 100)
+        && isOptionalList(data, 'outOfScope', 100)
+        && isOptionalList(data, 'edgeCases', 100)
+        && isOptionalString(data, 'createdBy', 150)
+        && isOptionalString(data, 'updatedBy', 150)
+        && isOptionalString(data, 'actualizadoPor', 150)
+        && isOptionalDateField(data, 'createdAt')
+        && isOptionalDateField(data, 'updatedAt')
+        && isOptionalDateField(data, 'creadoEn')
+        && isOptionalDateField(data, 'actualizadoEn');
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1274,7 +1379,49 @@ service cloud.firestore {
         && (resource.data.uid == request.auth.uid || isDev());
     }
 
-    // 18. Default Deny Fallback
+    // 18. Dev Backlog Kanban (Tenant-isolated; Admin & Dev read, Dev-only create/update/delete)
+    match /dev_backlog/{taskId} {
+      allow read: if isAdminOrDev()
+        && (resource == null || belongsToUserCompany(resource.data));
+      allow create: if isDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidDevBacklogTask(request.resource.data);
+      allow update: if isDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidDevBacklogTask(request.resource.data)
+        && (!('createdAt' in resource.data)
+            || ('createdAt' in request.resource.data
+                && request.resource.data.createdAt == resource.data.createdAt))
+        && (!('creadoEn' in resource.data)
+            || ('creadoEn' in request.resource.data
+                && request.resource.data.creadoEn == resource.data.creadoEn));
+      allow delete: if isDev() && belongsToUserCompany(resource.data);
+    }
+
+    // 19. Dev PRD (Tenant-isolated; Admin & Dev read, Dev-only create/update/delete)
+    match /dev_prd/{docId} {
+      allow read: if isAdminOrDev()
+        && (resource == null || belongsToUserCompany(resource.data));
+      allow create: if isDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidDevPrdDoc(request.resource.data);
+      allow update: if isDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidDevPrdDoc(request.resource.data)
+        && (!('createdAt' in resource.data)
+            || ('createdAt' in request.resource.data
+                && request.resource.data.createdAt == resource.data.createdAt))
+        && (!('creadoEn' in resource.data)
+            || ('creadoEn' in request.resource.data
+                && request.resource.data.creadoEn == resource.data.creadoEn));
+      allow delete: if isDev() && belongsToUserCompany(resource.data);
+    }
+
+    // 20. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

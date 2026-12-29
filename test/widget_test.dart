@@ -306,13 +306,31 @@ void main() {
         AuthService.resolveRoleForEmail('capataz@constructcheck.mx'),
         UserRole.supervisor,
       );
-      expect(AuthService.resolveRoleForEmail('dev@constructcheck.mx'), isNull);
+      expect(
+        AuthService.resolveRoleForEmail('dev@constructcheck.mx'),
+        UserRole.dev,
+      );
 
-      // Admin trying to sign into Supervisor profile -> rejected
+      // Admin trying to sign into Supervisor or Dev profile -> rejected
       expect(
         AuthService.validateExpectedRole(
           resolvedRole: UserRole.admin,
           expectedRole: UserRole.supervisor,
+        ),
+        isNotNull,
+      );
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.admin,
+          expectedRole: UserRole.dev,
+        ),
+        isNotNull,
+      );
+      // Dev trying to sign into Admin profile -> rejected
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.dev,
+          expectedRole: UserRole.admin,
         ),
         isNotNull,
       );
@@ -329,6 +347,13 @@ void main() {
         AuthService.validateExpectedRole(
           resolvedRole: UserRole.admin,
           expectedRole: UserRole.admin,
+        ),
+        isNull,
+      );
+      expect(
+        AuthService.validateExpectedRole(
+          resolvedRole: UserRole.dev,
+          expectedRole: UserRole.dev,
         ),
         isNull,
       );

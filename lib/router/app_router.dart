@@ -13,6 +13,7 @@ import '../screens/admin_nominas_screen.dart';
 import '../screens/admin_rh_screen.dart';
 import '../screens/admin_screen.dart';
 import '../screens/comprobante_screen.dart';
+import '../screens/dev_panel_screen.dart';
 import '../screens/escaner_screen.dart';
 import '../screens/gastos_tickets_screen.dart';
 import '../screens/home_screen.dart';
@@ -88,6 +89,20 @@ class AppRouter {
             return null;
           }
           if (role != UserRole.supervisor) {
+            return '/';
+          }
+        }
+
+        if (location.startsWith('/dev')) {
+          if (kIsWeb) {
+            if (role != UserRole.dev) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                appProvider.enterEmulatorRole(UserRole.dev);
+              });
+            }
+            return null;
+          }
+          if (role != UserRole.dev) {
             return '/';
           }
         }
@@ -232,6 +247,14 @@ class AppRouter {
           pageBuilder: (context, state) => _smoothPage(
             state: state,
             child: const AdminAvancesScreen(),
+          ),
+        ),
+        GoRoute(
+          path: '/dev',
+          name: 'dev_panel',
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const DevPanelScreen(),
           ),
         ),
       ],

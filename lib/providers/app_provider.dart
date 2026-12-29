@@ -706,6 +706,7 @@ class AppProvider extends ChangeNotifier {
     _currentIdentity = switch (role) {
       UserRole.admin => 'Admin (Emulador)',
       UserRole.supervisor => 'Supervisor (Emulador)',
+      UserRole.dev => 'Dev (Emulador)',
       UserRole.kiosco => 'Trabajador',
     };
     _subscribeFirestoreStreams();

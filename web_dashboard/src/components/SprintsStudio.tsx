@@ -1,54 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
 import {
-  ArrowRightCircle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardCopy,
-  Database,
-  Download,
+  FileText,
+  Flag,
   FolderKanban,
   GitCommitHorizontal,
-  Lightbulb,
-  MoreHorizontal,
+  Layers,
   Plus,
   RefreshCw,
   Rocket,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
-  Wand2,
   X,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, DEFAULT_COMPANY_ID } from '../firebase';
 import type {
-  AgentProposal,
+  BacklogColumn,
+  BacklogTask,
   DevSprint,
+  PrdDocument,
   SdlcStageKey,
-  SprintItem,
-  SprintStatus,
-  StageOwner,
   StageStatus,
-  TicketPriority,
   WebUser,
 } from '../types';
-import {
-  AGENT_PROPOSALS,
-  buildStagesFromRequirements,
-  computeItemProgress,
-  computeSprintProgress,
-  DEV_MODULES,
-  DEV_SPRINTS_FIRESTORE_RULE,
-  INITIAL_SPRINTS,
-  SDLC_STAGE_META,
-} from '../data/sdlcSeed';
+import { computeItemProgress, computeSprintProgress, DEV_MODULES, INITIAL_SPRINTS } from '../data/sdlcSeed';
+import { sanitizeText } from '../utils/security';
 
 interface SprintsStudioProps {
   user: WebUser;
@@ -77,6 +68,14 @@ interface SprintSyncManifest {
   healthScore: number;
   detectedFeatures: DetectedFeature[];
   recentCommits: RecentCommit[];
+  prd?: PrdDocument;
+  backlog?: BacklogTask[];
+  mvpMetrics?: {
+    totalMvp: number;
+    doneMvp: number;
+    remainingMvp: number;
+    mvpPercent: number;
+  };
   aiDigest: {
     resumenEjecutivo: string;
     eficiencia: string;
@@ -86,146 +85,389 @@ interface SprintSyncManifest {
   autoSprints: DevSprint[];
 }
 
-interface AiSprintAudit {
-  sprintId: string;
-  score: number;
-  verdict: string;
-  bullets: string[];
-  appliedChanges: number;
+const LOCAL_BACKLOG_KEY = 'cc_dev_backlog_v3';
+const LOCAL_SPRINTS_KEY = 'cc_dev_sprints_v3';
+const LOCAL_PRD_CHECKS_KEY = 'cc_dev_prd_checks_v3';
+
+const RESUME_SESSION_PROMPT =
+  'Lee PRD.md y BACKLOG.md. Dime en qué quedamos, cuántas tareas faltan para el MVP y propón el siguiente sprint. No programes hasta que yo lo apruebe.';
+
+const FULL_METHODOLOGY_PROMPT = `Quiero que trabajes conmigo como un equipo profesional de software, por etapas. No programes nada hasta que yo apruebe el PRD y el backlog.
+
+Etapa 1. Entrevista: preguntas de a una en lenguaje cotidiano (usuarios, casos incómodos, qué queda fuera).
+Etapa 2. PRD: actualiza PRD.md (para quién es, qué hace cada rol, casos incómodos, «Por ahora no» y «Cómo sé que está lista»).
+Etapa 3. Backlog: actualiza BACKLOG.md con tareas chicas en Por hacer, En curso y Terminado, marcando la LÍNEA DEL MVP.
+Etapa 4. Sprints uno a la vez: toma 2-3 tareas de arriba, anota ideas nuevas al backlog sin interrumpir, entrega pasos de prueba y espera mi aprobación antes de abrir el siguiente sprint.`;
+
+const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
+  {
+    id: 'cc_01',
+    code: 'CC-01',
+    title: 'Motor facial 3D (5 vistas + 4 direcciones aleatorias + contingencia 60 s)',
+    column: 'done',
+    isMvp: true,
+    module: 'Biometría Facial',
+    testSteps: 'Completar Check-In en dispositivo físico y comprobar rechazo de foto plana.',
+    priorityOrder: 1,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_02',
+    code: 'CC-02',
+    title: 'Mapa interactivo embebido para geocerca con pin y ubicación en pantalla completa',
+    column: 'done',
+    isMvp: true,
+    module: 'Geocerca GPS',
+    testSteps: 'Mover pin en mapa, guardar y comprobar cálculo de distancia en Kiosco.',
+    priorityOrder: 2,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_03',
+    code: 'CC-03',
+    title: 'RBAC estricto 1:1 (Trabajador, Supervisor, Admin) + cierre automático de sesión',
+    column: 'done',
+    isMvp: true,
+    module: 'Seguridad / Auth',
+    testSteps: 'Intentar entrar con Admin en Supervisor y confirmar bloqueo automático.',
+    priorityOrder: 3,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_04',
+    code: 'CC-04',
+    title: 'Flujo Supervisor → Admin con comparativo Actual → Propuesto y tiempo extra',
+    column: 'done',
+    isMvp: true,
+    module: 'Aprobaciones',
+    testSteps: 'Enviar cambio desde Supervisor y aprobar desde Admin verificando aplicación.',
+    priorityOrder: 4,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_05',
+    code: 'CC-05',
+    title: 'Panel semáforo de asistencias + Nóminas + exportación Excel 5 hojas',
+    column: 'done',
+    isMvp: true,
+    module: 'Asistencias',
+    testSteps: 'Filtrar asistencias y descargar archivo .xlsx sin métricas biométricas técnicas.',
+    priorityOrder: 5,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_06',
+    code: 'CC-06',
+    title: 'Suite operativa: RH, Activos/combustible, Gastos/tickets y Avances de Obra',
+    column: 'done',
+    isMvp: true,
+    module: 'Operación ERP',
+    testSteps: 'Registrar medición de combustible anómala y comprobar alerta en Admin.',
+    priorityOrder: 6,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_07',
+    code: 'CC-07',
+    title: 'Seguridad OWASP multi-empresa, XSS, idempotencia UTC y fuentes locales',
+    column: 'done',
+    isMvp: true,
+    module: 'Seguridad OWASP',
+    testSteps: 'Ejecutar pruebas unitarias y confirmar 0 source maps y 0 fuentes externas.',
+    priorityOrder: 7,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_08',
+    code: 'CC-08',
+    title: 'Cumplimiento LFPDPPP, consentimiento biométrico, eliminar cuenta y Licencia B2B',
+    column: 'done',
+    isMvp: true,
+    module: 'Cumplimiento Legal',
+    testSteps: 'Abrir escáner sin aceptar aviso, confirmar bloqueo y probar Licencia B2B.',
+    priorityOrder: 8,
+    sprintTag: 'Completado',
+  },
+  {
+    id: 'cc_09',
+    code: 'CC-09',
+    title: 'Panel Dev Kanban (3 columnas) + PRD + SDLC en Web y App (Modo Prueba)',
+    column: 'in_progress',
+    isMvp: true,
+    module: 'Panel Dev · Web + App',
+    testSteps: 'Activar Opciones de Prueba en App, entrar como Dev y mover tarjetas en vivo.',
+    priorityOrder: 9,
+    sprintTag: 'Sprint Activo',
+  },
+  {
+    id: 'cc_10',
+    code: 'CC-10',
+    title: 'QA en dispositivo Android físico (4 perfiles + consentimiento + Kanban)',
+    column: 'in_progress',
+    isMvp: true,
+    module: 'QA Campo',
+    testSteps: 'Instalar APK release en Android y recorrer los 4 perfiles antes del siguiente sprint.',
+    priorityOrder: 10,
+    sprintTag: 'Sprint Activo',
+  },
+  {
+    id: 'cc_11',
+    code: 'CC-11',
+    title: 'Crear proyecto Firebase y repositorio comercial limpios (sin rastro de UVM)',
+    column: 'todo',
+    isMvp: true,
+    module: 'Infraestructura',
+    testSteps: 'Verificar applicationId definitivo, dominio propio y cero referencias legadas.',
+    priorityOrder: 11,
+    sprintTag: 'Backlog',
+  },
+  {
+    id: 'cc_12',
+    code: 'CC-12',
+    title: 'Activar Play Integrity, reCAPTCHA v3 (App Check) y desplegar storage.rules',
+    column: 'todo',
+    isMvp: true,
+    module: 'Firebase y Seguridad',
+    testSteps: 'Validar tráfico en modo Monitor y activar Enforce en Firestore/Storage.',
+    priorityOrder: 12,
+    sprintTag: 'Backlog',
+  },
+  {
+    id: 'cc_13',
+    code: 'CC-13',
+    title: 'Completar ficha de Google Play Console (Data Safety, Privacidad y AAB)',
+    column: 'todo',
+    isMvp: true,
+    module: 'Google Play',
+    testSteps: 'Subir AAB firmado a prueba interna y aprobar verificación de Play Console.',
+    priorityOrder: 13,
+    sprintTag: 'Backlog',
+  },
+  {
+    id: 'cc_14',
+    code: 'CC-14',
+    title: 'Notificaciones push nativas FCM en segundo plano para aprobaciones',
+    column: 'todo',
+    isMvp: false,
+    module: 'Notificaciones',
+    testSteps: 'Enviar solicitud desde Supervisor con app cerrada y recibir push en Admin.',
+    priorityOrder: 14,
+    sprintTag: 'Backlog',
+  },
+  {
+    id: 'cc_15',
+    code: 'CC-15',
+    title: 'Onboarding autoguiado para nuevas empresas B2B y gestión de sucursales',
+    column: 'todo',
+    isMvp: false,
+    module: 'Licencias B2B',
+    testSteps: 'Dar de alta empresa de prueba y comprobar aislamiento estricto multi-empresa.',
+    priorityOrder: 15,
+    sprintTag: 'Backlog',
+  },
+  {
+    id: 'cc_16',
+    code: 'CC-16',
+    title: 'Portal de facturación y emisión automática CFDI 4.0 para licencias',
+    column: 'todo',
+    isMvp: false,
+    module: 'Finanzas B2B',
+    testSteps: 'Generar factura de prueba en sandbox con desglose Base + IVA 16%.',
+    priorityOrder: 16,
+    sprintTag: 'Backlog',
+  },
+];
+
+const DEFAULT_PRD_FALLBACK: PrdDocument = {
+  raw: '',
+  sections: [
+    {
+      title: '1. Para quién es',
+      bullets: [
+        'Trabajador en obra: Check-In / Check-Out facial 3D con geocerca GPS en segundos.',
+        'Supervisor de obra: Seguimiento diario en campo y solicitudes enviadas a aprobación.',
+        'Administrador: Aprobaciones, asistencias semáforo, RH, Nóminas, Activos, Gastos y Licencia B2B.',
+        'Dev (Web + Modo Prueba): Gestión por PRD, Backlog Kanban, Sprints uno a la vez y fases SDLC.',
+      ],
+    },
+    {
+      title: '3. Reglas de los casos incómodos',
+      bullets: [
+        'Sin internet: cola offline con llaves de idempotencia (2 min) para evitar duplicados.',
+        'Reloj alterado: marca de tiempo UTC del servidor (serverTimestamp).',
+        'Falla de cámara / foto falsa: reto 3D anti-suplantación + contingencia auditada tras 60 s.',
+        'Supervisor sin permiso directo: todo cambio espera aprobación del Admin con Actual → Propuesto.',
+      ],
+    },
+    {
+      title: '4. Por ahora no (Fuera del MVP)',
+      bullets: [
+        'Huella dactilar del dispositivo (local_auth) y simuladores biométricos en producción.',
+        'Pasarelas o enlaces de compra dentro de la app Android (Google Play Billing).',
+        'Chat libre tipo mensajería instantánea y timbrado CFDI automático ante SAT.',
+      ],
+    },
+  ],
+  checklist: [
+    { id: 'prd_1', done: true, label: 'Check-In/Out facial 3D dentro de geocerca visible en semáforo.' },
+    { id: 'prd_2', done: true, label: 'Cambios del Supervisor pasan por aprobación Admin con Actual → Propuesto.' },
+    { id: 'prd_3', done: true, label: 'Consentimiento LFPDPPP obligatorio antes de cámara + Eliminar cuenta.' },
+    { id: 'prd_4', done: true, label: 'Tablero Kanban + PRD + SDLC sincronizados entre Web y App Dev.' },
+    { id: 'prd_5', done: false, label: 'Proyecto comercial limpio (sin UVM) con App Check y publicación en Play Store.' },
+  ],
+};
+
+const SDLC_PIPELINE = [
+  { key: 'requisitos', step: '01', title: 'Entrevista & PRD', desc: 'Qué hace la app, casos incómodos y qué queda en «Por ahora no».' },
+  { key: 'arquitectura', step: '02', title: 'Backlog & Arquitectura', desc: 'Tareas chicas priorizadas con la LÍNEA DEL MVP marcada.' },
+  { key: 'diseno', step: '03', title: 'Diseño UI', desc: 'Pantallas limpias, Cosmic Light / Dusk y transiciones smooth.' },
+  { key: 'desarrollo', step: '04', title: 'Sprint (1 a la vez)', desc: '2–3 tareas de arriba en En curso; ideas nuevas van al Backlog.' },
+  { key: 'pruebas', step: '05', title: 'Pruebas (QA)', desc: 'Pruebas paso a paso en celular físico + flutter test + build Web.' },
+  { key: 'despliegue', step: '06', title: 'Despliegue & MVP', desc: 'Liberar al usuario real y reordenar el backlog con feedback.' },
+] as const;
+
+const COLUMN_META: Array<{
+  key: BacklogColumn;
+  title: string;
+  subtitle: string;
+  tone: 'todo' | 'progress' | 'done';
+}> = [
+  { key: 'todo', title: 'Por hacer', subtitle: 'Priorizado (lo clave arriba)', tone: 'todo' },
+  { key: 'in_progress', title: 'En curso', subtitle: 'Sprint activo (2–3 tareas)', tone: 'progress' },
+  { key: 'done', title: 'Terminado', subtitle: 'Probado y aprobado', tone: 'done' },
+];
+
+function loadLocalBacklog(): BacklogTask[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_BACKLOG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as BacklogTask[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // fallback
+  }
+  return DEFAULT_BACKLOG_SEED;
 }
 
-const LOCAL_STORAGE_KEY = 'constructcheck_dev_sprints_v2';
-const PRIORITIES: TicketPriority[] = ['Crítica', 'Alta', 'Media', 'Baja'];
-const STORY_POINTS = [1, 2, 3, 5, 8, 13];
-const STAGE_STATUSES: StageStatus[] = ['Pendiente', 'En Progreso', 'Completado', 'Bloqueado'];
-const STAGE_OWNERS: StageOwner[] = ['Luis', 'Antigravity AI', 'Ambos'];
-const SPRINT_STATUSES: SprintStatus[] = ['Planificado', 'Activo', 'Completado'];
+function saveLocalBacklog(tasks: BacklogTask[]) {
+  try {
+    localStorage.setItem(LOCAL_BACKLOG_KEY, JSON.stringify(tasks));
+  } catch {
+    // ignore
+  }
+}
 
 function loadLocalSprints(): DevSprint[] {
   try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) return INITIAL_SPRINTS;
-    const parsed = JSON.parse(raw) as DevSprint[];
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    const raw = localStorage.getItem(LOCAL_SPRINTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DevSprint[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
   } catch {
-    // Fallback to initial seed
+    // fallback
   }
   return INITIAL_SPRINTS;
 }
 
-function saveLocalSprints(sprints: DevSprint[]) {
+function loadLocalPrdChecks(): Record<string, boolean> {
   try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(sprints));
+    const raw = localStorage.getItem(LOCAL_PRD_CHECKS_KEY);
+    if (raw) return JSON.parse(raw) as Record<string, boolean>;
   } catch {
-    // Ignore storage quota errors
+    // ignore
   }
+  return {};
 }
 
-function mergeAutoSprints(current: DevSprint[], autoSprints: DevSprint[]): DevSprint[] {
-  const autoIds = new Set(autoSprints.map((s) => s.id));
-  const legacyIds = new Set(INITIAL_SPRINTS.map((s) => s.id));
-
-  // Keep user-created custom sprints; replace legacy seed sprints with auto-synced sprints
-  const customSprints = current.filter((sp) => !autoIds.has(sp.id) && !legacyIds.has(sp.id));
-
-  const mergedAuto = autoSprints.map((autoSp) => {
-    const existing = current.find((s) => s.id === autoSp.id);
-    if (!existing) return autoSp;
-
-    // Preserve any custom stories the user manually added into an auto-synced sprint
-    const autoItemIds = new Set(autoSp.items.map((it) => it.id));
-    const userAddedItems = existing.items.filter((it) => !autoItemIds.has(it.id));
-
-    return {
-      ...autoSp,
-      items: [...autoSp.items, ...userAddedItems],
-    };
-  });
-
-  return [...mergedAuto, ...customSprints].sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
+function nextStageStatus(current: StageStatus): StageStatus {
+  if (current === 'Pendiente') return 'En Progreso';
+  if (current === 'En Progreso') return 'Completado';
+  return 'Pendiente';
 }
 
 export function SprintsStudio({ user }: SprintsStudioProps) {
+  const [activeTab, setActiveTab] = useState<'kanban' | 'prd' | 'sdlc'>('kanban');
+  const [tasks, setTasks] = useState<BacklogTask[]>(() => loadLocalBacklog());
   const [sprints, setSprints] = useState<DevSprint[]>(() => loadLocalSprints());
-  const [syncMode, setSyncMode] = useState<'firestore' | 'local'>('firestore');
   const [selectedSprintId, setSelectedSprintId] = useState<string>(
-    () => loadLocalSprints().find((s) => s.estado === 'Activo')?.id ?? INITIAL_SPRINTS[1].id,
+    () => loadLocalSprints().find((s) => s.estado === 'Activo')?.id ?? INITIAL_SPRINTS[0].id,
   );
-  const [subView, setSubView] = useState<'board' | 'proposals'>('board');
-
-  // Auto-sync manifest & AI audit state
   const [syncManifest, setSyncManifest] = useState<SprintSyncManifest | null>(null);
   const [syncLoading, setSyncLoading] = useState(false);
-  const [showTechRadar, setShowTechRadar] = useState(false);
-  const [aiAudit, setAiAudit] = useState<AiSprintAudit | null>(null);
-  const autoSyncedOnceRef = useRef(false);
-  const firestoreLoadedRef = useRef(false);
+  const [syncMode, setSyncMode] = useState<'firestore' | 'local'>('firestore');
+  const [prdChecks, setPrdChecks] = useState<Record<string, boolean>>(() => loadLocalPrdChecks());
 
-  // Slide-over drawers (keeps main view spacious and uncluttered)
-  const [drawerItemId, setDrawerItemId] = useState<string | null>(null);
-  const [activeStageKey, setActiveStageKey] = useState<SdlcStageKey>('requisitos');
-  const [stageNoteDraft, setStageNoteDraft] = useState('');
-  const [showNewReqDrawer, setShowNewReqDrawer] = useState(false);
-  const [showNewSprintDrawer, setShowNewSprintDrawer] = useState(false);
+  // Focused modals (smooth centered blur)
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showTestGuide, setShowTestGuide] = useState(false);
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'mvp' | 'post'>('all');
 
-  // Row overflow menu state
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  // New backlog task form
+  const [newTitle, setNewTitle] = useState('');
+  const [newModule, setNewModule] = useState(DEV_MODULES[0]);
+  const [newIsMvp, setNewIsMvp] = useState(false);
+  const [newTestSteps, setNewTestSteps] = useState('');
+  const [newColumn, setNewColumn] = useState<BacklogColumn>('todo');
 
-  // New Requirement Drawer fields
-  const [reqTitle, setReqTitle] = useState('');
-  const [reqModule, setReqModule] = useState(DEV_MODULES[0]);
-  const [reqPriority, setReqPriority] = useState<TicketPriority>('Alta');
-  const [reqPoints, setReqPoints] = useState<number>(5);
-  const [reqSummary, setReqSummary] = useState('');
-  const [reqAcceptance, setReqAcceptance] = useState('');
-
-  // New Sprint Drawer fields
-  const [newSprintName, setNewSprintName] = useState('');
-  const [newSprintGoal, setNewSprintGoal] = useState('');
-  const [newSprintVersion, setNewSprintVersion] = useState('v3.0.0');
-
-  // Feedback / clipboard indicators
+  // Toast / clipboard
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const seededBacklogRef = useRef(false);
 
   const notify = useCallback((msg: string) => {
     setFeedback(msg);
     window.setTimeout(() => {
       setFeedback((curr) => (curr === msg ? null : curr));
-    }, 4000);
+    }, 3500);
   }, []);
 
-  const persistManySprints = useCallback(
-    async (nextList: DevSprint[]) => {
-      setSprints(nextList);
-      saveLocalSprints(nextList);
-      if (syncMode === 'firestore') {
-        try {
-          await Promise.all(
-            nextList.map((sp) => setDoc(doc(db, 'dev_sprints', sp.id), sp)),
-          );
-        } catch {
-          setSyncMode('local');
-        }
+  const copyText = useCallback(
+    async (key: string, text: string, label: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedKey(key);
+        notify(`${label} copiado al portapapeles.`);
+        window.setTimeout(() => {
+          setCopiedKey((curr) => (curr === key ? null : curr));
+        }, 2200);
+      } catch {
+        notify('No se pudo copiar automáticamente.');
       }
     },
-    [syncMode],
+    [notify],
   );
 
-  const fetchSprintSync = useCallback(async (): Promise<SprintSyncManifest | null> => {
+  // Fetch auto-sync manifest generated from PRD.md + BACKLOG.md + Git
+  const fetchSprintSync = useCallback(async () => {
     setSyncLoading(true);
     try {
-      const resp = await fetch(`/sprint-sync.json?t=${Date.now()}`, {
-        cache: 'no-store',
-      });
+      const resp = await fetch(`/sprint-sync.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!resp.ok) return null;
       const data = (await resp.json()) as SprintSyncManifest;
-      if (data && Array.isArray(data.autoSprints)) {
+      if (data) {
         setSyncManifest(data);
+        if (Array.isArray(data.autoSprints) && data.autoSprints.length > 0) {
+          setSprints((prev) => {
+            const autoIds = new Set(data.autoSprints.map((s) => s.id));
+            const custom = prev.filter((s) => !autoIds.has(s.id) && !INITIAL_SPRINTS.some((i) => i.id === s.id));
+            const merged = [...data.autoSprints, ...custom];
+            try {
+              localStorage.setItem(LOCAL_SPRINTS_KEY, JSON.stringify(merged));
+            } catch {
+              // ignore
+            }
+            return merged;
+          });
+          const activeAuto = data.autoSprints.find((s) => s.estado === 'Activo');
+          if (activeAuto) setSelectedSprintId(activeAuto.id);
+        }
         return data;
       }
     } catch {
-      // Optional static manifest; ignore if not yet built
+      // Optional static manifest
     } finally {
       setSyncLoading(false);
     }
@@ -237,1467 +479,1133 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     void fetchSprintSync();
   }, [user.role, fetchSprintSync]);
 
+  // Real-time Firestore sync for `dev_backlog` (shared between Web Dev & Mobile Dev!)
   useEffect(() => {
     if (user.role !== 'dev') return;
-
     const unsub = onSnapshot(
-      collection(db, 'dev_sprints'),
+      collection(db, 'dev_backlog'),
       (snap) => {
         setSyncMode('firestore');
-        firestoreLoadedRef.current = true;
         if (snap.empty) {
-          const seedList = loadLocalSprints();
-          seedList.forEach((sp) => {
-            void setDoc(doc(db, 'dev_sprints', sp.id), sp).catch(() => {
-              setSyncMode('local');
+          if (!seededBacklogRef.current) {
+            seededBacklogRef.current = true;
+            const seed = syncManifest?.backlog?.length ? syncManifest.backlog : loadLocalBacklog();
+            seed.forEach((t) => {
+              void setDoc(doc(db, 'dev_backlog', t.id), {
+                ...t,
+                companyId: DEFAULT_COMPANY_ID,
+                updatedAt: new Date().toISOString(),
+              }).catch(() => setSyncMode('local'));
             });
-          });
+          }
           return;
         }
-        const loaded = snap.docs
-          .map((d) => d.data() as DevSprint)
-          .sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
-        setSprints(loaded);
-        saveLocalSprints(loaded);
+        const loaded: BacklogTask[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const rawCol = String(data.column ?? 'todo');
+            const column: BacklogColumn =
+              rawCol === 'in_progress' || rawCol === 'done' ? rawCol : 'todo';
+            return {
+              id: d.id,
+              code: String(data.code ?? d.id.toUpperCase()),
+              title: String(data.title ?? ''),
+              column,
+              isMvp: Boolean(data.isMvp ?? true),
+              module: String(data.module ?? 'General'),
+              testSteps: String(data.testSteps ?? ''),
+              priorityOrder: Number(data.priorityOrder ?? 99),
+              sprintTag: typeof data.sprintTag === 'string' ? data.sprintTag : undefined,
+              companyId: String(data.companyId ?? DEFAULT_COMPANY_ID),
+              updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+            };
+          })
+          .filter((t) => t.title.trim().length > 0)
+          .sort((a, b) => a.priorityOrder - b.priorityOrder);
+
+        if (loaded.length > 0) {
+          setTasks(loaded);
+          saveLocalBacklog(loaded);
+        }
       },
       () => {
         setSyncMode('local');
-        firestoreLoadedRef.current = true;
-        setSprints(loadLocalSprints());
       },
     );
+    return () => unsub();
+  }, [user.role, syncManifest]);
 
+  // Real-time Firestore sync for `dev_prd/checklist`
+  useEffect(() => {
+    if (user.role !== 'dev') return;
+    const unsub = onSnapshot(
+      doc(db, 'dev_prd', 'checklist'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data && typeof data.checks === 'object' && data.checks !== null) {
+            const next = data.checks as Record<string, boolean>;
+            setPrdChecks(next);
+            try {
+              localStorage.setItem(LOCAL_PRD_CHECKS_KEY, JSON.stringify(next));
+            } catch {
+              // ignore
+            }
+          }
+        }
+      },
+      () => {
+        // local fallback
+      },
+    );
     return () => unsub();
   }, [user.role]);
 
-  // Auto-sync once per session when the repository has newer autoSprints than what is currently loaded
-  useEffect(() => {
-    if (!syncManifest || autoSyncedOnceRef.current || !firestoreLoadedRef.current) return;
-    const latestActive = syncManifest.autoSprints.find((s) => s.estado === 'Activo');
-    const hasLatest = latestActive
-      ? sprints.some(
-          (s) => s.id === latestActive.id && s.versionMeta === latestActive.versionMeta,
-        )
-      : true;
-    const hasLegacyOnly = sprints.every((s) =>
-      INITIAL_SPRINTS.some((seed) => seed.id === s.id),
-    );
-
-    autoSyncedOnceRef.current = true;
-    if (!hasLatest || hasLegacyOnly) {
-      const merged = mergeAutoSprints(sprints, syncManifest.autoSprints);
-      void persistManySprints(merged);
-      if (latestActive) {
-        setSelectedSprintId(latestActive.id);
+  // Persist a single task
+  const saveTask = useCallback(
+    async (task: BacklogTask) => {
+      const updatedTask: BacklogTask = {
+        ...task,
+        companyId: DEFAULT_COMPANY_ID,
+        updatedAt: new Date().toISOString(),
+      };
+      setTasks((prev) => {
+        const exists = prev.some((t) => t.id === updatedTask.id);
+        const next = exists
+          ? prev.map((t) => (t.id === updatedTask.id ? updatedTask : t))
+          : [...prev, updatedTask];
+        const sorted = [...next].sort((a, b) => a.priorityOrder - b.priorityOrder);
+        saveLocalBacklog(sorted);
+        return sorted;
+      });
+      if (syncMode === 'firestore') {
+        try {
+          await setDoc(doc(db, 'dev_backlog', updatedTask.id), updatedTask);
+        } catch {
+          setSyncMode('local');
+        }
       }
-      notify(`Sprints auto-actualizados con ${syncManifest.shortVersion} (App + Web).`);
+    },
+    [syncMode],
+  );
+
+  const removeTask = useCallback(
+    async (taskId: string) => {
+      setTasks((prev) => {
+        const next = prev.filter((t) => t.id !== taskId);
+        saveLocalBacklog(next);
+        return next;
+      });
+      setSelectedTaskId((curr) => (curr === taskId ? null : curr));
+      if (syncMode === 'firestore') {
+        try {
+          await deleteDoc(doc(db, 'dev_backlog', taskId));
+        } catch {
+          setSyncMode('local');
+        }
+      }
+      notify('Tarjeta eliminada del backlog.');
+    },
+    [notify, syncMode],
+  );
+
+  const moveTaskColumn = useCallback(
+    async (task: BacklogTask, target: BacklogColumn) => {
+      if (task.column === target) return;
+      const sprintTag =
+        target === 'in_progress'
+          ? 'Sprint Activo'
+          : target === 'done'
+            ? 'Completado'
+            : 'Backlog';
+      await saveTask({ ...task, column: target, sprintTag });
+      const label =
+        target === 'todo' ? 'Por hacer' : target === 'in_progress' ? 'En curso' : 'Terminado';
+      notify(`${task.code} movida a "${label}".`);
+    },
+    [notify, saveTask],
+  );
+
+  const reorderTask = useCallback(
+    async (task: BacklogTask, direction: -1 | 1) => {
+      const sameCol = tasks
+        .filter((t) => t.column === task.column)
+        .sort((a, b) => a.priorityOrder - b.priorityOrder);
+      const idx = sameCol.findIndex((t) => t.id === task.id);
+      const swapIdx = idx + direction;
+      if (idx < 0 || swapIdx < 0 || swapIdx >= sameCol.length) return;
+      const other = sameCol[swapIdx];
+      await Promise.all([
+        saveTask({ ...task, priorityOrder: other.priorityOrder }),
+        saveTask({ ...other, priorityOrder: task.priorityOrder }),
+      ]);
+    },
+    [saveTask, tasks],
+  );
+
+  const handleAddBacklogTask = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = sanitizeText(newTitle, 180);
+    if (!cleanTitle) return;
+    const maxNum = tasks.reduce((acc, t) => {
+      const m = t.code.match(/(\d+)$/);
+      return Math.max(acc, m ? Number(m[1]) : 0);
+    }, 10);
+    const nextCode = `CC-${String(maxNum + 1).padStart(2, '0')}`;
+    const minOrder = tasks.reduce((acc, t) => Math.min(acc, t.priorityOrder), 1);
+    const maxOrder = tasks.reduce((acc, t) => Math.max(acc, t.priorityOrder), 1);
+    const created: BacklogTask = {
+      id: `${nextCode.toLowerCase().replace('-', '_')}_${Date.now().toString(36)}`,
+      code: nextCode,
+      title: cleanTitle,
+      column: newColumn,
+      isMvp: newIsMvp,
+      module: sanitizeText(newModule, 60) || 'App + Web',
+      testSteps:
+        sanitizeText(newTestSteps, 280) ||
+        'Probar el flujo en App y Web y verificar que no haya errores.',
+      priorityOrder: newIsMvp ? Math.max(1, minOrder) : maxOrder + 1,
+      sprintTag:
+        newColumn === 'in_progress'
+          ? 'Sprint Activo'
+          : newColumn === 'done'
+            ? 'Completado'
+            : 'Backlog',
+    };
+    await saveTask(created);
+    setNewTitle('');
+    setNewTestSteps('');
+    setNewIsMvp(false);
+    setNewColumn('todo');
+    setShowAddModal(false);
+    notify(`Idea ${nextCode} anotada en el Backlog.`);
+  };
+
+  const handleSyncFromBacklogFile = async () => {
+    const manifest = await fetchSprintSync();
+    if (!manifest?.backlog?.length) {
+      notify('Sprint-sync actualizado con el estado actual.');
+      return;
     }
-  }, [syncManifest, sprints, persistManySprints, notify]);
+    const existingIds = new Set(tasks.map((t) => t.id));
+    const missing = manifest.backlog.filter((t) => !existingIds.has(t.id));
+    for (const item of missing) {
+      await saveTask(item);
+    }
+    notify(
+      missing.length > 0
+        ? `Sincronizadas ${missing.length} tareas nuevas desde BACKLOG.md.`
+        : `Sincronizado con BACKLOG.md (${manifest.shortVersion} @ ${manifest.commit}).`,
+    );
+  };
 
-  const activeSprint = useMemo(() => {
-    return sprints.find((s) => s.id === selectedSprintId) ?? sprints[sprints.length - 1] ?? null;
-  }, [sprints, selectedSprintId]);
-
-  const drawerItem = useMemo(() => {
-    if (!activeSprint || !drawerItemId) return null;
-    return activeSprint.items.find((i) => i.id === drawerItemId) ?? null;
-  }, [activeSprint, drawerItemId]);
-
-  const persistSprint = async (updated: DevSprint) => {
-    const nextList = sprints.some((s) => s.id === updated.id)
-      ? sprints.map((s) => (s.id === updated.id ? updated : s))
-      : [...sprints, updated];
-    setSprints(nextList);
-    saveLocalSprints(nextList);
-
+  const togglePrdCheck = async (id: string, defaultDone: boolean) => {
+    const currentVal = prdChecks[id] ?? defaultDone;
+    const next = { ...prdChecks, [id]: !currentVal };
+    setPrdChecks(next);
+    try {
+      localStorage.setItem(LOCAL_PRD_CHECKS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
     if (syncMode === 'firestore') {
       try {
-        await setDoc(doc(db, 'dev_sprints', updated.id), updated);
-      } catch {
-        setSyncMode('local');
-      }
-    }
-  };
-
-  const handleManualAutoSync = async () => {
-    const latest = (await fetchSprintSync()) ?? syncManifest;
-    if (!latest) {
-      notify('No se encontró sprint-sync.json. Ejecuta npm run build para generarlo.');
-      return;
-    }
-    const merged = mergeAutoSprints(sprints, latest.autoSprints);
-    await persistManySprints(merged);
-    const activeTarget = latest.autoSprints.find((s) => s.estado === 'Activo') ?? merged[merged.length - 1];
-    if (activeTarget) setSelectedSprintId(activeTarget.id);
-    notify(`Sprints sincronizados con ${latest.appVersion} (${latest.commit}).`);
-  };
-
-  const handleAiOptimizeSprint = async () => {
-    if (!activeSprint) return;
-    const now = new Date().toISOString();
-    let appliedChanges = 0;
-
-    // 1. Sort items by priority & progress so the sprint reads top-down cleanly
-    const priorityRank: Record<TicketPriority, number> = {
-      Crítica: 0,
-      Alta: 1,
-      Media: 2,
-      Baja: 3,
-    };
-
-    const optimizedItems = [...activeSprint.items]
-      .map((item) => {
-        // Ensure stages have consistent progression (if desarrollo is done, requisitos/arquitectura/diseno are done)
-        const devDone = item.etapas.find((e) => e.key === 'desarrollo')?.estado === 'Completado';
-        if (devDone) {
-          let changedItem = false;
-          const fixedStages = item.etapas.map((st) => {
-            if (
-              (st.key === 'requisitos' || st.key === 'arquitectura' || st.key === 'diseno') &&
-              st.estado !== 'Completado'
-            ) {
-              changedItem = true;
-              return { ...st, estado: 'Completado' as StageStatus, actualizadoEn: now };
-            }
-            return st;
-          });
-          if (changedItem) {
-            appliedChanges++;
-            return { ...item, etapas: fixedStages, actualizadoEn: now };
-          }
-        }
-        return item;
-      })
-      .sort((a, b) => {
-        const pDiff = priorityRank[a.prioridad] - priorityRank[b.prioridad];
-        if (pDiff !== 0) return pDiff;
-        return computeItemProgress(a.etapas) - computeItemProgress(b.etapas);
-      });
-
-    // 2. Align sprint status automatically with actual completion
-    const tempSprint: DevSprint = { ...activeSprint, items: optimizedItems };
-    const progress = computeSprintProgress(tempSprint);
-    let nextEstado: SprintStatus = activeSprint.estado;
-    if (progress === 100 && activeSprint.items.length > 0 && activeSprint.estado !== 'Completado') {
-      nextEstado = 'Completado';
-      appliedChanges++;
-    } else if (progress > 0 && progress < 100 && activeSprint.estado === 'Planificado') {
-      nextEstado = 'Activo';
-      appliedChanges++;
-    }
-
-    // Check if order changed
-    const orderChanged = optimizedItems.some((it, idx) => it.id !== activeSprint.items[idx]?.id);
-    if (orderChanged) appliedChanges++;
-
-    if (appliedChanges > 0) {
-      await persistSprint({
-        ...tempSprint,
-        estado: nextEstado,
-        actualizadoEn: now,
-      });
-    }
-
-    // 3. Build digestible AI efficiency findings
-    const totalPoints = optimizedItems.reduce((acc, i) => acc + i.puntos, 0);
-    const heavyItems = optimizedItems.filter((i) => i.puntos > 8);
-    const blockedCount = optimizedItems.reduce(
-      (acc, i) => acc + i.etapas.filter((s) => s.estado === 'Bloqueado').length,
-      0,
-    );
-    const pendingItems = optimizedItems.filter((i) => computeItemProgress(i.etapas) < 100);
-
-    let score = 100;
-    const bullets: string[] = [];
-
-    if (heavyItems.length > 0) {
-      score -= heavyItems.length * 12;
-      bullets.push(
-        `Divide ${heavyItems.map((i) => i.codigo).join(', ')} (> 8 pts) en entregas más cortas de 3-5 pts.`,
-      );
-    } else {
-      bullets.push('Tamaño óptimo: todas las historias están en 8 pts o menos para entregas ágiles.');
-    }
-
-    if (blockedCount > 0) {
-      score -= blockedCount * 15;
-      bullets.push(`Hay ${blockedCount} etapa(s) bloqueada(s) que frenan el cierre del sprint.`);
-    } else {
-      bullets.push('Flujo limpio sin bloqueos activos en las 6 fases SDLC.');
-    }
-
-    if (totalPoints > 24) {
-      score -= 10;
-      bullets.push(`Carga alta (${totalPoints} pts): mueve historias de prioridad Baja al siguiente sprint.`);
-    } else {
-      bullets.push(`Carga digerible (${totalPoints} pts en ${optimizedItems.length} historias).`);
-    }
-
-    if (pendingItems.length > 0) {
-      bullets.push(`Foco inmediato recomendado: cerrar ${pendingItems[0].codigo} (${pendingItems[0].titulo}).`);
-    } else if (optimizedItems.length > 0) {
-      bullets.push('Sprint al 100%: listo para marcar release y pasar al siguiente bloque.');
-    }
-
-    score = Math.max(40, Math.min(100, score));
-    const verdict =
-      score >= 90
-        ? 'Excelente eficiencia'
-        : score >= 75
-          ? 'Buen ritmo con ajustes menores'
-          : 'Requiere simplificar carga';
-
-    setAiAudit({
-      sprintId: activeSprint.id,
-      score,
-      verdict,
-      bullets,
-      appliedChanges,
-    });
-
-    notify(
-      appliedChanges > 0
-        ? `IA optimizó el sprint (${appliedChanges} ajuste(s) aplicados · Salud ${score}%).`
-        : `Análisis IA completado · Eficiencia ${score}%.`,
-    );
-  };
-
-  const sprintStats = useMemo(() => {
-    if (!activeSprint) {
-      return {
-        progress: 0,
-        totalItems: 0,
-        completedItems: 0,
-        totalPoints: 0,
-        completedPoints: 0,
-        pendingAiStages: 0,
-      };
-    }
-
-    const totalItems = activeSprint.items.length;
-    let completedItems = 0;
-    let totalPoints = 0;
-    let completedPoints = 0;
-    let pendingAiStages = 0;
-
-    for (const item of activeSprint.items) {
-      totalPoints += item.puntos;
-      if (computeItemProgress(item.etapas) === 100) {
-        completedItems++;
-        completedPoints += item.puntos;
-      }
-      for (const st of item.etapas) {
-        if (st.responsable !== 'Luis' && st.estado !== 'Completado') {
-          pendingAiStages++;
-        }
-      }
-    }
-
-    return {
-      progress: computeSprintProgress(activeSprint),
-      totalItems,
-      completedItems,
-      totalPoints,
-      completedPoints,
-      pendingAiStages,
-    };
-  }, [activeSprint]);
-
-  const existingTitles = useMemo(() => {
-    const set = new Set<string>();
-    for (const sp of sprints) {
-      for (const item of sp.items) {
-        set.add(item.titulo.trim().toLowerCase());
-      }
-    }
-    return set;
-  }, [sprints]);
-
-  const copyText = async (key: string, text: string, successMsg: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      notify(successMsg);
-      window.setTimeout(() => {
-        setCopiedKey((curr) => (curr === key ? null : curr));
-      }, 2200);
-    } catch {
-      notify('No se pudo copiar automáticamente; verifica permisos del navegador.');
-    }
-  };
-
-  const nextItemCode = (sprint: DevSprint): string => {
-    const sprintNum = Math.max(1, sprints.findIndex((s) => s.id === sprint.id) + 1);
-    const seq = sprint.items.length + 1;
-    return `CC-${sprintNum}${String(seq).padStart(2, '0')}`;
-  };
-
-  const openSdlcDrawer = (item: SprintItem, preferredStage?: SdlcStageKey) => {
-    const targetKey =
-      preferredStage ??
-      item.etapas.find((st) => st.estado !== 'Completado')?.key ??
-      'requisitos';
-    const targetStage = item.etapas.find((st) => st.key === targetKey) ?? item.etapas[0];
-    setDrawerItemId(item.id);
-    setActiveStageKey(targetStage.key);
-    setStageNoteDraft(targetStage.notas);
-    setOpenMenuId(null);
-  };
-
-  const selectDrawerStage = (stageKey: SdlcStageKey) => {
-    if (!drawerItem) return;
-    const found = drawerItem.etapas.find((st) => st.key === stageKey);
-    setActiveStageKey(stageKey);
-    setStageNoteDraft(found?.notas ?? '');
-  };
-
-  const handleCreateRequirement = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!activeSprint || !reqTitle.trim() || !reqSummary.trim()) return;
-
-    const now = new Date().toISOString();
-    const newItem: SprintItem = {
-      id: `item_${Date.now()}`,
-      codigo: nextItemCode(activeSprint),
-      titulo: reqTitle.trim(),
-      modulo: reqModule,
-      prioridad: reqPriority,
-      puntos: reqPoints,
-      origen: 'Luis',
-      versionObjetivo: activeSprint.versionMeta,
-      requisitosResumen: reqSummary.trim(),
-      criteriosAceptacion: reqAcceptance.trim() || 'Por detallar junto con Antigravity AI.',
-      etapas: buildStagesFromRequirements(
-        `${reqSummary.trim()}${reqAcceptance.trim() ? `\n\nCriterios de aceptación:\n${reqAcceptance.trim()}` : ''}`,
-      ),
-      creadoEn: now,
-      actualizadoEn: now,
-    };
-
-    await persistSprint({
-      ...activeSprint,
-      items: [newItem, ...activeSprint.items],
-      actualizadoEn: now,
-    });
-
-    setReqTitle('');
-    setReqSummary('');
-    setReqAcceptance('');
-    setShowNewReqDrawer(false);
-    openSdlcDrawer(newItem, 'arquitectura');
-    notify(`Requisito ${newItem.codigo} agregado al sprint.`);
-  };
-
-  const handleCreateSprint = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!newSprintName.trim()) return;
-    const now = new Date().toISOString();
-    const today = now.slice(0, 10);
-    const inTwoWeeks = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
-
-    const created: DevSprint = {
-      id: `sprint_${Date.now()}`,
-      nombre: newSprintName.trim(),
-      objetivo: newSprintGoal.trim() || 'Iteración de mejoras y robustecimiento técnico.',
-      versionMeta: newSprintVersion.trim() || 'v3.0.0',
-      estado: 'Planificado',
-      fechaInicio: today,
-      fechaFin: inTwoWeeks,
-      items: [],
-      creadoEn: now,
-      actualizadoEn: now,
-    };
-
-    await persistSprint(created);
-    setSelectedSprintId(created.id);
-    setNewSprintName('');
-    setNewSprintGoal('');
-    setShowNewSprintDrawer(false);
-    notify(`Sprint ${created.nombre} creado.`);
-  };
-
-  const handleSprintStatusChange = async (status: SprintStatus) => {
-    if (!activeSprint) return;
-    await persistSprint({
-      ...activeSprint,
-      estado: status,
-      actualizadoEn: new Date().toISOString(),
-    });
-  };
-
-  const handleStageUpdate = async (
-    itemId: string,
-    stageKey: SdlcStageKey,
-    patch: { estado?: StageStatus; responsable?: StageOwner; notas?: string },
-  ) => {
-    if (!activeSprint) return;
-    const now = new Date().toISOString();
-    const updatedItems = activeSprint.items.map((item) => {
-      if (item.id !== itemId) return item;
-      return {
-        ...item,
-        actualizadoEn: now,
-        etapas: item.etapas.map((st) =>
-          st.key === stageKey
-            ? {
-                ...st,
-                ...patch,
-                actualizadoEn: now,
-              }
-            : st,
-        ),
-      };
-    });
-
-    await persistSprint({
-      ...activeSprint,
-      items: updatedItems,
-      actualizadoEn: now,
-    });
-  };
-
-  const handleAdvanceNextStage = async (item: SprintItem) => {
-    const nextPending = item.etapas.find((st) => st.estado !== 'Completado');
-    if (!nextPending) {
-      notify(`${item.codigo} ya completó las 6 etapas SDLC.`);
-      setOpenMenuId(null);
-      return;
-    }
-    const nextStatus: StageStatus =
-      nextPending.estado === 'Pendiente' ? 'En Progreso' : 'Completado';
-    await handleStageUpdate(item.id, nextPending.key, { estado: nextStatus });
-    setOpenMenuId(null);
-    notify(`${item.codigo}: ${nextPending.label} marcada como ${nextStatus}.`);
-  };
-
-  const handleDeleteItem = async (itemId: string) => {
-    if (!activeSprint) return;
-    setOpenMenuId(null);
-    const ok = window.confirm('¿Eliminar esta historia del sprint?');
-    if (!ok) return;
-    await persistSprint({
-      ...activeSprint,
-      items: activeSprint.items.filter((i) => i.id !== itemId),
-      actualizadoEn: new Date().toISOString(),
-    });
-    if (drawerItemId === itemId) setDrawerItemId(null);
-    notify('Historia eliminada del sprint.');
-  };
-
-  const handleAdoptProposal = async (proposal: AgentProposal) => {
-    if (!activeSprint) return;
-    const now = new Date().toISOString();
-    const newItem: SprintItem = {
-      id: `item_${Date.now()}`,
-      codigo: nextItemCode(activeSprint),
-      titulo: proposal.titulo,
-      modulo: proposal.modulo,
-      prioridad: proposal.prioridad,
-      puntos: proposal.puntos,
-      origen: 'Propuesta AI',
-      versionObjetivo: proposal.versionSugerida,
-      requisitosResumen: `${proposal.problema}\n\nSolución: ${proposal.solucionPropuesta}`,
-      criteriosAceptacion: proposal.criteriosAceptacion,
-      etapas: buildStagesFromRequirements(
-        `${proposal.problema}\n\nSolución propuesta:\n${proposal.solucionPropuesta}\n\nCriterios de aceptación:\n${proposal.criteriosAceptacion}`,
-        {
-          arquitectura: {
-            estado: 'En Progreso',
-            notas: proposal.impactoArquitectura,
+        await setDoc(
+          doc(db, 'dev_prd', 'checklist'),
+          {
+            companyId: DEFAULT_COMPANY_ID,
+            checks: next,
+            updatedAt: new Date().toISOString(),
           },
-        },
-      ),
-      creadoEn: now,
-      actualizadoEn: now,
-    };
-
-    await persistSprint({
-      ...activeSprint,
-      items: [newItem, ...activeSprint.items],
-      actualizadoEn: now,
-    });
-
-    setSubView('board');
-    openSdlcDrawer(newItem, 'arquitectura');
-    notify(`Propuesta agregada como ${newItem.codigo}.`);
-  };
-
-  const buildAntigravityBrief = (item: SprintItem): string => {
-    const pendingStages = item.etapas
-      .filter((s) => s.estado !== 'Completado')
-      .map((s) => `- ${s.label} (${s.estado})`)
-      .join('\n');
-
-    return [
-      `Desarrolla la historia **${item.codigo}: ${item.titulo}** del **${activeSprint?.nombre ?? 'Sprint activo'}** (meta ${item.versionObjetivo}).`,
-      '',
-      `**Módulo:** ${item.modulo} | **Prioridad:** ${item.prioridad} (${item.puntos} pts)`,
-      '',
-      '**Levantamiento de Requisitos:**',
-      item.requisitosResumen,
-      '',
-      '**Criterios de Aceptación:**',
-      item.criteriosAceptacion,
-      '',
-      '**Etapas SDLC pendientes:**',
-      pendingStages || '- Revisión final y despliegue',
-    ].join('\n');
-  };
-
-  const handleExportSprintMarkdown = () => {
-    if (!activeSprint) return;
-    const lines: string[] = [
-      `# ${activeSprint.nombre} (${activeSprint.versionMeta})`,
-      `Estado: ${activeSprint.estado} | Avance: ${sprintStats.progress}% | Fechas: ${activeSprint.fechaInicio} a ${activeSprint.fechaFin}`,
-      `Objetivo: ${activeSprint.objetivo}`,
-      '',
-    ];
-
-    for (const item of activeSprint.items) {
-      lines.push(`## ${item.codigo}: ${item.titulo} (${computeItemProgress(item.etapas)}%)`);
-      lines.push(`Módulo: ${item.modulo} | Prioridad: ${item.prioridad} | Puntos: ${item.puntos}`);
-      lines.push('');
-      for (const st of item.etapas) {
-        lines.push(`- **${st.label}** [${st.estado} - ${st.responsable}]: ${st.notas || 'Sin notas'}`);
+          { merge: true },
+        );
+      } catch {
+        // local fallback ok
       }
-      lines.push('');
     }
-
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${activeSprint.id}_sdlc.md`;
-    link.click();
-    URL.revokeObjectURL(url);
-    notify('Reporte Markdown del sprint descargado.');
   };
 
-  const getPriorityBadge = (p: TicketPriority) => {
-    if (p === 'Crítica') return 'badge-red';
-    if (p === 'Alta') return 'badge-orange';
-    if (p === 'Media') return 'badge-blue';
-    return 'badge-slate';
+  const cycleSprintStage = async (sprintId: string, itemId: string, stageKey: SdlcStageKey) => {
+    const updatedSprints = sprints.map((sp) => {
+      if (sp.id !== sprintId) return sp;
+      return {
+        ...sp,
+        actualizadoEn: new Date().toISOString(),
+        items: sp.items.map((it) => {
+          if (it.id !== itemId) return it;
+          return {
+            ...it,
+            actualizadoEn: new Date().toISOString(),
+            etapas: it.etapas.map((st) =>
+              st.key === stageKey
+                ? { ...st, estado: nextStageStatus(st.estado), actualizadoEn: new Date().toISOString() }
+                : st,
+            ),
+          };
+        }),
+      };
+    });
+    setSprints(updatedSprints);
+    try {
+      localStorage.setItem(LOCAL_SPRINTS_KEY, JSON.stringify(updatedSprints));
+    } catch {
+      // ignore
+    }
+    const target = updatedSprints.find((s) => s.id === sprintId);
+    if (target && syncMode === 'firestore') {
+      try {
+        await setDoc(doc(db, 'dev_sprints', target.id), {
+          ...target,
+          companyId: DEFAULT_COMPANY_ID,
+        });
+      } catch {
+        // ignore
+      }
+    }
   };
 
-  const getCurrentStageLabel = (item: SprintItem): { label: string; badge: string } => {
-    const blocked = item.etapas.find((st) => st.estado === 'Bloqueado');
-    if (blocked) return { label: blocked.label, badge: 'badge-red' };
-    const inProgress = item.etapas.find((st) => st.estado === 'En Progreso');
-    if (inProgress) return { label: inProgress.label, badge: 'badge-blue' };
-    const pending = item.etapas.find((st) => st.estado === 'Pendiente');
-    if (pending) return { label: pending.label, badge: 'badge-slate' };
-    return { label: 'Completado (6/6)', badge: 'badge-green' };
-  };
+  // Live MVP counters (just like the video!)
+  const mvpStats = useMemo(() => {
+    const mvpList = tasks.filter((t) => t.isMvp);
+    const doneMvp = mvpList.filter((t) => t.column === 'done').length;
+    const inProgressMvp = mvpList.filter((t) => t.column === 'in_progress').length;
+    const remainingMvp = Math.max(0, mvpList.length - doneMvp);
+    const pct = mvpList.length > 0 ? Math.round((doneMvp / mvpList.length) * 100) : 100;
+    const postMvpCount = tasks.filter((t) => !t.isMvp).length;
+    return {
+      totalMvp: mvpList.length,
+      doneMvp,
+      inProgressMvp,
+      remainingMvp,
+      pct,
+      postMvpCount,
+    };
+  }, [tasks]);
 
-  if (user.role !== 'dev') {
-    return (
-      <div className="alert-error">
-        Acceso restringido: el estudio de Sprints y SDLC es exclusivo del perfil Desarrollador.
-      </div>
-    );
-  }
+  const filteredTasks = useMemo(() => {
+    if (scopeFilter === 'mvp') return tasks.filter((t) => t.isMvp);
+    if (scopeFilter === 'post') return tasks.filter((t) => !t.isMvp);
+    return tasks;
+  }, [scopeFilter, tasks]);
 
-  const activeStageObj = drawerItem?.etapas.find((st) => st.key === activeStageKey) ?? null;
-  const activeStageMeta = SDLC_STAGE_META.find((m) => m.key === activeStageKey);
+  const inProgressTasks = useMemo(
+    () => tasks.filter((t) => t.column === 'in_progress').sort((a, b) => a.priorityOrder - b.priorityOrder),
+    [tasks],
+  );
+
+  const selectedTask = useMemo(
+    () => tasks.find((t) => t.id === selectedTaskId) ?? null,
+    [selectedTaskId, tasks],
+  );
+
+  const activePrd = syncManifest?.prd && syncManifest.prd.sections.length > 0
+    ? syncManifest.prd
+    : DEFAULT_PRD_FALLBACK;
+
+  const selectedSprint = useMemo(
+    () => sprints.find((s) => s.id === selectedSprintId) ?? sprints[0] ?? null,
+    [selectedSprintId, sprints],
+  );
 
   return (
-    <div>
-      {syncMode === 'local' && (
-        <div className="sdlc-sync-banner">
-          <div className="sdlc-sync-info">
-            <Database size={16} aria-hidden="true" />
-            <span>
-              Guardando en modo local del navegador. Agrega la regla de <code>dev_sprints</code> en Firebase Console para sincronizar entre PC y celular.
-            </span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() =>
-              void copyText(
-                'firestore_rule',
-                DEV_SPRINTS_FIRESTORE_RULE,
-                'Regla de Firestore para dev_sprints copiada.',
-              )
-            }
-          >
-            {copiedKey === 'firestore_rule' ? (
-              <>
-                <Check size={15} aria-hidden="true" /> Copiada
-              </>
-            ) : (
-              <>
-                <ClipboardCopy size={15} aria-hidden="true" /> Copiar regla
-              </>
-            )}
-          </button>
-        </div>
-      )}
-
-      {feedback && <div className="alert-success">{feedback}</div>}
-
-      {/* AI Executive Digest & Auto-Sync App + Web */}
-      <div className="card ai-sprint-panel">
-        <div className="ai-sprint-head">
-          <div className="ai-sprint-title-wrap">
-            <div className="ai-sprint-icon">
-              <Sparkles size={18} aria-hidden="true" />
+    <section className="dev-agile-studio">
+      {/* ==================== HERO: CONTADOR MVP ESTILO VIDEO ==================== */}
+      <div className="card dev-mvp-hero">
+        <div className="dev-mvp-hero-top">
+          <div className="dev-mvp-title-block">
+            <div className="dev-mvp-eyebrow">
+              <FolderKanban size={15} aria-hidden="true" />
+              <span>METODOLOGÍA ÁGIL · PRD → BACKLOG → SPRINT → MVP</span>
+              {syncManifest && (
+                <span className="dev-meta-chip">
+                  {syncManifest.shortVersion} · {syncManifest.commit}
+                </span>
+              )}
+              <span className={`dev-meta-chip ${syncMode === 'firestore' ? 'chip-ok' : ''}`}>
+                {syncMode === 'firestore' ? 'Sync en vivo' : 'Local'}
+              </span>
             </div>
-            <div>
-              <div className="ai-sprint-heading-row">
-                <h3>Resumen IA · Auto-Sync App + Web</h3>
-                {syncManifest && (
-                  <span className="badge badge-blue">
-                    {syncManifest.appVersion} · {syncManifest.commit}
-                  </span>
-                )}
-                {syncManifest && (
-                  <span className="badge badge-green">
-                    Salud {syncManifest.healthScore}%
-                  </span>
-                )}
-              </div>
-              <p className="cell-muted">
-                {syncManifest
-                  ? syncManifest.aiDigest.resumenEjecutivo
-                  : 'Conecta el manifiesto automático para sincronizar avances reales de la App Móvil y Dashboard Web.'}
-              </p>
+
+            <div className="dev-mvp-counter-row">
+              <span
+                className={`dev-mvp-pill-counter ${
+                  mvpStats.remainingMvp === 0 ? 'mvp-complete' : ''
+                }`}
+              >
+                <Flag size={15} aria-hidden="true" />
+                {mvpStats.remainingMvp === 0
+                  ? '¡MVP COMPLETO! LISTO PARA PILOTO'
+                  : mvpStats.remainingMvp === 1
+                    ? 'FALTA 1 PARA EL MVP'
+                    : `FALTAN ${mvpStats.remainingMvp} PARA EL MVP`}
+              </span>
+              <span className="dev-mvp-pct-big">{mvpStats.pct}%</span>
+              <span className="muted-sm">
+                ({mvpStats.doneMvp} de {mvpStats.totalMvp} tareas MVP terminadas ·{' '}
+                {mvpStats.postMvpCount} en Post-MVP)
+              </span>
             </div>
           </div>
 
-          <div className="action-group">
+          <div className="dev-mvp-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowAddModal(true)}
+            >
+              <Plus size={15} aria-hidden="true" /> Idea al Backlog
+            </button>
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => void handleManualAutoSync()}
+              onClick={() => void copyText('resume', RESUME_SESSION_PROMPT, 'Prompt de sesión')}
+            >
+              {copiedKey === 'resume' ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <ClipboardCopy size={15} aria-hidden="true" />
+              )}
+              Prompt sesión
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
               disabled={syncLoading}
+              onClick={() => void handleSyncFromBacklogFile()}
+              title="Sincronizar con PRD.md, BACKLOG.md y Git"
             >
               <RefreshCw
                 size={15}
-                aria-hidden="true"
                 className={syncLoading ? 'spin-icon' : ''}
+                aria-hidden="true"
               />
-              {syncLoading ? 'Sincronizando…' : 'Sincronizar App + Web'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void handleAiOptimizeSprint()}
-              disabled={!activeSprint}
-            >
-              <Wand2 size={15} aria-hidden="true" /> Optimizar con IA
             </button>
           </div>
         </div>
 
-        {syncManifest && (
-          <div className="ai-digest-grid">
-            <div className="ai-digest-tile">
-              <span className="ai-digest-label">Eficiencia del flujo</span>
-              <p>{syncManifest.aiDigest.eficiencia}</p>
-            </div>
-            <div className="ai-digest-tile">
-              <span className="ai-digest-label">Siguiente paso recomendado</span>
-              <p>{syncManifest.aiDigest.siguientePaso}</p>
-            </div>
+        {/* Progress Bar */}
+        <div className="dev-mvp-bar-wrap" aria-label={`Avance del MVP ${mvpStats.pct}%`}>
+          <div className="dev-mvp-bar-track">
+            <div className="dev-mvp-bar-fill" style={{ width: `${mvpStats.pct}%` }} />
           </div>
-        )}
-
-        {aiAudit && activeSprint && aiAudit.sprintId === activeSprint.id && (
-          <div className="ai-audit-box">
-            <div className="ai-audit-head">
-              <strong>
-                Diagnóstico IA de {activeSprint.nombre}: {aiAudit.verdict} ({aiAudit.score}%)
-              </strong>
-              {aiAudit.appliedChanges > 0 && (
-                <span className="badge badge-green">
-                  {aiAudit.appliedChanges} ajuste(s) aplicados
-                </span>
-              )}
-            </div>
-            <ul className="ai-audit-list">
-              {aiAudit.bullets.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
+          <div className="dev-mvp-bar-legend">
+            <span>Por hacer: {tasks.filter((t) => t.column === 'todo').length}</span>
+            <span>En curso (Sprint activo): {inProgressTasks.length}</span>
+            <span>Terminado: {tasks.filter((t) => t.column === 'done').length}</span>
           </div>
-        )}
+        </div>
 
-        {syncManifest && (
-          <div className="ai-radar-footer">
-            <button
-              type="button"
-              className="btn-link-subtle"
-              onClick={() => setShowTechRadar((prev) => !prev)}
-            >
-              {showTechRadar ? (
-                <>
-                  <ChevronUp size={15} aria-hidden="true" /> Ocultar radar técnico (capacidades y commits)
-                </>
-              ) : (
-                <>
-                  <ChevronDown size={15} aria-hidden="true" /> Ver radar técnico ({syncManifest.detectedFeatures.length} capacidades · {syncManifest.recentCommits.length} commits)
-                </>
-              )}
-            </button>
+        {/* 3 Smooth Sub-views */}
+        <div className="dev-studio-tabs" role="tablist" aria-label="Secciones del Panel Dev">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'kanban'}
+            className={`dev-studio-tab ${activeTab === 'kanban' ? 'active' : ''}`}
+            onClick={() => setActiveTab('kanban')}
+          >
+            <FolderKanban size={15} aria-hidden="true" />
+            Tablero Kanban & Backlog
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'prd'}
+            className={`dev-studio-tab ${activeTab === 'prd' ? 'active' : ''}`}
+            onClick={() => setActiveTab('prd')}
+          >
+            <FileText size={15} aria-hidden="true" />
+            PRD (Requisitos)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'sdlc'}
+            className={`dev-studio-tab ${activeTab === 'sdlc' ? 'active' : ''}`}
+            onClick={() => setActiveTab('sdlc')}
+          >
+            <Layers size={15} aria-hidden="true" />
+            Sprints y Pasos SDLC
+          </button>
+        </div>
+      </div>
 
-            {showTechRadar && (
-              <div className="ai-radar-grid">
-                <div className="ai-radar-col">
-                  <span className="ai-digest-label">Capacidades detectadas en código</span>
-                  <div className="ai-feature-list">
-                    {syncManifest.detectedFeatures.map((feat) => (
-                      <div key={feat.id} className="ai-feature-row">
-                        <CheckCircle2
-                          size={14}
-                          aria-hidden="true"
-                          className={feat.done ? 'text-success' : 'text-muted'}
-                        />
-                        <span>{feat.label}</span>
-                        <span className="badge badge-slate">{feat.module}</span>
-                      </div>
-                    ))}
-                  </div>
+      {feedback && <div className="dev-inline-toast">{feedback}</div>}
+
+      {/* ==================== TAB 1: KANBAN 3 COLUMNAS + SPRINT ACTIVO ==================== */}
+      {activeTab === 'kanban' && (
+        <div className="dev-kanban-shell">
+          {/* Active Sprint Focus Banner ("1 sprint a la vez") */}
+          <div className="card dev-sprint-focus-strip">
+            <div className="dev-sprint-focus-head">
+              <div>
+                <div className="dev-focus-badge">
+                  <Rocket size={13} aria-hidden="true" /> UN SPRINT A LA VEZ
                 </div>
-
-                <div className="ai-radar-col">
-                  <span className="ai-digest-label">Actividad reciente (App + Web)</span>
-                  <div className="ai-commit-list">
-                    {syncManifest.recentCommits.slice(0, 6).map((c) => (
-                      <div key={c.hash} className="ai-commit-row">
-                        <GitCommitHorizontal size={14} aria-hidden="true" />
-                        <span className="mono-code">{c.hash}</span>
-                        <span className="ai-commit-msg">{c.message}</span>
-                        <span className="badge badge-slate">{c.scope}</span>
-                      </div>
-                    ))}
-                  </div>
+                <h3 style={{ margin: '4px 0 2px', fontSize: 15.5 }}>
+                  Foco actual: {inProgressTasks.length}{' '}
+                  {inProgressTasks.length === 1 ? 'tarea en curso' : 'tareas en curso'}
+                </h3>
+                <p className="muted-sm" style={{ margin: 0 }}>
+                  {inProgressTasks.length === 0
+                    ? 'No hay tareas en curso. Mueve 2 o 3 tareas prioritarias de "Por hacer" para iniciar el siguiente sprint.'
+                    : 'Trabaja solo en estas tarjetas y pruébalas antes de abrir el siguiente sprint. Las ideas nuevas van a "Por hacer".'}
+                </p>
+              </div>
+              <div className="dev-focus-controls">
+                <div className="preset-group" aria-label="Filtrar alcance">
+                  <button
+                    type="button"
+                    className={`preset-tab ${scopeFilter === 'all' ? 'active' : ''}`}
+                    onClick={() => setScopeFilter('all')}
+                  >
+                    Todas
+                  </button>
+                  <button
+                    type="button"
+                    className={`preset-tab ${scopeFilter === 'mvp' ? 'active' : ''}`}
+                    onClick={() => setScopeFilter('mvp')}
+                  >
+                    Solo MVP
+                  </button>
+                  <button
+                    type="button"
+                    className={`preset-tab ${scopeFilter === 'post' ? 'active' : ''}`}
+                    onClick={() => setScopeFilter('post')}
+                  >
+                    Post-MVP
+                  </button>
                 </div>
+                {inProgressTasks.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setShowTestGuide((v) => !v)}
+                  >
+                    <CheckCircle2 size={14} aria-hidden="true" />{' '}
+                    {showTestGuide ? 'Ocultar pruebas' : 'Cómo probar este sprint'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showTestGuide && inProgressTasks.length > 0 && (
+              <div className="dev-test-guide-box">
+                {inProgressTasks.map((t) => (
+                  <div key={t.id} className="dev-test-guide-item">
+                    <strong>
+                      {t.code} · {t.title}
+                    </strong>
+                    <span>Prueba: {t.testSteps}</span>
+                  </div>
+                ))}
               </div>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Clean Spacious Toolbar */}
-      <div className="card filter-panel">
-        <div className="preset-row">
-          <div className="preset-group" role="tablist" aria-label="Vistas de sprints">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subView === 'board'}
-              className={`preset-tab ${subView === 'board' ? 'active' : ''}`}
-              onClick={() => setSubView('board')}
-            >
-              Tablero SDLC
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subView === 'proposals'}
-              className={`preset-tab ${subView === 'proposals' ? 'active' : ''}`}
-              onClick={() => setSubView('proposals')}
-            >
-              Propuestas AI ({AGENT_PROPOSALS.length})
-            </button>
-          </div>
+          {/* 3-Column Kanban Board */}
+          <div className="kanban-board-grid">
+            {COLUMN_META.map((col) => {
+              const colTasks = filteredTasks
+                .filter((t) => t.column === col.key)
+                .sort((a, b) => {
+                  if (col.key === 'todo' && a.isMvp !== b.isMvp) return a.isMvp ? -1 : 1;
+                  return a.priorityOrder - b.priorityOrder;
+                });
 
-          <div className="action-group">
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => setShowNewSprintDrawer(true)}
-            >
-              <Plus size={15} aria-hidden="true" /> Sprint
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={handleExportSprintMarkdown}
-              disabled={!activeSprint}
-            >
-              <Download size={15} aria-hidden="true" /> Exportar MD
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setShowNewReqDrawer(true)}
-              disabled={!activeSprint}
-            >
-              <Plus size={15} aria-hidden="true" /> Nuevo Requisito
-            </button>
-          </div>
-        </div>
+              const mvpInTodo = col.key === 'todo' ? colTasks.filter((t) => t.isMvp) : colTasks;
+              const postInTodo = col.key === 'todo' ? colTasks.filter((t) => !t.isMvp) : [];
 
-        <div className="sprint-selector-row">
-          {sprints.map((sp) => (
-            <button
-              key={sp.id}
-              type="button"
-              className={`sprint-chip ${activeSprint?.id === sp.id ? 'active' : ''}`}
-              onClick={() => {
-                setSelectedSprintId(sp.id);
-                setSubView('board');
-              }}
-            >
-              <span>{sp.nombre}</span>
-              <span className="sprint-chip-meta num">
-                {sp.versionMeta} ({computeSprintProgress(sp)}%)
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+              const renderCard = (task: BacklogTask) => (
+                <article
+                  key={task.id}
+                  className={`kanban-card ${task.isMvp ? 'is-mvp' : 'is-post'}`}
+                  onClick={() => setSelectedTaskId(task.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedTaskId(task.id);
+                    }
+                  }}
+                >
+                  <div className="kanban-card-top">
+                    <span className="kanban-code">{task.code}</span>
+                    <span className={`kanban-scope-tag ${task.isMvp ? 'tag-mvp' : 'tag-post'}`}>
+                      {task.isMvp ? 'MVP' : 'Después'}
+                    </span>
+                    <span className="kanban-module-tag">{task.module}</span>
+                  </div>
 
-      {/* Spacious 3-Tile KPI Strip */}
-      {activeSprint && (
-        <div className="kpi-grid-3">
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span>Avance del Sprint</span>
-              <FolderKanban size={16} aria-hidden="true" />
-            </div>
-            <div className="kpi-value kpi-value-success">{sprintStats.progress}%</div>
-            <div className="sdlc-progress-track">
-              <div
-                className="sdlc-progress-fill"
-                style={{ width: `${sprintStats.progress}%` }}
-              />
-            </div>
-            <div className="kpi-sub">
-              {sprintStats.completedItems} de {sprintStats.totalItems} historias cerradas ({sprintStats.completedPoints}/{sprintStats.totalPoints} pts)
-            </div>
-          </div>
+                  <h4 className="kanban-card-title">{task.title}</h4>
 
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span>Versión y Estado</span>
-              <Rocket size={16} aria-hidden="true" />
-            </div>
-            <div className="kpi-value">{activeSprint.versionMeta}</div>
-            <select
-              className="input input-auto"
-              aria-label="Cambiar estado del sprint"
-              value={activeSprint.estado}
-              onChange={(e) => void handleSprintStatusChange(e.target.value as SprintStatus)}
-            >
-              {SPRINT_STATUSES.map((st) => (
-                <option key={st} value={st}>
-                  Estado: {st}
-                </option>
-              ))}
-            </select>
-          </div>
+                  {task.testSteps && (
+                    <p className="kanban-card-hint" title={task.testSteps}>
+                      Prueba: {task.testSteps}
+                    </p>
+                  )}
 
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span>Etapas AI pendientes</span>
-              <Sparkles size={16} aria-hidden="true" />
-            </div>
-            <div className="kpi-value">{sprintStats.pendingAiStages}</div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB 1: REUI SPACIOUS DATA TABLE ==================== */}
-      {subView === 'board' && activeSprint && (
-        <div className="card">
-          <div className="chart-card-head">
-            <div>
-              <h3>{activeSprint.nombre}</h3>
-              <p>{activeSprint.objetivo}</p>
-            </div>
-            <span className="badge badge-slate">
-              {activeSprint.items.length} historias
-            </span>
-          </div>
-
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Código</th>
-                  <th>Historia y Módulo</th>
-                  <th>Etapa Actual (6 fases)</th>
-                  <th>Avance</th>
-                  <th>Prioridad</th>
-                  <th className="col-actions">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activeSprint.items.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="cell-empty">
-                      Este sprint aún no tiene historias. Usa “Nuevo Requisito” o adopta una propuesta de Antigravity AI.
-                    </td>
-                  </tr>
-                ) : (
-                  activeSprint.items.map((item) => {
-                    const pct = computeItemProgress(item.etapas);
-                    const currStage = getCurrentStageLabel(item);
-                    const isMenuOpen = openMenuId === item.id;
-
-                    return (
-                      <tr
-                        key={item.id}
-                        className="row-clickable"
-                        onClick={() => openSdlcDrawer(item)}
-                      >
-                        <td className="cell-nowrap">
-                          <span className="mono-code">{item.codigo}</span>
-                        </td>
-                        <td>
-                          <div className="cell-strong">{item.titulo}</div>
-                          <div className="cell-muted">
-                            {item.modulo} ({item.puntos} pts)
-                          </div>
-                        </td>
-                        <td>
-                          {currStage.badge === 'badge-red' || currStage.badge === 'badge-blue' ? (
-                            <span className={`badge ${currStage.badge}`}>{currStage.label}</span>
-                          ) : (
-                            <span className="cell-muted">{currStage.label}</span>
-                          )}
-                          <div className="stage-pips" aria-label="Progreso de 6 etapas SDLC">
-                            {item.etapas.map((st) => (
-                              <span
-                                key={st.key}
-                                className={`stage-pip ${
-                                  st.estado === 'Completado'
-                                    ? 'pip-done'
-                                    : st.estado === 'En Progreso'
-                                      ? 'pip-active'
-                                      : st.estado === 'Bloqueado'
-                                        ? 'pip-blocked'
-                                        : ''
-                                }`}
-                                title={`${st.label}: ${st.estado}`}
-                              />
-                            ))}
-                          </div>
-                        </td>
-                        <td className="cell-nowrap">
-                          <div className="inline-progress">
-                            <div className="inline-progress-track">
-                              <div
-                                className="inline-progress-fill"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <span className="num cell-strong">{pct}%</span>
-                          </div>
-                        </td>
-                        <td className="cell-nowrap">
-                          {item.prioridad === 'Crítica' || item.prioridad === 'Alta' ? (
-                            <span className={`badge ${getPriorityBadge(item.prioridad)}`}>
-                              {item.prioridad}
-                            </span>
-                          ) : (
-                            <span className="cell-muted">{item.prioridad}</span>
-                          )}
-                        </td>
-                        <td
-                          className="cell-nowrap col-actions"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="row-actions">
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              data-tooltip="Editar 6 etapas SDLC"
-                              aria-label="Editar 6 etapas SDLC"
-                              onClick={() => openSdlcDrawer(item)}
-                            >
-                              <SlidersHorizontal size={16} aria-hidden="true" />
-                            </button>
-
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              data-tooltip={copiedKey === item.id ? 'Brief copiado' : 'Copiar Brief AI'}
-                              aria-label="Copiar Brief AI"
-                              onClick={() =>
-                                void copyText(
-                                  item.id,
-                                  buildAntigravityBrief(item),
-                                  `Brief de ${item.codigo} copiado para Antigravity.`,
-                                )
-                              }
-                            >
-                              {copiedKey === item.id ? (
-                                <Check size={16} aria-hidden="true" />
-                              ) : (
-                                <ClipboardCopy size={16} aria-hidden="true" />
-                              )}
-                            </button>
-
-                            <div className="overflow-wrap">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                data-tooltip="Más acciones"
-                                aria-label="Más acciones"
-                                aria-expanded={isMenuOpen}
-                                onClick={() => setOpenMenuId(isMenuOpen ? null : item.id)}
-                              >
-                                <MoreHorizontal size={16} aria-hidden="true" />
-                              </button>
-
-                              {isMenuOpen && (
-                                <div className="overflow-menu" role="menu">
-                                  <button
-                                    type="button"
-                                    className="overflow-item"
-                                    role="menuitem"
-                                    onClick={() => void handleAdvanceNextStage(item)}
-                                  >
-                                    <ArrowRightCircle size={15} aria-hidden="true" />
-                                    <span>Avanzar etapa SDLC</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="overflow-item"
-                                    role="menuitem"
-                                    onClick={() => openSdlcDrawer(item)}
-                                  >
-                                    <SlidersHorizontal size={15} aria-hidden="true" />
-                                    <span>Abrir panel completo</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="overflow-item overflow-item-danger"
-                                    role="menuitem"
-                                    onClick={() => void handleDeleteItem(item.id)}
-                                  >
-                                    <Trash2 size={15} aria-hidden="true" />
-                                    <span>Eliminar historia</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB 2: AGENT PROPOSALS ==================== */}
-      {subView === 'proposals' && (
-        <div className="proposals-grid">
-          {AGENT_PROPOSALS.map((prop) => {
-            const alreadyAdded = existingTitles.has(prop.titulo.trim().toLowerCase());
-            return (
-              <div key={prop.id} className="card proposal-card">
-                <h3 className="proposal-title">
-                  <Lightbulb size={17} aria-hidden="true" />
-                  <span>{prop.titulo}</span>
-                </h3>
-
-                <div className="ticket-meta">
-                  <span className={`badge ${getPriorityBadge(prop.prioridad)}`}>
-                    {prop.prioridad}
-                  </span>
-                  <span className="badge badge-slate">{prop.modulo}</span>
-                  <span className="badge badge-blue">{prop.versionSugerida}</span>
-                  <span className="badge badge-slate">{prop.puntos} pts</span>
-                </div>
-
-                <div className="proposal-section">
-                  <span className="proposal-label">Problema detectado</span>
-                  <p className="proposal-text">{prop.problema}</p>
-                </div>
-
-                <div className="proposal-section">
-                  <span className="proposal-label">Solución propuesta</span>
-                  <p className="proposal-text">{prop.solucionPropuesta}</p>
-                </div>
-
-                <div className="proposal-footer">
-                  <button
-                    type="button"
-                    className={`btn btn-full ${alreadyAdded ? 'btn-outline' : 'btn-primary'}`}
-                    disabled={alreadyAdded || !activeSprint}
-                    onClick={() => void handleAdoptProposal(prop)}
+                  <div
+                    className="kanban-card-actions"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    {alreadyAdded ? (
+                    {col.key !== 'todo' && (
+                      <button
+                        type="button"
+                        className="kanban-move-btn"
+                        title="Mover a Por hacer"
+                        onClick={() =>
+                          void moveTaskColumn(
+                            task,
+                            col.key === 'done' ? 'in_progress' : 'todo',
+                          )
+                        }
+                      >
+                        <ArrowLeft size={13} aria-hidden="true" />
+                        {col.key === 'done' ? 'En curso' : 'Por hacer'}
+                      </button>
+                    )}
+
+                    {col.key !== 'done' && (
+                      <button
+                        type="button"
+                        className="kanban-move-btn primary"
+                        title={
+                          col.key === 'todo' ? 'Iniciar en Sprint (En curso)' : 'Marcar Terminado'
+                        }
+                        onClick={() =>
+                          void moveTaskColumn(
+                            task,
+                            col.key === 'todo' ? 'in_progress' : 'done',
+                          )
+                        }
+                      >
+                        {col.key === 'todo' ? 'En curso' : 'Terminar'}
+                        <ArrowRight size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+
+              return (
+                <div key={col.key} className={`kanban-column tone-${col.tone}`}>
+                  <div className="kanban-col-header">
+                    <div>
+                      <div className="kanban-col-title-row">
+                        <h3>{col.title}</h3>
+                        <span className="kanban-col-count">{colTasks.length}</span>
+                      </div>
+                      <p className="kanban-col-sub">{col.subtitle}</p>
+                    </div>
+                    {col.key === 'todo' && (
+                      <button
+                        type="button"
+                        className="icon-btn-mini"
+                        title="Anotar idea en Por hacer"
+                        onClick={() => {
+                          setNewColumn('todo');
+                          setShowAddModal(true);
+                        }}
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="kanban-col-list">
+                    {colTasks.length === 0 ? (
+                      <div className="kanban-empty">Sin tarjetas en esta columna.</div>
+                    ) : col.key === 'todo' ? (
                       <>
-                        <CheckCircle2 size={16} aria-hidden="true" /> En Sprint
+                        {mvpInTodo.map(renderCard)}
+                        {postInTodo.length > 0 && (
+                          <div className="kanban-mvp-divider" role="separator">
+                            <span>LÍNEA DEL MVP · Liberar piloto al terminar arriba</span>
+                          </div>
+                        )}
+                        {postInTodo.map(renderCard)}
                       </>
                     ) : (
-                      <>
-                        <Plus size={16} aria-hidden="true" /> Adoptar
-                      </>
+                      colTasks.map(renderCard)
                     )}
-                  </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* ==================== SLIDE-OVER DRAWER: 6 STAGES SDLC ==================== */}
-      {drawerItem && activeStageObj && (
-        <div className="slide-overlay" onClick={() => setDrawerItemId(null)}>
-          <div
-            className="slide-drawer slide-drawer-wide"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Etapas SDLC de ${drawerItem.codigo}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="slide-header">
-              <div>
-                <h3>
-                  {drawerItem.codigo}: {drawerItem.titulo}
-                </h3>
-                <div className="ticket-meta">
-                  <span className={`badge ${getPriorityBadge(drawerItem.prioridad)}`}>
-                    {drawerItem.prioridad}
-                  </span>
-                  <span className="badge badge-slate">{drawerItem.modulo}</span>
-                  <span className="badge badge-blue">{drawerItem.versionObjetivo}</span>
-                  <span className="badge badge-green">
-                    {computeItemProgress(drawerItem.etapas)}% completado
-                  </span>
-                </div>
+      {/* ==================== TAB 2: PRD (REQUISITOS DEL PRODUCTO) ==================== */}
+      {activeTab === 'prd' && (
+        <div className="dev-prd-grid">
+          <div className="card dev-concepts-card">
+            <div className="dev-concepts-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <BookOpen size={17} aria-hidden="true" />
+                <h3 style={{ margin: 0, fontSize: 15.5 }}>Los 4 conceptos clave (en simple)</h3>
               </div>
               <button
                 type="button"
-                className="icon-btn"
-                aria-label="Cerrar panel"
-                onClick={() => setDrawerItemId(null)}
+                className="btn btn-outline"
+                onClick={() =>
+                  void copyText('full', FULL_METHODOLOGY_PROMPT, 'Prompt Trabaja por sprints')
+                }
               >
-                <X size={18} aria-hidden="true" />
+                {copiedKey === 'full' ? (
+                  <Check size={14} aria-hidden="true" />
+                ) : (
+                  <ClipboardCopy size={14} aria-hidden="true" />
+                )}
+                Copiar prompt completo
               </button>
             </div>
-
-            <div className="slide-body">
-              <div className="proposal-section">
-                <span className="proposal-label">Resumen de requisitos</span>
-                <p className="proposal-text">{drawerItem.requisitosResumen}</p>
+            <div className="dev-concepts-list">
+              <div className="dev-concept-pill">
+                <strong>1. PRD</strong>
+                <span>Qué hace la app, para quién y qué queda en «Por ahora no». Manda sobre todo.</span>
               </div>
+              <div className="dev-concept-pill">
+                <strong>2. Backlog</strong>
+                <span>Todas las tareas chicas ordenadas por importancia. Lo esencial arriba.</span>
+              </div>
+              <div className="dev-concept-pill">
+                <strong>3. Sprint</strong>
+                <span>Una vuelta corta con 2–3 tareas que terminan en algo que puedes probar.</span>
+              </div>
+              <div className="dev-concept-pill">
+                <strong>4. MVP</strong>
+                <span>La versión más chica que ya sirve a una constructora real. Ahí se libera.</span>
+              </div>
+            </div>
+          </div>
 
-              <div className="proposal-section">
-                <span className="proposal-label">Selecciona una etapa SDLC para editar</span>
-                <div className="sdlc-stage-strip">
-                  {drawerItem.etapas.map((st, idx) => {
-                    const stClass =
-                      st.estado === 'Completado'
-                        ? 'stage-done'
-                        : st.estado === 'En Progreso'
-                          ? 'stage-active'
-                          : st.estado === 'Bloqueado'
-                            ? 'stage-blocked'
-                            : '';
+          {/* Checklist: Cómo sé que está lista */}
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>Cómo sé que está lista (Criterios MVP)</h3>
+                <p className="muted-sm" style={{ margin: '2px 0 0' }}>
+                  Marca cada criterio conforme lo pruebas en tu celular y navegador.
+                </p>
+              </div>
+              <span className="dev-meta-chip chip-ok">
+                {activePrd.checklist.filter((c) => prdChecks[c.id] ?? c.done).length}/
+                {activePrd.checklist.length} verificados
+              </span>
+            </div>
+
+            <div className="prd-checklist">
+              {activePrd.checklist.map((item) => {
+                const checked = prdChecks[item.id] ?? item.done;
+                return (
+                  <label
+                    key={item.id}
+                    className={`prd-check-row ${checked ? 'is-checked' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => void togglePrdCheck(item.id, item.done)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* PRD.md Structured Sections */}
+          <div className="prd-sections-grid">
+            {activePrd.sections.map((sec) => {
+              const isOutOfScope = sec.title.toLowerCase().includes('por ahora no');
+              return (
+                <article
+                  key={sec.title}
+                  className={`card prd-section-card ${isOutOfScope ? 'is-guardrail' : ''}`}
+                >
+                  <h4>{sec.title}</h4>
+                  <ul>
+                    {sec.bullets.map((b, i) => (
+                      <li key={i}>{b.replace(/\*\*/g, '')}</li>
+                    ))}
+                  </ul>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 3: SPRINTS Y PASOS SDLC ==================== */}
+      {activeTab === 'sdlc' && (
+        <div className="dev-sdlc-wrap">
+          {/* 6-Step Software Development Lifecycle */}
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ marginBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Pasos del desarrollo de software (SDLC Ágil)</h3>
+              <p className="muted-sm" style={{ margin: '2px 0 0' }}>
+                Cada sprint sigue estos 6 pasos en orden para evitar código improvisado.
+              </p>
+            </div>
+            <div className="sdlc-steps-grid">
+              {SDLC_PIPELINE.map((st) => (
+                <div key={st.key} className="sdlc-step-card">
+                  <span className="sdlc-step-num">{st.step}</span>
+                  <strong>{st.title}</strong>
+                  <p>{st.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* AI Digest + Health */}
+          {syncManifest?.aiDigest && (
+            <div className="card dev-ai-digest-card">
+              <div className="dev-ai-digest-head">
+                <Sparkles size={16} aria-hidden="true" />
+                <strong>Resumen Ejecutivo IA</strong>
+                <span className="dev-meta-chip chip-ok">
+                  Salud repo: {syncManifest.healthScore}%
+                </span>
+              </div>
+              <p style={{ margin: '6px 0 8px', fontSize: 13.5 }}>
+                {syncManifest.aiDigest.resumenEjecutivo}
+              </p>
+              <p className="muted-sm" style={{ margin: 0 }}>
+                <strong>Siguiente paso recomendado:</strong> {syncManifest.aiDigest.siguientePaso}
+              </p>
+            </div>
+          )}
+
+          {/* Sprint Selector & Per-Item 6 SDLC Stages */}
+          <div className="card" style={{ padding: 20 }}>
+            <div className="dev-sprint-tabs-row">
+              {sprints.map((sp) => {
+                const prog = computeSprintProgress(sp);
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    className={`dev-sprint-chip ${selectedSprint?.id === sp.id ? 'active' : ''}`}
+                    onClick={() => setSelectedSprintId(sp.id)}
+                  >
+                    <span>{sp.nombre}</span>
+                    <small>
+                      {sp.estado} · {prog}%
+                    </small>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedSprint && (
+              <div style={{ marginTop: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: 15.5 }}>{selectedSprint.nombre}</h4>
+                    <p className="muted-sm" style={{ margin: '2px 0 0' }}>
+                      {selectedSprint.objetivo}
+                    </p>
+                  </div>
+                  <span className="dev-meta-chip">Meta {selectedSprint.versionMeta}</span>
+                </div>
+
+                <div className="sdlc-items-list">
+                  {selectedSprint.items.map((item) => {
+                    const pct = computeItemProgress(item.etapas);
                     return (
-                      <button
-                        key={st.key}
-                        type="button"
-                        className={`sdlc-stage-pill ${stClass} ${activeStageKey === st.key ? 'selected' : ''}`}
-                        onClick={() => selectDrawerStage(st.key)}
-                      >
-                        <span className="sdlc-stage-idx">0{idx + 1}</span>
-                        <span className="sdlc-stage-name">{st.label.split(' ')[0]}</span>
-                      </button>
+                      <div key={item.id} className="sdlc-story-card">
+                        <div className="sdlc-story-head">
+                          <div>
+                            <span className="kanban-code" style={{ marginRight: 8 }}>
+                              {item.codigo}
+                            </span>
+                            <strong>{item.titulo}</strong>
+                          </div>
+                          <span className="dev-meta-chip">{pct}%</span>
+                        </div>
+                        <p className="muted-sm" style={{ margin: '4px 0 10px' }}>
+                          {item.requisitosResumen}
+                        </p>
+                        <div className="sdlc-stage-pills">
+                          {item.etapas.map((st) => (
+                            <button
+                              key={st.key}
+                              type="button"
+                              className={`sdlc-stage-pill st-${st.estado.toLowerCase().replace(/\s+/g, '-')}`}
+                              title="Clic para cambiar estado de fase"
+                              onClick={() =>
+                                void cycleSprintStage(selectedSprint.id, item.id, st.key)
+                              }
+                            >
+                              <span className="sdlc-dot" />
+                              <span>{st.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
               </div>
+            )}
+          </div>
 
-              <div className="sdlc-stage-editor">
-                <div className="sdlc-stage-editor-head">
-                  <span className="cell-strong">{activeStageObj.label}</span>
-                  <span className="cell-muted">Responsable: {activeStageObj.responsable}</span>
-                </div>
-
-                <div className="form-row-2">
-                  <div className="form-group form-group-compact">
-                    <label htmlFor="dr-status">Estado de etapa</label>
-                    <select
-                      id="dr-status"
-                      className="input"
-                      value={activeStageObj.estado}
-                      onChange={(e) =>
-                        void handleStageUpdate(drawerItem.id, activeStageObj.key, {
-                          estado: e.target.value as StageStatus,
-                        })
-                      }
-                    >
-                      {STAGE_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
+          {/* Recent Commits (Auto-Sync Radar) */}
+          {syncManifest && syncManifest.recentCommits.length > 0 && (
+            <div className="card" style={{ padding: 18 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <GitCommitHorizontal size={16} aria-hidden="true" />
+                <h4 style={{ margin: 0, fontSize: 14.5 }}>Actividad reciente en Git (Auto-Sync)</h4>
+              </div>
+              <div className="dev-commits-list">
+                {syncManifest.recentCommits.slice(0, 6).map((c) => (
+                  <div key={c.hash} className="dev-commit-row">
+                    <code>{c.hash}</code>
+                    <span className="dev-commit-msg">{c.message}</span>
+                    <span className="muted-sm">{c.date}</span>
                   </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
-                  <div className="form-group form-group-compact">
-                    <label htmlFor="dr-owner">Responsable</label>
-                    <select
-                      id="dr-owner"
-                      className="input"
-                      value={activeStageObj.responsable}
-                      onChange={(e) =>
-                        void handleStageUpdate(drawerItem.id, activeStageObj.key, {
-                          responsable: e.target.value as StageOwner,
-                        })
-                      }
-                    >
-                      {STAGE_OWNERS.map((own) => (
-                        <option key={own} value={own}>
-                          {own}
-                        </option>
-                      ))}
-                    </select>
+      {/* ==================== MODAL: DETALLE DE TARJETA KANBAN ==================== */}
+      {selectedTask &&
+        createPortal(
+          <div
+            className="test-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detalle de ${selectedTask.code}`}
+            onClick={() => setSelectedTaskId(null)}
+          >
+            <div
+              className="test-confirm-modal ot-detail-modal"
+              style={{ maxWidth: 540 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="test-confirm-head">
+                <div className="test-confirm-title-wrap">
+                  <span className="kanban-code">{selectedTask.code}</span>
+                  <div>
+                    <h3 style={{ margin: 0 }}>{selectedTask.title}</h3>
+                    <div className="cell-muted" style={{ fontSize: 12 }}>
+                      {selectedTask.module} ·{' '}
+                      {selectedTask.isMvp ? 'Incluida en el MVP' : 'Post-MVP (Después del piloto)'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-mini"
+                  onClick={() => setSelectedTaskId(null)}
+                  aria-label="Cerrar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="test-confirm-body">
+                <div className="kanban-modal-box">
+                  <strong>Cómo probar esta tarea paso a paso</strong>
+                  <p style={{ margin: '4px 0 0' }}>{selectedTask.testSteps}</p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span className="muted-sm" style={{ fontWeight: 700 }}>
+                    Mover columna Kanban
+                  </span>
+                  <div className="preset-group">
+                    {COLUMN_META.map((c) => (
+                      <button
+                        key={c.key}
+                        type="button"
+                        className={`preset-tab ${selectedTask.column === c.key ? 'active' : ''}`}
+                        onClick={() => void moveTaskColumn(selectedTask, c.key)}
+                      >
+                        {c.title}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                <div className="form-group form-group-compact">
-                  <label htmlFor="dr-notes">Entregables y notas técnicas</label>
-                  <textarea
-                    id="dr-notes"
-                    className="input"
-                    rows={5}
-                    placeholder={activeStageMeta?.placeholder}
-                    value={stageNoteDraft}
-                    onChange={(e) => setStageNoteDraft(e.target.value)}
-                  />
-                </div>
-
-                <div className="sdlc-stage-editor-actions">
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => void reorderTask(selectedTask, -1)}
+                  >
+                    <ArrowUp size={14} /> Subir prioridad
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => void reorderTask(selectedTask, 1)}
+                  >
+                    <ArrowDown size={14} /> Bajar prioridad
+                  </button>
                   <button
                     type="button"
                     className="btn btn-outline"
                     onClick={() =>
-                      void copyText(
-                        `brief_${drawerItem.id}`,
-                        buildAntigravityBrief(drawerItem),
-                        `Brief de ${drawerItem.codigo} copiado.`,
-                      )
+                      void saveTask({ ...selectedTask, isMvp: !selectedTask.isMvp })
                     }
                   >
-                    <ClipboardCopy size={15} aria-hidden="true" /> Copiar Brief AI
+                    <Flag size={14} />{' '}
+                    {selectedTask.isMvp ? 'Mover a Post-MVP' : 'Marcar como MVP'}
                   </button>
+                </div>
+              </div>
 
+              <div className="test-confirm-actions" style={{ justifyContent: 'space-between' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ color: 'var(--color-danger)' }}
+                  onClick={() => void removeTask(selectedTask.id)}
+                >
+                  <Trash2 size={14} /> Eliminar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setSelectedTaskId(null)}
+                >
+                  Listo
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* ==================== MODAL: ANOTAR IDEA AL BACKLOG ==================== */}
+      {showAddModal &&
+        createPortal(
+          <div
+            className="test-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nueva idea al Backlog"
+            onClick={() => setShowAddModal(false)}
+          >
+            <div
+              className="test-confirm-modal ot-detail-modal"
+              style={{ maxWidth: 500 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="test-confirm-head">
+                <div className="test-confirm-title-wrap">
+                  <span className="test-confirm-icon">
+                    <Plus size={18} />
+                  </span>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Anotar idea al Backlog</h3>
+                    <div className="cell-muted" style={{ fontSize: 12 }}>
+                      Sin interrumpir el sprint activo — prioriza para la siguiente vuelta.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-mini"
+                  onClick={() => setShowAddModal(false)}
+                  aria-label="Cerrar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleAddBacklogTask(e)}>
+                <div className="test-confirm-body">
+                  <label className="field">
+                    <span>Tarea concreta (chica y verificable)</span>
+                    <input
+                      className="input"
+                      required
+                      maxLength={180}
+                      placeholder="Ej. Exportar resumen semanal de nómina en PDF"
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                    />
+                  </label>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <label className="field">
+                      <span>Módulo</span>
+                      <select
+                        className="input"
+                        value={newModule}
+                        onChange={(e) => setNewModule(e.target.value)}
+                      >
+                        {DEV_MODULES.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Columna inicial</span>
+                      <select
+                        className="input"
+                        value={newColumn}
+                        onChange={(e) => setNewColumn(e.target.value as BacklogColumn)}
+                      >
+                        <option value="todo">Por hacer (Backlog)</option>
+                        <option value="in_progress">En curso (Sprint activo)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="field">
+                    <span>Cómo probarla al terminar</span>
+                    <textarea
+                      className="input"
+                      rows={2}
+                      maxLength={280}
+                      placeholder="Ej. Abrir Nóminas, elegir obra y verificar descarga del resumen."
+                      value={newTestSteps}
+                      onChange={(e) => setNewTestSteps(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="legal-checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={newIsMvp}
+                      onChange={(e) => setNewIsMvp(e.target.checked)}
+                    />
+                    <span>
+                      <strong>Es indispensable para el MVP</strong> (déjalo desmarcado si puede ir
+                      después del lanzamiento piloto).
+                    </span>
+                  </label>
+                </div>
+
+                <div className="test-confirm-actions">
                   <button
                     type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      void handleStageUpdate(drawerItem.id, activeStageObj.key, {
-                        notas: stageNoteDraft,
-                      });
-                      notify(`Notas de ${activeStageObj.label} guardadas.`);
-                    }}
+                    className="btn btn-outline"
+                    onClick={() => setShowAddModal(false)}
                   >
-                    <Check size={15} aria-hidden="true" /> Guardar etapa
+                    Cancelar
+                  </button>
+                  <button type="submit" className="btn btn-primary">
+                    <Plus size={14} /> Guardar en Backlog
                   </button>
                 </div>
-              </div>
+              </form>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== SLIDE-OVER DRAWER: NEW REQUIREMENT ==================== */}
-      {showNewReqDrawer && (
-        <div className="slide-overlay" onClick={() => setShowNewReqDrawer(false)}>
-          <div
-            className="slide-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Nuevo requisito"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="slide-header">
-              <div>
-                <h3>Nuevo Requisito</h3>
-                <p className="cell-muted">
-                  Captura solo el requerimiento; las 5 etapas técnicas se crean listas para Antigravity.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Cerrar"
-                onClick={() => setShowNewReqDrawer(false)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <form className="slide-body" onSubmit={handleCreateRequirement}>
-              <div className="form-group">
-                <label htmlFor="req-title">Título de la historia</label>
-                <input
-                  id="req-title"
-                  type="text"
-                  className="input"
-                  placeholder="Ej. Reporte PDF mensual por obra"
-                  value={reqTitle}
-                  onChange={(e) => setReqTitle(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="req-module">Módulo principal</label>
-                <select
-                  id="req-module"
-                  className="input"
-                  value={reqModule}
-                  onChange={(e) => setReqModule(e.target.value)}
-                >
-                  {DEV_MODULES.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-row-2">
-                <div className="form-group">
-                  <label htmlFor="req-prio">Prioridad</label>
-                  <select
-                    id="req-prio"
-                    className="input"
-                    value={reqPriority}
-                    onChange={(e) => setReqPriority(e.target.value as TicketPriority)}
-                  >
-                    {PRIORITIES.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="req-pts">Puntos</label>
-                  <select
-                    id="req-pts"
-                    className="input"
-                    value={reqPoints}
-                    onChange={(e) => setReqPoints(Number(e.target.value))}
-                  >
-                    {STORY_POINTS.map((pt) => (
-                      <option key={pt} value={pt}>
-                        {pt} pts
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="req-summary">Levantamiento de requisitos</label>
-                <textarea
-                  id="req-summary"
-                  className="input"
-                  rows={4}
-                  placeholder="Describe qué problema resuelve y el comportamiento esperado…"
-                  value={reqSummary}
-                  onChange={(e) => setReqSummary(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="req-acc">Criterios de aceptación (opcional)</label>
-                <textarea
-                  id="req-acc"
-                  className="input"
-                  rows={3}
-                  placeholder="Condiciones para considerar terminada la historia…"
-                  value={reqAcceptance}
-                  onChange={(e) => setReqAcceptance(e.target.value)}
-                />
-              </div>
-
-              <button type="submit" className="btn btn-primary btn-full">
-                <Plus size={16} aria-hidden="true" /> Agregar al Sprint
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== SLIDE-OVER DRAWER: NEW SPRINT ==================== */}
-      {showNewSprintDrawer && (
-        <div className="slide-overlay" onClick={() => setShowNewSprintDrawer(false)}>
-          <div
-            className="slide-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Nuevo Sprint"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="slide-header">
-              <div>
-                <h3>Crear Nuevo Sprint</h3>
-                <p className="cell-muted">Define una nueva iteración de ingeniería.</p>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Cerrar"
-                onClick={() => setShowNewSprintDrawer(false)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <form className="slide-body" onSubmit={handleCreateSprint}>
-              <div className="form-group">
-                <label htmlFor="ns-name">Nombre del Sprint</label>
-                <input
-                  id="ns-name"
-                  type="text"
-                  className="input"
-                  placeholder="Ej. Sprint 3: Notificaciones y Pre-Nómina"
-                  value={newSprintName}
-                  onChange={(e) => setNewSprintName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="ns-version">Versión Meta</label>
-                <input
-                  id="ns-version"
-                  type="text"
-                  className="input"
-                  placeholder="v2.5.0"
-                  value={newSprintVersion}
-                  onChange={(e) => setNewSprintVersion(e.target.value)}
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="ns-goal">Objetivo principal</label>
-                <textarea
-                  id="ns-goal"
-                  className="input"
-                  rows={3}
-                  placeholder="Meta de negocio o técnica de esta iteración…"
-                  value={newSprintGoal}
-                  onChange={(e) => setNewSprintGoal(e.target.value)}
-                />
-              </div>
-              <button type="submit" className="btn btn-primary btn-full">
-                Crear Sprint
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
+          </div>,
+          document.body,
+        )}
+    </section>
   );
 }

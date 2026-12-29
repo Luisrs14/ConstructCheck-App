@@ -394,7 +394,9 @@ class AppSidePanel extends StatelessWidget {
                                     ? Icons.admin_panel_settings_outlined
                                     : role == UserRole.supervisor
                                         ? Icons.engineering_outlined
-                                        : Icons.badge_outlined,
+                                        : role == UserRole.dev
+                                            ? Icons.developer_mode_rounded
+                                            : Icons.badge_outlined,
                                 size: 15,
                                 color: isDusk
                                     ? AppTheme.bsAccent
@@ -696,7 +698,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v3.0.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v3.1.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

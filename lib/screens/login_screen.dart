@@ -81,10 +81,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final expectedRole = widget.initialRole == 'admin'
         ? UserRole.admin
-        : (widget.initialRole == 'supervisor' ||
-                widget.initialRole == 'capataz')
-            ? UserRole.supervisor
-            : null;
+        : widget.initialRole == 'dev'
+            ? UserRole.dev
+            : (widget.initialRole == 'supervisor' ||
+                    widget.initialRole == 'capataz')
+                ? UserRole.supervisor
+                : null;
 
     final provider = context.read<AppProvider>();
     final result = await provider.loginWithEmailPassword(
@@ -99,6 +101,8 @@ class _LoginScreenState extends State<LoginScreen> {
     if (result.success) {
       if (result.role == UserRole.admin) {
         context.go('/admin');
+      } else if (result.role == UserRole.dev) {
+        context.go('/dev');
       } else if (result.role == UserRole.supervisor) {
         context.go('/supervisor');
       }

@@ -25,13 +25,12 @@ class AuthService {
 
   User? get currentUser => _auth.currentUser;
 
-  /// Pure role resolver for mobile accounts.
-  /// Returns `null` for web-only accounts (e.g. `dev@...`).
+  /// Pure role resolver for mobile accounts with strict 1:1 profile mapping.
   static UserRole? resolveRoleForEmail(String? rawEmail) {
     final email = (rawEmail ?? '').trim().toLowerCase();
     if (email.isEmpty) return null;
     if (email == 'dev@constructcheck.mx' || email.startsWith('dev@')) {
-      return null;
+      return UserRole.dev;
     }
     if (email == 'admin@constructcheck.mx' || email.startsWith('admin@')) {
       return UserRole.admin;
@@ -45,7 +44,7 @@ class AuthService {
     required UserRole? expectedRole,
   }) {
     if (resolvedRole == null) {
-      return 'Esta cuenta es exclusiva del Portal Web de Desarrollo.';
+      return 'No se pudo identificar el perfil de esta cuenta.';
     }
     if (expectedRole != null && resolvedRole != expectedRole) {
       return 'Esta cuenta pertenece al perfil ${resolvedRole.label}. '
