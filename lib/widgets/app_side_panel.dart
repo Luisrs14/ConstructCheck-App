@@ -698,7 +698,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v3.2.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v3.2.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

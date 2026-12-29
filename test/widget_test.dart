@@ -15,6 +15,7 @@ import 'package:constructcheck/models/eventualidad_nota_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/models/solicitud_tiempo_extra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
+import 'package:constructcheck/screens/comprobante_screen.dart';
 import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
 import 'package:constructcheck/services/local_cache_service.dart';
@@ -997,6 +998,42 @@ void main() {
       );
       expect(expiredLicense.isValidForOperations, isFalse);
       expect(expiredLicense.canAddEmployee(1), isFalse);
+    },
+  );
+
+  testWidgets(
+    'ComprobanteScreen (CC-17) shows only Registro Correcto and time without technical audit clutter',
+    (WidgetTester tester) async {
+      final record = AsistenciaModel(
+        id: 'att_test_1',
+        empleadoId: 'emp_01',
+        empleadoNombre: 'Carlos Mendoza',
+        obraId: 'obra_01',
+        tipo: 'ENTRADA',
+        timestamp: DateTime(2026, 12, 29, 8, 5),
+        latitud: 20.58879,
+        longitud: -100.38989,
+        distanciaMetros: 12.4,
+        confianzaFacial: 96.2,
+        estadoSync: 'SINCRONIZADO',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComprobanteScreen(asistencia: record),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 900));
+
+      expect(find.text('Registro Correcto'), findsOneWidget);
+      expect(find.text('08:05'), findsOneWidget);
+      expect(find.text('Coordenadas'), findsNothing);
+      expect(find.text('Distancia'), findsNothing);
+      expect(find.text('ID Empleado'), findsNothing);
+      expect(find.text('Comprobante digital'), findsNothing);
+
+      // Dispose cleanly before auto-return timer fires in unit test environment
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }
