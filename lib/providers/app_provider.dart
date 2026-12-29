@@ -520,19 +520,19 @@ class AppProvider extends ChangeNotifier {
       onError: (_) {},
     );
 
+    _avancesSub = firestoreService.watchAvancesObra().listen(
+      (list) {
+        _avancesObra = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
     // Admin-only collections (protected by isAdminOrDev() in firestore.rules)
     if (_currentRole == UserRole.admin || kIsWeb) {
       _activosSub = firestoreService.watchActivos().listen(
         (list) {
           _activos = list;
-          notifyListeners();
-        },
-        onError: (_) {},
-      );
-
-      _avancesSub = firestoreService.watchAvancesObra().listen(
-        (list) {
-          _avancesObra = list;
           notifyListeners();
         },
         onError: (_) {},
@@ -1342,6 +1342,7 @@ class AppProvider extends ChangeNotifier {
   // -------------------- CRUD: GASTOS Y TICKETS --------------------
 
   Future<void> crearGastoTicket(GastoTicketModel ticket) async {
+    await authService.ensureSignedInForWrite();
     final saved = await firestoreService.createGastoTicket(ticket);
     if (!_gastosTickets.any((g) => g.id == saved.id)) {
       _gastosTickets = [saved, ..._gastosTickets];
@@ -1390,8 +1391,11 @@ class AppProvider extends ChangeNotifier {
   // -------------------- CRUD: AVANCES DE OBRA --------------------
 
   Future<void> crearAvanceObra(AvanceObraModel avance) async {
+    await authService.ensureSignedInForWrite();
     final saved = await firestoreService.createAvanceObra(avance);
-    _avancesObra = [saved, ..._avancesObra];
+    if (!_avancesObra.any((a) => a.id == saved.id)) {
+      _avancesObra = [saved, ..._avancesObra];
+    }
     notifyListeners();
   }
 

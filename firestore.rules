@@ -1166,10 +1166,10 @@ service cloud.firestore {
       allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
-    // 7. Avances de Obra - Tenant-isolated Admin & Dev only
+    // 7. Avances de Obra - Tenant-isolated; signed-in (Supervisor/Kiosk/Admin/Dev) read & create; Admin/Dev update & delete
     match /avances_obra/{avanceId} {
-      allow read: if isAdminOrDev() && belongsToUserCompany(resource.data);
-      allow create: if isAdminOrDev()
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
+      allow create: if isSignedIn()
         && belongsToUserCompany(request.resource.data)
         && isValidAvanceObra(request.resource.data);
       allow update: if isAdminOrDev()
