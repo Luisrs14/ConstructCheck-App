@@ -54,7 +54,8 @@ class _TactileScaleState extends State<TactileScale> {
   }
 }
 
-/// Modern Hallmark Ink pill status badge (high-contrast >= 4.5:1)
+/// Refined 60-30-10 pill badge: muted neutral background with crisp status dot
+/// so secondary badges never visually compete with the solid primary CTA.
 class BsBadge extends StatelessWidget {
   final String text;
   final BsVariant variant;
@@ -71,41 +72,48 @@ class BsBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg, border) = switch (variant) {
+    final (bg, fg, border, dotColor) = switch (variant) {
       BsVariant.primary => (
           AppTheme.bsAccentSoft,
           AppTheme.bsAccentSoftInk,
-          AppTheme.bsSuccessBorder,
+          AppTheme.bsInfoBorder,
+          AppTheme.bsAccent,
         ),
       BsVariant.success => (
           AppTheme.bsSuccessSoft,
           AppTheme.bsSuccessText,
           AppTheme.bsSuccessBorder,
+          AppTheme.bsSuccess,
         ),
       BsVariant.warning => (
           AppTheme.bsWarningSoft,
           AppTheme.bsWarningText,
           AppTheme.bsWarningBorder,
+          AppTheme.bsWarning,
         ),
       BsVariant.danger => (
           AppTheme.bsDangerSoft,
           AppTheme.bsDangerText,
           AppTheme.bsDangerBorder,
+          AppTheme.bsDanger,
         ),
       BsVariant.info => (
           AppTheme.bsInfoSoft,
           AppTheme.bsInfoText,
           AppTheme.bsInfoBorder,
+          AppTheme.bsInfo,
         ),
       BsVariant.dark => (
-          AppTheme.bsDark,
+          AppTheme.bsAccent,
           AppTheme.inkOnDark,
-          AppTheme.bsDark,
+          AppTheme.bsAccent,
+          null,
         ),
       BsVariant.secondary => (
           AppTheme.wellBg,
           AppTheme.textSecondary,
           AppTheme.borderSubtle,
+          null,
         ),
     };
 
@@ -116,15 +124,25 @@ class BsBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(pill ? 999 : 6),
+        borderRadius: BorderRadius.circular(pill ? 999 : 8),
         border: Border.all(color: border, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 12.5, color: fg),
+            Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
+          ] else if (dotColor != null) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
           ],
           Flexible(
             child: Text(
@@ -133,8 +151,9 @@ class BsBadge extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: fg,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
+                height: 1.25,
               ),
             ),
           ),
@@ -144,7 +163,7 @@ class BsBadge extends StatelessWidget {
   }
 }
 
-/// Clean modern hairline alert banner
+/// Clean hairline alert banner on strict 8-point grid
 class BsAlert extends StatelessWidget {
   final BsVariant variant;
   final String? title;
@@ -168,7 +187,7 @@ class BsAlert extends StatelessWidget {
     final (bg, border, fg) = switch (variant) {
       BsVariant.primary => (
           AppTheme.bsAccentSoft,
-          AppTheme.bsSuccessBorder,
+          AppTheme.bsInfoBorder,
           AppTheme.bsAccentSoftInk,
         ),
       BsVariant.success => (
@@ -200,18 +219,18 @@ class BsAlert extends StatelessWidget {
 
     return Container(
       margin: margin,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(AppSpace.s16),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppTheme.bsRadius),
         border: Border.all(color: border, width: 1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (icon != null) ...[
-            Icon(icon, color: fg, size: 19),
-            const SizedBox(width: 10),
+            Icon(icon, color: fg, size: 20),
+            const SizedBox(width: AppSpace.s8),
           ],
           Expanded(
             child: Column(
@@ -221,27 +240,19 @@ class BsAlert extends StatelessWidget {
                 if (title != null) ...[
                   Text(
                     title!,
-                    style: TextStyle(
-                      color: fg,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
+                    style: AppType.bodyStrong.copyWith(color: fg),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                 ],
                 Text(
                   message,
-                  style: TextStyle(
-                    color: fg,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 12.5,
-                  ),
+                  style: AppType.caption.copyWith(color: fg),
                 ),
               ],
             ),
           ),
           if (trailing != null) ...[
-            const SizedBox(width: 6),
+            const SizedBox(width: AppSpace.s8),
             trailing!,
           ],
         ],
@@ -250,7 +261,7 @@ class BsAlert extends StatelessWidget {
   }
 }
 
-/// Clean modern Bento/Ink card with hairline 1px border & airy elevation
+/// Crisp opaque card with 1px hairline border, 8pt padding rhythm, and zero drop shadow
 class BsCard extends StatelessWidget {
   final Widget? header;
   final Widget body;
@@ -264,7 +275,7 @@ class BsCard extends StatelessWidget {
     required this.body,
     this.footer,
     this.topAccentColor,
-    this.bodyPadding = const EdgeInsets.all(16),
+    this.bodyPadding = const EdgeInsets.all(AppSpace.s16),
   });
 
   @override
@@ -274,7 +285,6 @@ class BsCard extends StatelessWidget {
         color: AppTheme.cardBg,
         borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
         border: Border.all(color: AppTheme.borderSubtle, width: 1),
-        boxShadow: AppTheme.bsShadowSm,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -283,7 +293,10 @@ class BsCard extends StatelessWidget {
         children: [
           if (header != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.s16,
+                vertical: 12,
+              ),
               decoration: BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
@@ -298,7 +311,10 @@ class BsCard extends StatelessWidget {
           ),
           if (footer != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.s16,
+                vertical: 12,
+              ),
               decoration: BoxDecoration(
                 color: AppTheme.cardHeaderBg,
                 border: Border(
@@ -329,28 +345,25 @@ class ThemeTogglePill extends StatelessWidget {
     return TactileScale(
       onTap: onToggle,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: AppTheme.wellBg,
+          color: AppTheme.glassSurface,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: AppTheme.borderSubtle, width: 1),
+          border: Border.all(color: AppTheme.glassOuterBorder, width: 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               isDusk ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-              size: 14,
+              size: 16,
               color: AppTheme.textPrimary,
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 6),
             Text(
               isDusk ? 'Dusk' : 'Cosmic Light',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textPrimary,
-              ),
+              style: AppType.captionStrong,
             ),
           ],
         ),

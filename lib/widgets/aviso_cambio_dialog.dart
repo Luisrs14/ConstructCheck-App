@@ -44,15 +44,19 @@ Future<bool> showAvisoCambioModal(
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 24,
+                    horizontal: AppSpace.s16,
+                    vertical: AppSpace.s24,
                   ),
                   child: Material(
-                    color: AppTheme.cardBg,
-                    elevation: 22,
-                    borderRadius: BorderRadius.circular(22),
+                    color: AppTheme.cardBg, // Strictly 100% solid opaque surface
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.bsRadiusXl),
+                      side: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 430),
+                      constraints: const BoxConstraints(maxWidth: 420),
                       child: StatefulBuilder(
                         builder: (modalCtx, setModalState) {
                           final subtitle = paraTrabajador
@@ -64,7 +68,7 @@ Future<bool> showAvisoCambioModal(
                                   : 'Cambios realizados por Administración en ${aviso.obraNombre}.';
 
                           return SingleChildScrollView(
-                            padding: const EdgeInsets.all(20),
+                            padding: const EdgeInsets.all(AppSpace.s24),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -73,11 +77,13 @@ Future<bool> showAvisoCambioModal(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Container(
-                                      width: 42,
-                                      height: 42,
+                                      width: 44,
+                                      height: 44,
                                       decoration: BoxDecoration(
                                         color: AppTheme.bsAccentSoft,
-                                        borderRadius: BorderRadius.circular(13),
+                                        borderRadius: BorderRadius.circular(
+                                          AppTheme.bsRadius,
+                                        ),
                                       ),
                                       child: Icon(
                                         aviso.esCambioEmpleado
@@ -87,14 +93,14 @@ Future<bool> showAvisoCambioModal(
                                         size: 22,
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
+                                    const SizedBox(width: AppSpace.s16),
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
                                           Wrap(
-                                            spacing: 8,
+                                            spacing: AppSpace.s8,
                                             runSpacing: 4,
                                             crossAxisAlignment:
                                                 WrapCrossAlignment.center,
@@ -109,44 +115,38 @@ Future<bool> showAvisoCambioModal(
                                               ),
                                               Text(
                                                 fmt.format(aviso.fecha),
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  color: AppTheme.textSecondary,
-                                                ),
+                                                style: AppType.caption,
                                               ),
                                             ],
                                           ),
-                                          const SizedBox(height: 6),
+                                          const SizedBox(height: AppSpace.s8),
                                           Text(
                                             aviso.titulo,
-                                            style: TextStyle(
-                                              fontSize: 16.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: AppTheme.textPrimary,
-                                            ),
+                                            style: AppType.headline,
                                           ),
                                         ],
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: AppSpace.s16),
                                 Text(
                                   subtitle,
-                                  style: TextStyle(
-                                    fontSize: 13,
+                                  style: AppType.body.copyWith(
                                     color: AppTheme.textSecondary,
-                                    height: 1.38,
                                   ),
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: AppSpace.s16),
                                 Container(
-                                  padding: const EdgeInsets.all(13),
+                                  padding: const EdgeInsets.all(AppSpace.s16),
                                   decoration: BoxDecoration(
-                                    color: AppTheme.wellBg,
-                                    borderRadius: BorderRadius.circular(14),
+                                    color: AppTheme.surfaceBg,
+                                    borderRadius: BorderRadius.circular(
+                                      AppTheme.bsRadiusLg,
+                                    ),
                                     border: Border.all(
                                       color: AppTheme.borderSubtle,
+                                      width: 1,
                                     ),
                                   ),
                                   child: Column(
@@ -155,25 +155,23 @@ Future<bool> showAvisoCambioModal(
                                     children: [
                                       Text(
                                         'Detalle de los cambios',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.3,
+                                        style: AppType.captionStrong.copyWith(
                                           color: AppTheme.textSecondary,
                                         ),
                                       ),
-                                      const SizedBox(height: 8),
+                                      const SizedBox(height: AppSpace.s8),
                                       for (final line in aviso.detalles) ...[
                                         Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 6),
+                                          padding: const EdgeInsets.only(
+                                            bottom: AppSpace.s8,
+                                          ),
                                           child: Row(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Padding(
                                                 padding: const EdgeInsets.only(
-                                                  top: 5,
+                                                  top: 7,
                                                 ),
                                                 child: Container(
                                                   width: 6,
@@ -184,16 +182,13 @@ Future<bool> showAvisoCambioModal(
                                                   ),
                                                 ),
                                               ),
-                                              const SizedBox(width: 8),
+                                              const SizedBox(
+                                                width: AppSpace.s8,
+                                              ),
                                               Expanded(
                                                 child: Text(
                                                   line,
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: AppTheme.textPrimary,
-                                                    height: 1.35,
-                                                  ),
+                                                  style: AppType.bodyStrong,
                                                 ),
                                               ),
                                             ],
@@ -203,28 +198,33 @@ Future<bool> showAvisoCambioModal(
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: AppSpace.s16),
                                 InkWell(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(
+                                    AppTheme.bsRadius,
+                                  ),
                                   onTap: saving
                                       ? null
                                       : () => setModalState(
                                             () => accepted = !accepted,
                                           ),
                                   child: Container(
+                                    constraints:
+                                        const BoxConstraints(minHeight: 48),
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 8,
+                                      horizontal: AppSpace.s8,
+                                      vertical: AppSpace.s8,
                                     ),
                                     decoration: BoxDecoration(
                                       color: accepted
-                                          ? AppTheme.bsSuccess
-                                              .withValues(alpha: 0.1)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(12),
+                                          ? AppTheme.bsAccentSoft
+                                          : AppTheme.cardBg,
+                                      borderRadius: BorderRadius.circular(
+                                        AppTheme.bsRadius,
+                                      ),
                                       border: Border.all(
                                         color: accepted
-                                            ? AppTheme.bsSuccess
+                                            ? AppTheme.bsAccent
                                             : AppTheme.borderSubtle,
                                       ),
                                     ),
@@ -232,7 +232,7 @@ Future<bool> showAvisoCambioModal(
                                       children: [
                                         Checkbox(
                                           value: accepted,
-                                          activeColor: AppTheme.bsSuccess,
+                                          activeColor: AppTheme.bsAccent,
                                           onChanged: saving
                                               ? null
                                               : (v) => setModalState(
@@ -243,11 +243,8 @@ Future<bool> showAvisoCambioModal(
                                         Expanded(
                                           child: Text(
                                             'Confirmo que he leído y entendido los cambios realizados.',
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppTheme.textPrimary,
-                                              height: 1.3,
+                                            style: AppType.bodyStrong.copyWith(
+                                              fontSize: 13,
                                             ),
                                           ),
                                         ),
@@ -255,12 +252,12 @@ Future<bool> showAvisoCambioModal(
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: AppSpace.s16),
                                 ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppTheme.bsDark,
+                                    backgroundColor: AppTheme.bsAccent,
                                     foregroundColor: AppTheme.inkOnDark,
-                                    minimumSize: const Size(0, 46),
+                                    minimumSize: const Size(0, 48),
                                   ),
                                   onPressed: (!accepted || saving)
                                       ? null
@@ -294,7 +291,7 @@ Future<bool> showAvisoCambioModal(
                                         ? 'Confirmando…'
                                         : 'Aceptar y continuar',
                                     style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),

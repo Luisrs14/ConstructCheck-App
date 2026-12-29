@@ -1,97 +1,167 @@
 :root {
   color-scheme: light dark;
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
-  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(50% 0.18 25); --color-success: oklch(48% 0.10 185);
-  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
-  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
 
-  /* Cosmic Light (Hallmark Ink core tokens) */
-  --color-paper: oklch(99.5% 0.003 100); --color-paper-2: oklch(97% 0.004 100); --color-paper-3: oklch(94% 0.006 100);
-  --color-ink: oklch(16% 0 0); --color-ink-2: oklch(28% 0 0); --color-muted: oklch(44% 0 0);
-  --color-rule: oklch(89% 0.004 100); --color-rule-2: oklch(93.5% 0.003 100);
-  --color-accent: oklch(50% 0.095 188); --color-accent-ink: oklch(99.5% 0.003 100); --color-accent-soft: oklch(93% 0.05 190); --color-accent-soft-ink: oklch(27% 0.045 190);
-  --color-focus: oklch(50% 0.095 188);
-  --font-display: "Epilogue", ui-sans-serif, system-ui, sans-serif; --font-body: var(--font-display);
+  /* Step 4: Strict 8-point spacing scale (8, 16, 24, 32, 48) */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+  --space-4xl: 96px;
+
+  /* Step 5: Consolidated 4-step typography scale (Title 24, Headline 17, Body 14, Caption 12) */
+  --text-xs: 0.75rem;      /* 12px Caption */
+  --text-sm: 0.875rem;     /* 14px Body */
+  --text-md: 0.875rem;     /* 14px Body */
+  --text-lg: 1.0625rem;    /* 17px Headline */
+  --text-xl: 1.5rem;       /* 24px Title */
+  --text-2xl: 1.5rem;      /* 24px Title */
+  --text-3xl: 1.75rem;     /* 28px KPI Display */
+  --text-display-s: 1.5rem;
+  --text-display: 1.5rem;
+  --text-section: 1.0625rem;
+  --text-title: 1.0625rem;
+  --text-lead: 0.875rem;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 380ms;
+
+  --color-error: #dc2626;
+  --color-success: #15803d;
+  --container: 1440px;
+  --gutter: 32px;
+  --gap-columns: 24px;
+  --section-gap-s: 48px;
+  --section-gap: 64px;
+  --section-gap-l: 96px;
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /* Step 3: 60-30-10 Cosmic Light palette (Alabaster 60%, White 30%, Cobalt 10%) */
+  --color-paper: #ffffff;
+  --color-paper-2: #f4f5f7;
+  --color-paper-3: #eef0f4;
+  --color-ink: #111827;
+  --color-ink-2: #374151;
+  --color-muted: #6b7280;
+  --color-rule: #e5e7eb;
+  --color-rule-2: #f0f2f5;
+
+  --color-accent: #2563eb;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #eff6ff;
+  --color-accent-soft-ink: #1d4ed8;
+  --color-focus: #2563eb;
+
+  --font-display: "Epilogue", ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-display);
   --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
-  --radius-card: 16px; --radius-control: 10px; --radius-pill: 999px; --rule-hair: 1px;
-  --shadow-card: 0 20px 40px oklch(20% 0 0 / 0.12);
-  --shadow-subtle: 0 1px 2px oklch(20% 0 0 / 0.04), 0 4px 12px oklch(20% 0 0 / 0.03);
-  --shadow-segment: 0 1px 3px oklch(20% 0 0 / 0.08);
-  --tracking-display: -0.03em; --display-weight: 700;
 
-  /* Semantic surfaces (Cosmic Light >= 5.5:1 WCAG AA) */
-  --color-ink-hover: oklch(24% 0 0);
-  --color-ink-surface-rule: oklch(28% 0 0);
-  --color-ink-muted-on-dark: oklch(76% 0.004 100);
-  --color-backdrop: oklch(16% 0 0 / 0.4);
-  --surface-cta: var(--color-ink);
-  --ink-cta: var(--color-paper);
-  --surface-cta-hover: var(--color-ink-hover);
+  /* Concentric radii, 1px hairline border, ZERO drop shadows */
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+  --shadow-card: none;
+  --shadow-subtle: none;
+  --shadow-segment: none;
+  --tracking-display: -0.025em;
+  --display-weight: 600;
 
-  --color-success-bg: oklch(93% 0.045 185);
-  --color-success-ink: oklch(26% 0.055 185);
-  --color-success-border: oklch(84% 0.055 185);
+  /* Primary solid CTA (WCAG AA >= 5.1:1) */
+  --color-ink-hover: #1d4ed8;
+  --color-ink-surface-rule: #d1d5db;
+  --color-ink-muted-on-dark: #d1d5db;
+  --color-backdrop: rgba(15, 23, 42, 0.44);
+  --surface-cta: #2563eb;
+  --ink-cta: #ffffff;
+  --surface-cta-hover: #1d4ed8;
 
-  --color-warn-bg: oklch(94% 0.05 70);
-  --color-warn-ink: oklch(34% 0.09 50);
-  --color-warn-border: oklch(86% 0.06 68);
+  /* Step 6: Liquid Glass tokens — strictly for floating controls (never modals) */
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(209, 213, 219, 0.8);
+  --glass-specular: rgba(255, 255, 255, 0.94);
 
-  --color-danger-bg: oklch(94% 0.04 24);
-  --color-danger-ink: oklch(34% 0.13 24);
-  --color-danger-border: oklch(85% 0.06 24);
+  /* Muted semantic badges (never compete with solid brand accent) */
+  --color-success-bg: #f0fdf4;
+  --color-success-ink: #166534;
+  --color-success-border: #bbf7d0;
 
-  --color-info-bg: oklch(94% 0.035 248);
-  --color-info-ink: oklch(30% 0.09 252);
-  --color-info-border: oklch(85% 0.05 248);
+  --color-warn-bg: #fffbeb;
+  --color-warn-ink: #92400e;
+  --color-warn-border: #fde68a;
+
+  --color-danger-bg: #fef2f2;
+  --color-danger-ink: #991b1b;
+  --color-danger-border: #fecaca;
+
+  --color-info-bg: #eff6ff;
+  --color-info-ink: #1d4ed8;
+  --color-info-border: #bfdbfe;
 
   --sidebar-width: 248px;
 }
 
-/* Hallmark Dusk theme (slate twilight + periwinkle & apricot signals) */
+/* Hallmark Dusk (60-30-10 Dark Mode + Solid Cobalt Accent + 100% Opaque Modals) */
 [data-mode="dark"] {
-  --color-paper: oklch(21% 0.016 268);
-  --color-paper-2: oklch(17.5% 0.014 268);
-  --color-paper-3: oklch(25% 0.017 268);
-  --color-ink: oklch(96% 0.006 75);
-  --color-ink-2: oklch(85% 0.010 262);
-  --color-muted: oklch(70% 0.016 262);
-  --color-rule: oklch(30% 0.016 266);
-  --color-rule-2: oklch(26% 0.015 266);
-  --color-accent: oklch(77% 0.10 274);
-  --color-accent-ink: oklch(19% 0.035 274);
-  --color-accent-soft: oklch(27% 0.045 274);
-  --color-accent-soft-ink: oklch(91% 0.038 274);
-  --color-focus: oklch(80% 0.10 274);
+  --color-paper: #161a23;
+  --color-paper-2: #0f1218;
+  --color-paper-3: #1f2430;
+  --color-ink: #f3f4f6;
+  --color-ink-2: #d1d5db;
+  --color-muted: #9ca3af;
+  --color-rule: #282e3d;
+  --color-rule-2: #202532;
+
+  --color-accent: #3b82f6;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #1a2842;
+  --color-accent-soft-ink: #bfdbfe;
+  --color-focus: #60a5fa;
 
   --shadow-card: none;
   --shadow-subtle: none;
   --shadow-segment: none;
 
-  --color-ink-hover: oklch(84% 0.085 274);
-  --color-ink-surface-rule: oklch(32% 0.018 268);
-  --color-ink-muted-on-dark: oklch(85% 0.010 262);
-  --color-backdrop: oklch(10% 0.022 268 / 0.64);
-  --surface-cta: oklch(77% 0.10 274);
-  --ink-cta: oklch(19% 0.035 274);
-  --surface-cta-hover: oklch(84% 0.085 274);
+  --color-ink-hover: #2563eb;
+  --color-ink-surface-rule: #32394a;
+  --color-ink-muted-on-dark: #9ca3af;
+  --color-backdrop: rgba(6, 9, 15, 0.66);
+  --surface-cta: #3b82f6;
+  --ink-cta: #ffffff;
+  --surface-cta-hover: #2563eb;
 
-  --color-success-bg: oklch(27% 0.045 274);
-  --color-success-ink: oklch(91% 0.038 274);
-  --color-success-border: oklch(38% 0.06 274);
+  --glass-bg: rgba(29, 34, 48, 0.76);
+  --glass-border: rgba(54, 62, 82, 0.78);
+  --glass-specular: rgba(255, 255, 255, 0.14);
 
-  --color-warn-bg: oklch(28% 0.055 62);
-  --color-warn-ink: oklch(88% 0.085 62);
-  --color-warn-border: oklch(40% 0.075 62);
+  --color-success-bg: #132a22;
+  --color-success-ink: #a7f3d0;
+  --color-success-border: #1e4738;
 
-  --color-danger-bg: oklch(27% 0.065 20);
-  --color-danger-ink: oklch(88% 0.085 20);
-  --color-danger-border: oklch(40% 0.085 20);
+  --color-warn-bg: #2c2213;
+  --color-warn-ink: #fde68a;
+  --color-warn-border: #4d3b1d;
 
-  --color-info-bg: oklch(26% 0.045 252);
-  --color-info-ink: oklch(88% 0.06 252);
-  --color-info-border: oklch(38% 0.06 252);
+  --color-danger-bg: #2e171b;
+  --color-danger-ink: #fecaca;
+  --color-danger-border: #54242b;
+
+  --color-info-bg: #1a2842;
+  --color-info-ink: #bfdbfe;
+  --color-info-border: #273e66;
 }

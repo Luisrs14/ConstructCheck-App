@@ -6100,17 +6100,130 @@ html[data-mode="dark"] .kanban-user-badge.u-dev {
 }
 
 .kanban-miniform-title {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--color-muted);
   margin-bottom: 8px;
 }
 
+/* ==================== UNSLOP 6-STEP VISUAL SYSTEM ==================== */
 
+/* Step 1 & 3: Solid cobalt primary CTA + active sidebar nav, zero decorative gradients */
+.nav-item.active {
+  background: var(--color-accent) !important;
+  color: var(--color-accent-ink) !important;
+  border-color: var(--color-accent) !important;
+  box-shadow: none !important;
+}
 
+.nav-item.active svg {
+  color: var(--color-accent-ink) !important;
+}
 
+.btn-primary {
+  background: var(--surface-cta) !important;
+  color: var(--ink-cta) !important;
+  border: 1px solid var(--surface-cta) !important;
+  box-shadow: none !important;
+  font-weight: 600;
+  min-height: 44px;
+}
 
+.btn-primary:hover:not(:disabled) {
+  background: var(--surface-cta-hover) !important;
+  border-color: var(--surface-cta-hover) !important;
+}
 
+.btn-outline {
+  background: var(--color-paper);
+  border: 1px solid var(--color-rule);
+  color: var(--color-ink);
+  box-shadow: none !important;
+  font-weight: 600;
+  min-height: 44px;
+}
 
+/* Step 2: Uniform 1.5px outline icons & >=44px touch targets */
+.icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.card,
+.login-card,
+.proposal-card,
+.metric-card,
+.hub-card {
+  background: var(--color-paper);
+  border: 1px solid var(--color-rule);
+  box-shadow: none !important;
+}
+
+/* Step 6: Liquid Glass strictly for floating controls (topbar selector, filter pills, search, theme toggle) */
+.topbar-obra-select-wrap,
+.preset-group,
+.search-box,
+.theme-toggle-btn {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  border: 1px solid var(--glass-border) !important;
+  border-top-color: var(--glass-specular) !important;
+  box-shadow: none !important;
+}
+
+.preset-group {
+  border-radius: 16px;
+  padding: 4px;
+}
+
+.preset-tab {
+  border-radius: 12px;
+  font-weight: 600;
+  min-height: 36px;
+}
+
+.preset-tab.active {
+  background: var(--color-accent) !important;
+  color: var(--color-accent-ink) !important;
+  box-shadow: none !important;
+}
+
+/* STRICT USER RULE: All popup windows, modals, drawers & popovers are 100% SOLID OPAQUE (never transparent) */
+.slide-overlay,
+.modal-backdrop,
+.aprob-modal-backdrop,
+.test-confirm-overlay,
+.geo-confirm-overlay {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.slide-drawer,
+.photo-modal,
+.confirm-modal,
+.modal-card,
+.aprob-modal-card,
+.test-confirm-modal,
+.geo-confirm-modal,
+.alerts-popover,
+.legal-modal-card {
+  background: var(--color-paper) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--color-rule) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+
+.confirm-modal,
+.modal-card,
+.aprob-modal-card,
+.test-confirm-modal,
+.geo-confirm-modal,
+.photo-modal,
+.legal-modal-card {
+  border-radius: 24px !important;
+}

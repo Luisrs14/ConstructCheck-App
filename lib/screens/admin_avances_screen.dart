@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../utils/security_sanitizer.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/geofence_map_picker.dart';
+import '../widgets/liquid_glass_pill.dart';
 import '../widgets/quick_photo_sheet.dart';
 
 /// Admin → Obra: vista unificada por sitio con selector de Obra, metas estilo
@@ -142,8 +143,12 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                   padding: const EdgeInsets.all(20),
                   child: Material(
                     color: AppTheme.cardBg,
-                    elevation: 20,
-                    borderRadius: BorderRadius.circular(20),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.bsRadiusXl),
+                      side: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 420),
                       child: Padding(
@@ -333,8 +338,12 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                   ),
                   child: Material(
                     color: AppTheme.cardBg,
-                    elevation: 18,
-                    borderRadius: BorderRadius.circular(22),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.bsRadiusXl),
+                      side: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 440),
                       child: StatefulBuilder(
@@ -1086,15 +1095,13 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // SELECTOR DE OBRA (cambia todo el sitio en 1 toque)
+            // SELECTOR DE OBRA (Liquid Glass flotante)
             if (obras.length > 1) ...[
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.cardBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.borderSubtle),
+              LiquidGlassContainer(
+                borderRadius: AppTheme.bsRadiusLg,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpace.s16,
+                  vertical: 4,
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
@@ -1111,20 +1118,16 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                             child: Row(
                               children: [
                                 Icon(
-                                  Icons.location_city_rounded,
-                                  size: 17,
+                                  Icons.location_city_outlined,
+                                  size: 18,
                                   color: AppTheme.bsAccent,
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: AppSpace.s8),
                                 Expanded(
                                   child: Text(
                                     o.nombre,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.textPrimary,
-                                    ),
+                                    style: AppType.bodyStrong,
                                   ),
                                 ),
                               ],
@@ -1146,7 +1149,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpace.s16),
             ],
 
             // 1. SPRINT-STYLE HERO: METAS Y PROGRESO DE OBRA
@@ -1918,48 +1921,57 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
     required Color accent,
   }) {
     final selected = _metaTab == index;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: AppType.captionStrong.copyWith(
+              fontSize: 13,
+              color: selected ? Colors.white : AppTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : AppTheme.wellBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: AppType.captionStrong.copyWith(
+                fontSize: 11,
+                color: selected ? Colors.white : AppTheme.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
     return GestureDetector(
       onTap: () => setState(() => _metaTab = index),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.14) : AppTheme.cardBg,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? accent : AppTheme.borderSubtle,
-            width: selected ? 1.4 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                color: selected ? accent : AppTheme.textSecondary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: selected ? accent : AppTheme.wellBg,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : AppTheme.textSecondary,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: selected
+            ? AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppTheme.bsAccent,
+                  borderRadius: BorderRadius.circular(999),
                 ),
+                child: content,
+              )
+            : LiquidGlassContainer(
+                borderRadius: 999,
+                child: Center(child: content),
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

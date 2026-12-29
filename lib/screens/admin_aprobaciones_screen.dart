@@ -70,17 +70,17 @@ class _AdminAprobacionesScreenState extends State<AdminAprobacionesScreen> {
                 24 + MediaQuery.viewInsetsOf(ctx).bottom,
               ),
               child: Material(
-                color: AppTheme.cardBg,
-                elevation: 18,
+                color: AppTheme.cardBg, // Strictly 100% solid opaque surface
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(color: AppTheme.borderSubtle),
+                  borderRadius: BorderRadius.circular(AppTheme.bsRadiusXl),
+                  side: BorderSide(color: AppTheme.borderSubtle, width: 1),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460),
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(AppSpace.s24),
                     child: builder(ctx),
                   ),
                 ),

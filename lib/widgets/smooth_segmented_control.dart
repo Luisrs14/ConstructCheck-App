@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'liquid_glass_pill.dart';
 
 class SmoothSegmentItem {
   final String label;
@@ -15,8 +16,8 @@ class SmoothSegmentItem {
   });
 }
 
-/// Fluid sliding-pill segmented control with spring-like cubic easing.
-/// The active pill glides smoothly underneath the items when switching tabs/profiles.
+/// Fluid Liquid Glass sliding-pill segmented control (Step 6: floating controls only)
+/// with concentric radii, hairline refraction, zero drop shadow, and >=44px touch targets.
 class SmoothSegmentedControl extends StatelessWidget {
   final List<SmoothSegmentItem> items;
   final int selectedIndex;
@@ -29,8 +30,8 @@ class SmoothSegmentedControl extends StatelessWidget {
     required this.items,
     required this.selectedIndex,
     required this.onChanged,
-    this.height = 46,
-    this.borderRadius = 13,
+    this.height = 48,
+    this.borderRadius = 16,
   });
 
   @override
@@ -38,22 +39,18 @@ class SmoothSegmentedControl extends StatelessWidget {
     assert(items.isNotEmpty);
     final int safeIndex = selectedIndex.clamp(0, items.length - 1);
 
-    return Container(
+    return LiquidGlassContainer(
       height: height,
+      borderRadius: borderRadius,
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppTheme.wellBg,
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final double slotWidth = constraints.maxWidth / items.length;
           return Stack(
             children: [
-              // Sliding active pill
+              // Concentric active pill (radius = outer - padding)
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 280),
+                duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
                 left: safeIndex * slotWidth,
                 top: 0,
@@ -62,8 +59,11 @@ class SmoothSegmentedControl extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: AppTheme.cardBg,
-                    borderRadius: BorderRadius.circular(borderRadius - 3),
-                    boxShadow: AppTheme.bsShadowSm,
+                    borderRadius: BorderRadius.circular(borderRadius - 4),
+                    border: Border.all(
+                      color: AppTheme.borderSubtle,
+                      width: 1,
+                    ),
                   ),
                 ),
               ),
@@ -82,7 +82,7 @@ class SmoothSegmentedControl extends StatelessWidget {
                         },
                         child: Center(
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -92,20 +92,20 @@ class SmoothSegmentedControl extends StatelessWidget {
                                     items[i].icon,
                                     size: 16,
                                     color: i == safeIndex
-                                        ? AppTheme.textPrimary
+                                        ? AppTheme.bsAccent
                                         : AppTheme.textSecondary,
                                   ),
-                                  const SizedBox(width: 5),
+                                  const SizedBox(width: 6),
                                 ],
                                 Flexible(
                                   child: AnimatedDefaultTextStyle(
-                                    duration: const Duration(milliseconds: 220),
+                                    duration: const Duration(milliseconds: 200),
                                     curve: Curves.easeOutCubic,
                                     style: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 13,
                                       fontWeight: i == safeIndex
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
                                       color: i == safeIndex
                                           ? AppTheme.textPrimary
                                           : AppTheme.textSecondary,
@@ -125,14 +125,14 @@ class SmoothSegmentedControl extends StatelessWidget {
                                       vertical: 1,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.bsWarning,
+                                      color: AppTheme.bsAccent,
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
                                       '${items[i].badgeCount}',
                                       style: const TextStyle(
                                         fontSize: 10,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w600,
                                         color: Colors.white,
                                       ),
                                     ),

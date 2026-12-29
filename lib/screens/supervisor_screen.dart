@@ -24,6 +24,7 @@ import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
 import '../widgets/geofence_map_picker.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
+import '../widgets/liquid_glass_pill.dart';
 import '../widgets/network_status_badge.dart';
 import '../widgets/quick_photo_sheet.dart';
 import '../widgets/smooth_segmented_control.dart';
@@ -2153,8 +2154,12 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                   ),
                   child: Material(
                     color: AppTheme.cardBg,
-                    elevation: 18,
-                    borderRadius: BorderRadius.circular(22),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.bsRadiusXl),
+                      side: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 440),
                       child: StatefulBuilder(
@@ -3390,48 +3395,57 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     required Color accent,
   }) {
     final selected = _obraMetaTab == index;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: AppType.captionStrong.copyWith(
+              fontSize: 13,
+              color: selected ? Colors.white : AppTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : AppTheme.wellBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: AppType.captionStrong.copyWith(
+                fontSize: 11,
+                color: selected ? Colors.white : AppTheme.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
     return GestureDetector(
       onTap: () => setState(() => _obraMetaTab = index),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.14) : AppTheme.cardBg,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? accent : AppTheme.borderSubtle,
-            width: selected ? 1.4 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                color: selected ? accent : AppTheme.textSecondary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: selected ? accent : AppTheme.wellBg,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : AppTheme.textSecondary,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: selected
+            ? AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppTheme.bsAccent,
+                  borderRadius: BorderRadius.circular(999),
                 ),
+                child: content,
+              )
+            : LiquidGlassContainer(
+                borderRadius: 999,
+                child: Center(child: content),
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

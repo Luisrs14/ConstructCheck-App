@@ -1208,4 +1208,29 @@ void main() {
       expect(find.text('Cambios en configuración de obra'), findsNothing);
     },
   );
+
+  test(
+    'AppTheme 6-step system enforces 8pt spacing, 4-level type scale, zero drop shadows, and 100% opaque modal/card surfaces',
+    () {
+      expect(AppSpace.s8, 8.0);
+      expect(AppSpace.s16, 16.0);
+      expect(AppSpace.s24, 24.0);
+      expect(AppSpace.s32, 32.0);
+      expect(AppSpace.s48, 48.0);
+
+      for (final dusk in [false, true]) {
+        AppTheme.setDusk(dusk);
+        expect(AppTheme.bsShadowSm, isEmpty);
+        expect(AppTheme.bsShadowHero, isEmpty);
+        // Modals and cards must ALWAYS be 100% opaque (alpha == 1.0)
+        expect(AppTheme.cardBg.a, 1.0);
+        expect(AppTheme.bsAccent.a, 1.0);
+        expect(AppType.title.fontSize, 24);
+        expect(AppType.headline.fontSize, 17);
+        expect(AppType.body.fontSize, 14);
+        expect(AppType.caption.fontSize, 12);
+      }
+      AppTheme.setDusk(false);
+    },
+  );
 }
