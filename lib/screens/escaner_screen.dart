@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,7 @@ import '../providers/app_provider.dart';
 import '../services/face_detection_service.dart';
 import '../services/io_file_helper.dart';
 import '../theme/app_theme.dart';
+import '../widgets/legal_consent_gate.dart';
 
 enum _ScanVerdict {
   scanning,
@@ -68,6 +70,20 @@ class _EscanerScreenState extends State<EscanerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startGuardedFlow());
+  }
+
+  Future<void> _startGuardedFlow() async {
+    if (!mounted) return;
+    final consented = await ensureMandatoryLegalConsent(
+      context,
+      empleadoId: widget.empleadoId,
+    );
+    if (!mounted) return;
+    if (!consented) {
+      context.go('/kiosco');
+      return;
+    }
     _prepareReferenceProfile();
     _initFrontCamera();
     _startFallbackTimer();
@@ -298,9 +314,11 @@ class _EscanerScreenState extends State<EscanerScreen> {
             _verdict = _ScanVerdict.rejectedNoProfile;
             _lockedVerdictDetail = result.statusMessage;
           } else if (result.isFullyVerified) {
+            unawaited(HapticFeedback.heavyImpact());
             _verdict = _ScanVerdict.verified;
             _lockedVerdictDetail = result.statusMessage;
           } else {
+            unawaited(HapticFeedback.mediumImpact());
             _verdict = _ScanVerdict.rejectedIdentity;
             _lockedVerdictDetail = result.statusMessage;
           }
@@ -350,11 +368,12 @@ class _EscanerScreenState extends State<EscanerScreen> {
     final provider = context.read<AppProvider>();
 
     if (!provider.isWithinGeofence) {
+      unawaited(HapticFeedback.vibrate());
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.redDanger,
           content: Text(
-            'Registro bloqueado: te encuentras fuera del radio permitido de la obra.',
+            'Registro bloqueado: te encuentras fuera del radio permitido de la obra. Activa tu GPS y acércate al perímetro.',
           ),
         ),
       );
@@ -387,6 +406,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
             : 'FACIAL_3D_DIRECCIONAL',
         esTiempoExtra: esTiempoExtra,
       );
+      unawaited(HapticFeedback.heavyImpact());
       if (!mounted) return;
       context.go('/kiosco/comprobante', extra: saved);
     } catch (e) {
@@ -395,7 +415,9 @@ class _EscanerScreenState extends State<EscanerScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.redDanger,
-          content: Text('Error al guardar registro: $e'),
+          content: Text(
+            e is StateError ? e.message : 'Error al guardar registro: $e',
+          ),
         ),
       );
     }

@@ -6,6 +6,7 @@ import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
+import '../models/company_license_model.dart';
 import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
 import '../models/eventualidad_nota_model.dart';
@@ -13,6 +14,7 @@ import '../models/gasto_ticket_model.dart';
 import '../models/obra_model.dart';
 import '../models/solicitud_cambio_model.dart';
 import '../models/solicitud_tiempo_extra_model.dart';
+import '../utils/security_sanitizer.dart';
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -41,6 +43,12 @@ class FirestoreService {
       _db.collection('eventualidades_notas');
   CollectionReference<Map<String, dynamic>> get _solicitudesTiempoExtraRef =>
       _db.collection('solicitudes_tiempo_extra');
+  CollectionReference<Map<String, dynamic>> get _companiesRef =>
+      _db.collection('companies');
+  CollectionReference<Map<String, dynamic>> get _usersRef =>
+      _db.collection('users');
+  CollectionReference<Map<String, dynamic>> get _legalConsentsRef =>
+      _db.collection('legal_consents');
 
   /// Writes immediately to Firestore local cache and resolves promptly even if offline.
   Future<void> _offlineSafeWrite(Future<void> writeFuture) async {
@@ -185,14 +193,32 @@ class FirestoreService {
     });
   }
 
-  Future<AsistenciaModel> createAsistencia(AsistenciaModel asistencia) async {
-    final docRef = asistencia.id.isEmpty
-        ? _asistenciasRef.doc()
-        : _asistenciasRef.doc(asistencia.id);
-    final toSave = asistencia.copyWith(id: docRef.id);
+  Future<AsistenciaModel> createAsistencia(
+    AsistenciaModel asistencia, {
+    bool useServerTimestamp = true,
+  }) async {
+    final deterministicId = asistencia.id.isNotEmpty
+        ? asistencia.id
+        : (asistencia.idempotencyKey != null &&
+                asistencia.idempotencyKey!.isNotEmpty)
+            ? asistencia.idempotencyKey!
+            : SecuritySanitizer.buildAttendanceIdempotencyId(
+                companyId: asistencia.companyId,
+                empleadoId: asistencia.empleadoId,
+                tipo: asistencia.tipo,
+                utcTime: asistencia.timestamp.toUtc(),
+                esTiempoExtra: asistencia.esTiempoExtra,
+              );
+    final docRef = _asistenciasRef.doc(deterministicId);
+    final toSave = asistencia.copyWith(
+      id: docRef.id,
+      idempotencyKey: asistencia.idempotencyKey ?? deterministicId,
+    );
     // Persist 'SINCRONIZADO' as the server value; while queued offline,
     // Firestore metadata.hasPendingWrites == true automatically marks it PENDIENTE_SYNC.
-    final payload = toSave.copyWith(estadoSync: 'SINCRONIZADO').toFirestoreMap();
+    final payload = toSave
+        .copyWith(estadoSync: 'SINCRONIZADO')
+        .toFirestoreMap(useServerTimestamp: useServerTimestamp);
     await _offlineSafeWrite(docRef.set(payload));
     return toSave;
   }
@@ -720,5 +746,73 @@ class FirestoreService {
         'actualizadoEn': Timestamp.now(),
       }),
     );
+  }
+
+  // -------------------- LICENCIAMIENTO B2B Y CUMPLIMIENTO LFPDPPP --------------------
+
+  Stream<CompanyLicenseModel> watchCompanyLicense(String companyId) {
+    final safeId =
+        companyId.trim().isEmpty ? SecuritySanitizer.defaultCompanyId : companyId.trim();
+    return _companiesRef.doc(safeId).snapshots().map((snap) {
+      if (!snap.exists || snap.data() == null) {
+        return CompanyLicenseModel.defaultActive(companyId: safeId);
+      }
+      return CompanyLicenseModel.fromMap(snap.id, snap.data()!);
+    });
+  }
+
+  Future<void> saveLegalConsent({
+    required String uid,
+    required String companyId,
+    required String userRole,
+    required String privacyPolicyVersion,
+    required String termsVersion,
+    String? empleadoId,
+    String platform = 'android',
+  }) async {
+    await _offlineSafeWrite(
+      _legalConsentsRef.add({
+        'uid': uid,
+        'companyId': companyId,
+        if (empleadoId != null && empleadoId.trim().isNotEmpty)
+          'empleadoId': empleadoId.trim(),
+        'userRole': userRole,
+        'privacyPolicyVersion': privacyPolicyVersion,
+        'termsVersion': termsVersion,
+        'privacyAccepted': true,
+        'biometricConsentAccepted': true,
+        'acceptedAt': FieldValue.serverTimestamp(),
+        'timezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+        'platform': platform,
+      }),
+    );
+  }
+
+  /// Anonymizes the user's profile doc and removes their personal legal_consents
+  /// logs prior to Firebase Auth deletion (Google Play Store compliance).
+  Future<void> deleteOrAnonymizeUserData(String uid) async {
+    try {
+      await _usersRef.doc(uid).set(
+        {
+          'displayName': 'Usuario eliminado',
+          'anonymized': true,
+          'active': false,
+          'deletedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      ).timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // User doc may not exist for anonymous/legacy accounts
+    }
+    try {
+      final consents = await _legalConsentsRef
+          .where('uid', isEqualTo: uid)
+          .get()
+          .timeout(const Duration(seconds: 6));
+      for (final d in consents.docs) {
+        await d.reference.delete();
+      }
+    } catch (_) {}
   }
 }

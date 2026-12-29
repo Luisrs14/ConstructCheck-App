@@ -1,8 +1,11 @@
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/face_detection_service.dart';
+import '../services/io_file_helper.dart';
 import '../theme/app_theme.dart';
+import '../utils/security_sanitizer.dart';
 
 /// Reusable lightweight camera capture modal that returns a compact base64 image
 /// (used for RH photos, purchase tickets, and daily/weekly/monthly progress captures).
@@ -82,8 +85,24 @@ class _QuickPhotoSheetState extends State<QuickPhotoSheet> {
     }
     setState(() => _capturing = true);
     try {
+      await HapticFeedback.lightImpact();
       final file = await _controller!.takePicture();
+      final rawBytes = await readLocalFileBytes(file.path);
+      if (rawBytes != null) {
+        final validationError = SecuritySanitizer.validateImageBytes(rawBytes);
+        if (validationError != null) {
+          if (mounted) {
+            setState(() {
+              _capturing = false;
+              _error = validationError;
+            });
+          }
+          return;
+        }
+      }
       final base64 = await _imageHelper.createCompactEvidenceFromFile(file.path);
+      if (!mounted) return;
+      await HapticFeedback.mediumImpact();
       if (!mounted) return;
       Navigator.of(context).pop(base64);
     } catch (_) {

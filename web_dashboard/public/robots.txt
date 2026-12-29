@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Allow: /privacidad
+Allow: /terminos
+Disallow: /app
+Disallow: /app-preview
+Disallow: /admin
+Disallow: /dashboard
+
+Sitemap: https://constructcheck-uvm.web.app/sitemap.xml

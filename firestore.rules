@@ -2,19 +2,25 @@ rules_version = '2';
 
 // ===============================================================
 // ConstructCheck (constructcheck-uvm) - Cloud Firestore Security Rules
+// Production-Grade B2B Multi-Tenant + Play Store & LFPDPPP Compliance
 // ===============================================================
 //
-// Auth & Roles Model:
-//   - Internal accounts use Firebase Auth Email/Password:
-//       * Admin:      admin@* (e.g. admin@constructcheck.mx)
-//       * Dev:        dev@*   (e.g. dev@constructcheck.mx)
+// Auth, Roles & Multi-Tenant Model:
+//   - Internal accounts use Firebase Auth Email/Password (or custom claims):
+//       * Admin:      request.auth.token.role == 'admin' OR admin@* (e.g. admin@constructcheck.mx)
+//       * Dev:        request.auth.token.role == 'dev'   OR dev@*   (e.g. dev@constructcheck.mx)
 //       * Supervisor: supervisor@* / capataz@* (or local PIN -> Anonymous Auth)
 //   - Kiosk / Trabajador sessions use Firebase Anonymous Auth.
+//   - Tenant resolution (userCompanyId()):
+//       1) request.auth.token.companyId (trusted custom claim), else
+//       2) /users/{uid}.data.companyId (profile document), else
+//       3) 'company_default' (backward-compatible default tenant for demo/kiosk sessions).
 //   - NOTE: Internal Firebase Console accounts do NOT enforce email_verified.
 //
 // Assumed Data Models:
 //
 // 1. Collection: obras/{obraId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - nombre: string (required, 1..200)
 //    - latitud: number (required, -90..90)
 //    - longitud: number (required, -180..180)
@@ -26,6 +32,7 @@ rules_version = '2';
 //    - id: string (optional, <= 100)
 //
 // 2. Collection: empleados/{empleadoId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - nombre: string (required, 1..150)
 //    - puesto: string (required, 1..120)
 //    - cuadrilla: string (required, 1..120)
@@ -54,11 +61,15 @@ rules_version = '2';
 //    - id: string (optional, <= 100)
 //
 // 3. Collection: asistencias/{asistenciaId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - empleadoId: string (required, immutable, 1..100)
 //    - empleadoNombre: string (required, 1..150)
 //    - obraId: string (required, immutable, 1..100)
 //    - tipo: string (required, 'ENTRADA' | 'SALIDA')
-//    - timestamp: timestamp | ISO string (required)
+//    - timestamp: timestamp | ISO string (required; non-admin timestamp <= request.time + 10m)
+//    - serverTimestamp: timestamp | ISO string (optional)
+//    - timezoneOffsetMinutes: number (optional, -720..840)
+//    - idempotencyKey: string (optional, <= 128)
 //    - latitud: number (required, -90..90)
 //    - longitud: number (required, -180..180)
 //    - distanciaMetros: number (required, 0..50000000)
@@ -77,6 +88,7 @@ rules_version = '2';
 //    - id: string (optional, <= 100)
 //
 // 4. Collection: solicitudes_cambio/{solicitudId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - tipo: string (required, immutable, 'OBRA_CONFIG' | 'EMPLEADO_CREAR' | 'EMPLEADO_EDITAR' | 'EMPLEADO_BIOMETRIA')
 //    - estado: string (required, 'PENDIENTE' on create; Admin updates to 'APROBADA' | 'RECHAZADA' | 'APROBADO' | 'RECHAZADO')
 //    - obraId: string (required, immutable, 1..100)
@@ -84,9 +96,10 @@ rules_version = '2';
 //    - datosAnteriores: map (optional, <= 40 keys)
 //    - datosPropuestos: map (required, immutable, <= 40 keys)
 //    - resueltoPor: null on create; string (optional, <= 150) on Admin resolution
-//    - Optional metadata fields (solicitadoPor, empleadoId, motivo, etc., capped at <= 25 total keys)
+//    - Optional metadata fields (solicitadoPor, empleadoId, motivo, etc., capped at <= 26 total keys)
 //
 // 5. Collection: activos/{activoId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - nombre: string (required, 1..150)
 //    - categoria: string (required, 1..80)
 //    - placasSerie: string (optional, <= 80)
@@ -111,6 +124,7 @@ rules_version = '2';
 //    - id: string (optional, <= 100)
 //
 // 6. Collection: gastos_tickets/{ticketId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - empleadoId: string (required, immutable, 1..100)
 //    - empleadoNombre: string (required, 1..150)
 //    - obraId: string (required, immutable, 1..100)
@@ -129,6 +143,7 @@ rules_version = '2';
 //    - id: string (optional, <= 100)
 //
 // 7. Collection: avances_obra/{avanceId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - obraId: string (required, 1..100)
 //    - titulo: string (required, 1..200)
 //    - fasePlaneacion: string (required, 1..100)
@@ -167,6 +182,7 @@ rules_version = '2';
 //    - actualizadoEn: string (required, 1..64)
 //
 // 10. Collection: catalogos/{catalogId} (e.g., catalogos/operacion)
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - puestos: list (required, 1..100)
 //    - cuadrillas: list (required, 1..100)
 //    - turnos: list (required, 1..40)
@@ -174,6 +190,7 @@ rules_version = '2';
 //    - actualizadoPor: string (optional, <= 150)
 //
 // 11. Collection: alertas_admin/{alertaId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - tipo: string (required, immutable, 'COMBUSTIBLE_ANOMALO' | 'KILOMETRAJE_ANOMALO' | 'ACTIVO_FALLA' | 'GENERAL')
 //    - titulo: string (required, 1..200)
 //    - mensaje: string (required, 1..1000)
@@ -190,6 +207,7 @@ rules_version = '2';
 //    - id: string (optional, <= 100)
 //
 // 12. Collection: config_notificaciones/{configId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - frecuencia: string (required, 'INMEDIATA' | 'DIARIA' | 'SEMANAL' | 'DESACTIVADA')
 //    - horaResumen: string (optional, <= 16)
 //    - diaResumenSemanal: string (optional, <= 24)
@@ -202,6 +220,7 @@ rules_version = '2';
 //    - actualizadoPor: string (optional, <= 150)
 //
 // 13. Collection: eventualidades_notas/{notaId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - eventualidadId: string (required, immutable, 1..150)
 //    - empleadoId: string (optional, <= 100)
 //    - empleadoNombre: string (optional, <= 150)
@@ -215,6 +234,7 @@ rules_version = '2';
 //    - actualizadoEn: timestamp | ISO string (required)
 //
 // 14. Collection: solicitudes_tiempo_extra/{solicitudId}
+//    - companyId: string (optional, immutable once set, 1..100)
 //    - empleadoId: string (required, immutable, 1..100)
 //    - empleadoNombre: string (required, 1..150)
 //    - obraId: string (required, immutable, 1..100)
@@ -234,35 +254,123 @@ rules_version = '2';
 //    - actualizadoEn: timestamp | ISO string (required)
 //    - id: string (optional, <= 100)
 //
+// 15. Collection: users/{uid}
+//    - uid: string (required, immutable, == doc id, 1..128)
+//    - email: string (optional, <= 200)
+//    - displayName: string (optional, <= 150)
+//    - companyId: string (optional, immutable for non-dev, 1..100)
+//    - role: string (required, 'worker' | 'supervisor' | 'admin' | 'dev'; non-dev create only 'worker')
+//    - licenseStatus: string (optional, Dev-only write, <= 40)
+//    - active: bool (optional; non-dev owner/admin may only deactivate -> false)
+//    - anonymized: bool (optional)
+//    - deletedAt: timestamp | ISO string (optional)
+//    - createdAt: timestamp | ISO string (optional, immutable once set)
+//    - updatedAt: timestamp | ISO string (optional)
+//
+// 16. Collection: companies/{companyId}
+//    - id: string (optional, immutable once set, == doc id, 1..100)
+//    - nombre: string (required, 1..200)
+//    - rfc: string (optional, <= 20)
+//    - licensePlan: string (required, Dev-only write, 1..60)
+//    - licenseStatus: string (required, Dev-only write, 1..40)
+//    - isActive: bool (required, Dev-only write)
+//    - maxEmployees: number (optional, 0..1000000)
+//    - expirationDate: timestamp | ISO string (optional)
+//    - basePriceMxn: number (optional, 0..10000000)
+//    - ivaRate: number (optional, 0..100)
+//    - contactEmail: string (optional, <= 200)
+//    - createdAt: timestamp | ISO string (optional, immutable once set)
+//    - updatedAt: timestamp | ISO string (optional)
+//
+// 17. Collection: legal_consents/{consentId} (Immutable LFPDPPP & Biometric Consent Audit Trail)
+//    - uid: string (required, immutable, == request.auth.uid on create, 1..128)
+//    - companyId: string (optional, 1..100)
+//    - empleadoId: string (optional, <= 100)
+//    - userRole: string (optional, <= 40)
+//    - privacyPolicyVersion: string (required, 1..40)
+//    - termsVersion: string (required, 1..40)
+//    - privacyAccepted: bool (required, must be true)
+//    - biometricConsentAccepted: bool (required, must be true)
+//    - acceptedAt: timestamp | ISO string (required)
+//    - timezoneOffsetMinutes: number (optional, -720..840)
+//    - platform: string (optional, <= 40)
+//
 // ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Auth & Role Helper Functions
+    // Auth, Role & Multi-Tenant Helper Functions
     // ===============================================================
 
     function isSignedIn() {
       return request.auth != null;
     }
 
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
     function isAdmin() {
       return isSignedIn()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && request.auth.token.email.lower().matches('^admin@.*');
+        && (
+          ('role' in request.auth.token && request.auth.token.role == 'admin')
+          || ('email' in request.auth.token
+              && request.auth.token.email is string
+              && request.auth.token.email.lower().matches('^admin@.*'))
+        );
     }
 
     function isDev() {
       return isSignedIn()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && request.auth.token.email.lower().matches('^dev@.*');
+        && (
+          ('role' in request.auth.token && request.auth.token.role == 'dev')
+          || ('email' in request.auth.token
+              && request.auth.token.email is string
+              && request.auth.token.email.lower().matches('^dev@.*'))
+        );
     }
 
     function isAdminOrDev() {
       return isAdmin() || isDev();
+    }
+
+    function userCompanyIdFromProfile() {
+      let profile = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return ('companyId' in profile.data
+          && profile.data.companyId is string
+          && profile.data.companyId.size() > 0)
+        ? profile.data.companyId
+        : 'company_default';
+    }
+
+    function userCompanyId() {
+      return !isSignedIn()
+        ? ''
+        : (('companyId' in request.auth.token
+            && request.auth.token.companyId is string
+            && request.auth.token.companyId.size() > 0)
+            ? request.auth.token.companyId
+            : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                ? userCompanyIdFromProfile()
+                : 'company_default'));
+    }
+
+    function belongsToUserCompany(data) {
+      let tenant = userCompanyId();
+      return isSignedIn()
+        && tenant.size() > 0
+        && (
+          ('companyId' in data && data.companyId is string && data.companyId == tenant)
+          || (!('companyId' in data) && tenant == 'company_default')
+        );
+    }
+
+    function isCompanyIdImmutable() {
+      return !('companyId' in resource.data)
+        || ('companyId' in request.resource.data
+            && request.resource.data.companyId == resource.data.companyId);
     }
 
     // ===============================================================
@@ -295,6 +403,13 @@ service cloud.firestore {
     function isOptionalString(data, field, maxLen) {
       return isNullOrAbsent(data, field)
         || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalCompanyId(data) {
+      return !('companyId' in data)
+        || (data.companyId is string
+            && data.companyId.size() >= 1
+            && data.companyId.size() <= 100);
     }
 
     function isOptionalBool(data, field) {
@@ -341,13 +456,15 @@ service cloud.firestore {
 
     function isValidObra(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada',
-          'horaSalida', 'toleranciaAntesMinutos', 'toleranciaDespuesMinutos'
+          'id', 'companyId', 'nombre', 'latitud', 'longitud', 'radioMetros',
+          'horaEntrada', 'horaSalida', 'toleranciaAntesMinutos',
+          'toleranciaDespuesMinutos'
         ])
         && hasRequiredFields(data, [
           'nombre', 'latitud', 'longitud', 'radioMetros', 'horaEntrada', 'horaSalida'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'nombre', 1, 200)
         && isRequiredNumberInRange(data, 'latitud', -90, 90)
         && isRequiredNumberInRange(data, 'longitud', -180, 180)
@@ -360,7 +477,7 @@ service cloud.firestore {
 
     function isValidEmpleado(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'nombre', 'puesto', 'cuadrilla', 'obraId', 'activo',
+          'id', 'companyId', 'nombre', 'puesto', 'cuadrilla', 'obraId', 'activo',
           'perfilFacialRegistrado', 'fotoBase64', 'faceDescriptor',
           'faceTemplatesMap', 'fechaAlta', 'direccion', 'telefono',
           'jornada', 'numeroImss', 'vacacionesDisponibles', 'permisosResumen',
@@ -371,6 +488,7 @@ service cloud.firestore {
         ])
         && hasRequiredFields(data, ['nombre', 'puesto', 'cuadrilla', 'obraId'])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'nombre', 1, 150)
         && isRequiredString(data, 'puesto', 1, 120)
         && isRequiredString(data, 'cuadrilla', 1, 120)
@@ -411,7 +529,8 @@ service cloud.firestore {
 
     function isValidAsistencia(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'empleadoId', 'empleadoNombre', 'obraId', 'tipo', 'timestamp',
+          'id', 'companyId', 'empleadoId', 'empleadoNombre', 'obraId', 'tipo',
+          'timestamp', 'serverTimestamp', 'timezoneOffsetMinutes', 'idempotencyKey',
           'latitud', 'longitud', 'distanciaMetros', 'confianzaFacial',
           'estadoSync', 'editadoPor', 'motivoAuditoria', 'fechaEdicion',
           'requiereAuditoria', 'estadoAuditoria', 'motivoExcepcion',
@@ -423,11 +542,15 @@ service cloud.firestore {
           'latitud', 'longitud', 'distanciaMetros', 'confianzaFacial'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'empleadoId', 1, 100)
         && isRequiredString(data, 'empleadoNombre', 1, 150)
         && isRequiredString(data, 'obraId', 1, 100)
         && data.tipo in ['ENTRADA', 'SALIDA']
         && isValidDateField(data, 'timestamp')
+        && isOptionalDateField(data, 'serverTimestamp')
+        && isOptionalNumberInRange(data, 'timezoneOffsetMinutes', -720, 840)
+        && isOptionalString(data, 'idempotencyKey', 128)
         && isRequiredNumberInRange(data, 'latitud', -90, 90)
         && isRequiredNumberInRange(data, 'longitud', -180, 180)
         && isRequiredNumberInRange(data, 'distanciaMetros', 0, 50000000)
@@ -448,8 +571,9 @@ service cloud.firestore {
     }
 
     function isValidSolicitudCambio(data) {
-      return data.keys().size() <= 25
+      return data.keys().size() <= 26
         && hasRequiredFields(data, ['tipo', 'estado', 'obraId', 'datosPropuestos'])
+        && isOptionalCompanyId(data)
         && data.tipo in ['OBRA_CONFIG', 'EMPLEADO_CREAR', 'EMPLEADO_EDITAR', 'EMPLEADO_BIOMETRIA']
         && data.estado in ['PENDIENTE', 'APROBADA', 'RECHAZADA', 'APROBADO', 'RECHAZADO']
         && isRequiredString(data, 'obraId', 1, 100)
@@ -477,7 +601,7 @@ service cloud.firestore {
 
     function isValidActivo(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'nombre', 'categoria', 'placasSerie', 'obraId',
+          'id', 'companyId', 'nombre', 'categoria', 'placasSerie', 'obraId',
           'responsableId', 'responsableNombre', 'kilometrajeActual',
           'estado', 'fallasActuales', 'refaccionesPendientes',
           'fotoBase64', 'historial', 'actualizadoEn',
@@ -490,6 +614,7 @@ service cloud.firestore {
           'nombre', 'categoria', 'obraId', 'kilometrajeActual', 'estado', 'actualizadoEn'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'nombre', 1, 150)
         && isRequiredString(data, 'categoria', 1, 80)
         && isOptionalString(data, 'placasSerie', 80)
@@ -515,7 +640,7 @@ service cloud.firestore {
 
     function isValidGastoTicket(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'empleadoId', 'empleadoNombre', 'obraId', 'concepto',
+          'id', 'companyId', 'empleadoId', 'empleadoNombre', 'obraId', 'concepto',
           'categoria', 'monto', 'requiereFactura', 'rfcFactura',
           'estado', 'notaAdmin', 'fotoTicketBase64', 'fecha',
           'activoId', 'activoNombre', 'tipoGasto'
@@ -525,6 +650,7 @@ service cloud.firestore {
           'categoria', 'monto', 'requiereFactura', 'estado', 'fecha'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'empleadoId', 1, 100)
         && isRequiredString(data, 'empleadoNombre', 1, 150)
         && isRequiredString(data, 'obraId', 1, 100)
@@ -545,7 +671,7 @@ service cloud.firestore {
 
     function isValidAvanceObra(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'obraId', 'titulo', 'fasePlaneacion', 'periodo',
+          'id', 'companyId', 'obraId', 'titulo', 'fasePlaneacion', 'periodo',
           'porcentajeReal', 'porcentajePlaneado', 'descripcion',
           'reportadoPor', 'fotoBase64', 'fecha'
         ])
@@ -554,6 +680,7 @@ service cloud.firestore {
           'porcentajeReal', 'porcentajePlaneado', 'reportadoPor', 'fecha'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'obraId', 1, 100)
         && isRequiredString(data, 'titulo', 1, 200)
         && isRequiredString(data, 'fasePlaneacion', 1, 100)
@@ -613,9 +740,11 @@ service cloud.firestore {
 
     function isValidCatalogoOperacion(data) {
       return hasOnlyAllowedFields(data, [
-          'puestos', 'cuadrillas', 'turnos', 'actualizadoEn', 'actualizadoPor'
+          'companyId', 'puestos', 'cuadrillas', 'turnos', 'actualizadoEn',
+          'actualizadoPor'
         ])
         && hasRequiredFields(data, ['puestos', 'cuadrillas', 'turnos'])
+        && isOptionalCompanyId(data)
         && data.puestos is list && data.puestos.size() >= 1 && data.puestos.size() <= 100
         && data.cuadrillas is list && data.cuadrillas.size() >= 1 && data.cuadrillas.size() <= 100
         && data.turnos is list && data.turnos.size() >= 1 && data.turnos.size() <= 40
@@ -625,7 +754,7 @@ service cloud.firestore {
 
     function isValidAlertaAdmin(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'tipo', 'titulo', 'mensaje', 'severidad', 'activoId',
+          'id', 'companyId', 'tipo', 'titulo', 'mensaje', 'severidad', 'activoId',
           'activoNombre', 'empleadoId', 'empleadoNombre', 'obraId',
           'leida', 'fecha', 'resueltaPor', 'fechaResolucion'
         ])
@@ -633,6 +762,7 @@ service cloud.firestore {
           'tipo', 'titulo', 'mensaje', 'severidad', 'leida', 'fecha'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && data.tipo in ['COMBUSTIBLE_ANOMALO', 'KILOMETRAJE_ANOMALO', 'ACTIVO_FALLA', 'GENERAL']
         && isRequiredString(data, 'titulo', 1, 200)
         && isRequiredString(data, 'mensaje', 1, 1000)
@@ -650,12 +780,13 @@ service cloud.firestore {
 
     function isValidConfigNotificaciones(data) {
       return hasOnlyAllowedFields(data, [
-          'frecuencia', 'horaResumen', 'diaResumenSemanal', 'incluirRetardos',
-          'incluirFaltasSalida', 'incluirAuditorias60s',
+          'companyId', 'frecuencia', 'horaResumen', 'diaResumenSemanal',
+          'incluirRetardos', 'incluirFaltasSalida', 'incluirAuditorias60s',
           'incluirAnomaliasCombustible', 'pushHabilitado',
           'actualizadoEn', 'actualizadoPor'
         ])
         && hasRequiredFields(data, ['frecuencia', 'pushHabilitado'])
+        && isOptionalCompanyId(data)
         && data.frecuencia in ['INMEDIATA', 'DIARIA', 'SEMANAL', 'DESACTIVADA']
         && isOptionalString(data, 'horaResumen', 16)
         && isOptionalString(data, 'diaResumenSemanal', 24)
@@ -670,11 +801,12 @@ service cloud.firestore {
 
     function isValidEventualidadNota(data) {
       return hasOnlyAllowedFields(data, [
-          'eventualidadId', 'empleadoId', 'empleadoNombre', 'obraId', 'tipo',
-          'fechaIso', 'comentarioSupervisor', 'comentarioAdmin', 'descartada',
-          'actualizadoPor', 'actualizadoEn'
+          'companyId', 'eventualidadId', 'empleadoId', 'empleadoNombre', 'obraId',
+          'tipo', 'fechaIso', 'comentarioSupervisor', 'comentarioAdmin',
+          'descartada', 'actualizadoPor', 'actualizadoEn'
         ])
         && hasRequiredFields(data, ['eventualidadId', 'actualizadoEn'])
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'eventualidadId', 1, 150)
         && isOptionalString(data, 'empleadoId', 100)
         && isOptionalString(data, 'empleadoNombre', 150)
@@ -690,7 +822,7 @@ service cloud.firestore {
 
     function isValidSolicitudTiempoExtra(data) {
       return hasOnlyAllowedFields(data, [
-          'id', 'empleadoId', 'empleadoNombre', 'obraId', 'fechaClave',
+          'id', 'companyId', 'empleadoId', 'empleadoNombre', 'obraId', 'fechaClave',
           'horasExtra', 'origen', 'estado', 'comentarioSupervisor',
           'comentarioAdmin', 'destinatarioComentarioAdmin',
           'revisadoPorSupervisor', 'resueltoPorAdmin',
@@ -702,6 +834,7 @@ service cloud.firestore {
           'horasExtra', 'origen', 'estado', 'creadoEn', 'actualizadoEn'
         ])
         && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
         && isRequiredString(data, 'empleadoId', 1, 100)
         && isRequiredString(data, 'empleadoNombre', 1, 150)
         && isRequiredString(data, 'obraId', 1, 100)
@@ -723,33 +856,121 @@ service cloud.firestore {
         && isValidDateField(data, 'actualizadoEn');
     }
 
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields(data, [
+          'uid', 'email', 'displayName', 'companyId', 'role', 'licenseStatus',
+          'active', 'anonymized', 'deletedAt', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['uid', 'role'])
+        && isRequiredString(data, 'uid', 1, 128)
+        && data.uid == uid
+        && isOptionalString(data, 'email', 200)
+        && isOptionalString(data, 'displayName', 150)
+        && isOptionalCompanyId(data)
+        && data.role is string
+        && data.role in ['worker', 'supervisor', 'admin', 'dev']
+        && isOptionalString(data, 'licenseStatus', 40)
+        && isOptionalBool(data, 'active')
+        && isOptionalBool(data, 'anonymized')
+        && isOptionalDateField(data, 'deletedAt')
+        && isOptionalDateField(data, 'createdAt')
+        && isOptionalDateField(data, 'updatedAt');
+    }
+
+    function isValidCompany(data, companyId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'nombre', 'rfc', 'licensePlan', 'licenseStatus', 'isActive',
+          'maxEmployees', 'expirationDate', 'basePriceMxn', 'ivaRate',
+          'contactEmail', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['nombre', 'licensePlan', 'licenseStatus', 'isActive'])
+        && (isNullOrAbsent(data, 'id')
+            || (data.id is string
+                && data.id == companyId
+                && data.id.size() >= 1
+                && data.id.size() <= 100))
+        && isRequiredString(data, 'nombre', 1, 200)
+        && isOptionalString(data, 'rfc', 20)
+        && isRequiredString(data, 'licensePlan', 1, 60)
+        && isRequiredString(data, 'licenseStatus', 1, 40)
+        && data.isActive is bool
+        && isOptionalNumberInRange(data, 'maxEmployees', 0, 1000000)
+        && isOptionalDateField(data, 'expirationDate')
+        && isOptionalNumberInRange(data, 'basePriceMxn', 0, 10000000)
+        && isOptionalNumberInRange(data, 'ivaRate', 0, 100)
+        && isOptionalString(data, 'contactEmail', 200)
+        && isOptionalDateField(data, 'createdAt')
+        && isOptionalDateField(data, 'updatedAt');
+    }
+
+    function isValidLegalConsent(data) {
+      return hasOnlyAllowedFields(data, [
+          'uid', 'companyId', 'empleadoId', 'userRole', 'privacyPolicyVersion',
+          'termsVersion', 'privacyAccepted', 'biometricConsentAccepted',
+          'acceptedAt', 'timezoneOffsetMinutes', 'platform'
+        ])
+        && hasRequiredFields(data, [
+          'uid', 'privacyPolicyVersion', 'termsVersion', 'privacyAccepted',
+          'biometricConsentAccepted', 'acceptedAt'
+        ])
+        && isRequiredString(data, 'uid', 1, 128)
+        && isOptionalCompanyId(data)
+        && isOptionalString(data, 'empleadoId', 100)
+        && isOptionalString(data, 'userRole', 40)
+        && isRequiredString(data, 'privacyPolicyVersion', 1, 40)
+        && isRequiredString(data, 'termsVersion', 1, 40)
+        && data.privacyAccepted is bool && data.privacyAccepted == true
+        && data.biometricConsentAccepted is bool && data.biometricConsentAccepted == true
+        && isValidDateField(data, 'acceptedAt')
+        && isOptionalNumberInRange(data, 'timezoneOffsetMinutes', -720, 840)
+        && isOptionalString(data, 'platform', 40);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
-    // 1. Obras (geofence & schedule) - Read by any signed-in session; Admin-only mutations
+    // 1. Obras (geofence & schedule) - Tenant-isolated read by signed-in; Admin-only mutations
     match /obras/{obraId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() && isValidObra(request.resource.data);
-      allow update: if isAdmin() && isValidObra(request.resource.data);
-      allow delete: if isAdmin();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
+      allow create: if isAdmin()
+        && belongsToUserCompany(request.resource.data)
+        && isValidObra(request.resource.data);
+      allow update: if isAdmin()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidObra(request.resource.data);
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 2. Empleados (roster & biometric templates) - Read by signed-in kiosk/roles;
+    // 2. Empleados (roster & biometric templates) - Tenant-isolated;
     //    Admin-only create/delete; Admin full update OR signed-in one-time self device binding
     match /empleados/{empleadoId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() && isValidEmpleado(request.resource.data);
-      allow update: if (isAdmin() && isValidEmpleado(request.resource.data))
-        || (isSignedIn() && isValidSelfDeviceBind());
-      allow delete: if isAdmin();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
+      allow create: if isAdmin()
+        && belongsToUserCompany(request.resource.data)
+        && isValidEmpleado(request.resource.data);
+      allow update: if belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidEmpleado(request.resource.data)
+        && (isAdmin() || (isSignedIn() && isValidSelfDeviceBind()));
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 3. Asistencias - Immutable check-ins for kiosk/supervisor; Admin-only audit updates/deletes
+    // 3. Asistencias - Tenant-isolated immutable check-ins with future-timestamp anti-abuse;
+    //    Admin-only audit updates/deletes
     match /asistencias/{asistenciaId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
       allow create: if isSignedIn()
+        && belongsToUserCompany(request.resource.data)
         && isValidAsistencia(request.resource.data)
+        && (
+          isAdmin()
+          || !(request.resource.data.timestamp is timestamp)
+          || request.resource.data.timestamp <= request.time + duration.value(10, 'm')
+        )
         && (
           isAdmin()
           || (
@@ -761,15 +982,19 @@ service cloud.firestore {
           )
         );
       allow update: if isAdmin()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
         && isValidAsistencia(request.resource.data)
         && areImmutableFieldsUnchanged(['empleadoId', 'obraId']);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 4. Solicitudes de cambio (Supervisor -> Admin approval workflow)
+    // 4. Solicitudes de cambio (Supervisor -> Admin approval workflow) - Tenant-isolated
     match /solicitudes_cambio/{solicitudId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
       allow create: if isSignedIn()
+        && belongsToUserCompany(request.resource.data)
         && isValidSolicitudCambio(request.resource.data)
         && request.resource.data.estado == 'PENDIENTE'
         && isNullOrAbsent(request.resource.data, 'resueltoPor')
@@ -779,23 +1004,33 @@ service cloud.firestore {
         && isNullOrAbsent(request.resource.data, 'comentarioAdmin')
         && isNullOrAbsent(request.resource.data, 'motivoRechazo');
       allow update: if isAdmin()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
         && isValidSolicitudCambio(request.resource.data)
         && areImmutableFieldsUnchanged(['tipo', 'obraId', 'datosPropuestos']);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 5. Activos y Maquinaria - Admin & Dev only
+    // 5. Activos y Maquinaria - Tenant-isolated Admin & Dev only
     match /activos/{activoId} {
-      allow read: if isAdminOrDev();
-      allow create: if isAdminOrDev() && isValidActivo(request.resource.data);
-      allow update: if isAdminOrDev() && isValidActivo(request.resource.data);
-      allow delete: if isAdminOrDev();
+      allow read: if isAdminOrDev() && belongsToUserCompany(resource.data);
+      allow create: if isAdminOrDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidActivo(request.resource.data);
+      allow update: if isAdminOrDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidActivo(request.resource.data);
+      allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
-    // 6. Gastos y Tickets - Kiosk/Supervisor can submit Pendiente tickets; Admin/Dev approve/edit/delete
+    // 6. Gastos y Tickets - Tenant-isolated; Kiosk/Supervisor submit Pendiente; Admin/Dev approve/edit/delete
     match /gastos_tickets/{ticketId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
       allow create: if isSignedIn()
+        && belongsToUserCompany(request.resource.data)
         && isValidGastoTicket(request.resource.data)
         && (
           isAdminOrDev()
@@ -805,17 +1040,26 @@ service cloud.firestore {
           )
         );
       allow update: if isAdminOrDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
         && isValidGastoTicket(request.resource.data)
         && areImmutableFieldsUnchanged(['empleadoId', 'obraId']);
-      allow delete: if isAdminOrDev();
+      allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
-    // 7. Avances de Obra - Admin & Dev only
+    // 7. Avances de Obra - Tenant-isolated Admin & Dev only
     match /avances_obra/{avanceId} {
-      allow read: if isAdminOrDev();
-      allow create: if isAdminOrDev() && isValidAvanceObra(request.resource.data);
-      allow update: if isAdminOrDev() && isValidAvanceObra(request.resource.data);
-      allow delete: if isAdminOrDev();
+      allow read: if isAdminOrDev() && belongsToUserCompany(resource.data);
+      allow create: if isAdminOrDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidAvanceObra(request.resource.data);
+      allow update: if isAdminOrDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidAvanceObra(request.resource.data);
+      allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
     // 8. Canal Dev (Admin <-> Dev tickets) - Admin & Dev only
@@ -823,6 +1067,8 @@ service cloud.firestore {
       allow read: if isAdminOrDev();
       allow create: if isAdminOrDev()
         && isValidDevTicket(request.resource.data)
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
         && request.resource.data.creadoPor.lower() == request.auth.token.email.lower()
         && ((isAdmin() && request.resource.data.creadoPorRol == 'admin')
             || (isDev() && request.resource.data.creadoPorRol == 'dev'));
@@ -840,35 +1086,54 @@ service cloud.firestore {
       allow delete: if isDev();
     }
 
-    // 10. Catálogos Maestros Operativos (e.g., catalogos/operacion) - Read by signed-in; Admin-only mutations
+    // 10. Catálogos Maestros Operativos (e.g., catalogos/operacion) - Tenant-isolated; Admin-only mutations
     match /catalogos/{catalogId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() && isValidCatalogoOperacion(request.resource.data);
-      allow update: if isAdmin() && isValidCatalogoOperacion(request.resource.data);
-      allow delete: if isAdmin();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
+      allow create: if isAdmin()
+        && belongsToUserCompany(request.resource.data)
+        && isValidCatalogoOperacion(request.resource.data);
+      allow update: if isAdmin()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidCatalogoOperacion(request.resource.data);
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 11. Alertas Automáticas para Admin (anomalías de combustible, kilometraje y activos) - Admin & Dev only
+    // 11. Alertas Automáticas para Admin - Tenant-isolated Admin & Dev only
     match /alertas_admin/{alertaId} {
-      allow read: if isAdminOrDev();
-      allow create: if isAdminOrDev() && isValidAlertaAdmin(request.resource.data);
+      allow read: if isAdminOrDev() && belongsToUserCompany(resource.data);
+      allow create: if isAdminOrDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidAlertaAdmin(request.resource.data);
       allow update: if isAdminOrDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
         && isValidAlertaAdmin(request.resource.data)
         && areImmutableFieldsUnchanged(['tipo', 'fecha']);
-      allow delete: if isAdminOrDev();
+      allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
-    // 12. Configuración de Notificaciones y Resúmenes - Admin & Dev read/write; Admin-only delete
+    // 12. Configuración de Notificaciones y Resúmenes - Tenant-isolated; Admin/Dev read/write; Admin-only delete
     match /config_notificaciones/{configId} {
-      allow read: if isAdminOrDev();
-      allow create, update: if isAdminOrDev() && isValidConfigNotificaciones(request.resource.data);
-      allow delete: if isAdmin();
+      allow read: if isAdminOrDev() && belongsToUserCompany(resource.data);
+      allow create: if isAdminOrDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidConfigNotificaciones(request.resource.data);
+      allow update: if isAdminOrDev()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidConfigNotificaciones(request.resource.data);
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 13. Notas y Comentarios de Eventualidades (Supervisor <-> Admin) - Admin/Dev control comentarioAdmin & descartada
+    // 13. Notas y Comentarios de Eventualidades (Supervisor <-> Admin) - Tenant-isolated
     match /eventualidades_notas/{notaId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
       allow create: if isSignedIn()
+        && belongsToUserCompany(request.resource.data)
         && isValidEventualidadNota(request.resource.data)
         && (
           isAdminOrDev()
@@ -878,6 +1143,9 @@ service cloud.firestore {
           )
         );
       allow update: if isSignedIn()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
         && isValidEventualidadNota(request.resource.data)
         && areImmutableFieldsUnchanged(['eventualidadId'])
         && (
@@ -886,13 +1154,14 @@ service cloud.firestore {
             'comentarioAdmin', 'descartada'
           ])
         );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 14. Solicitudes de Tiempo Extra (Supervisor -> Admin approval workflow)
+    // 14. Solicitudes de Tiempo Extra (Supervisor -> Admin approval workflow) - Tenant-isolated
     match /solicitudes_tiempo_extra/{solicitudId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
       allow create: if isSignedIn()
+        && belongsToUserCompany(request.resource.data)
         && isValidSolicitudTiempoExtra(request.resource.data)
         && (
           isAdmin()
@@ -904,6 +1173,9 @@ service cloud.firestore {
           )
         );
       allow update: if isSignedIn()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
         && isValidSolicitudTiempoExtra(request.resource.data)
         && areImmutableFieldsUnchanged([
           'empleadoId', 'obraId', 'fechaClave', 'origen', 'creadoEn'
@@ -918,10 +1190,91 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && belongsToUserCompany(resource.data);
     }
 
-    // 15. Default Deny Fallback
+    // 15. Users (Multi-Tenant Profile & Anti-Escalation + Play Store Account Deletion)
+    match /users/{uid} {
+      allow read: if isSignedIn()
+        && (
+          isOwner(uid)
+          || (isAdmin() && belongsToUserCompany(resource.data))
+          || isDev()
+        );
+      allow create: if isSignedIn()
+        && isValidUser(request.resource.data, uid)
+        && (
+          isDev()
+          || (
+            isOwner(uid)
+            && request.resource.data.role == 'worker'
+            && isNullOrAbsent(request.resource.data, 'licenseStatus')
+            && belongsToUserCompany(request.resource.data)
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidUser(request.resource.data, uid)
+        && (
+          (
+            isDev()
+            && areImmutableFieldsUnchanged(['uid'])
+            && (!('createdAt' in resource.data)
+                || request.resource.data.createdAt == resource.data.createdAt)
+          )
+          || (
+            isOwner(uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'updatedAt', 'anonymized', 'deletedAt', 'active'
+            ])
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['active'])
+                || request.resource.data.active == false)
+          )
+          || (
+            isAdmin()
+            && belongsToUserCompany(resource.data)
+            && belongsToUserCompany(request.resource.data)
+            && isCompanyIdImmutable()
+            && resource.data.role != 'dev'
+            && request.resource.data.role != 'dev'
+            && request.resource.data.active == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'active', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && (isOwner(uid) || isDev());
+    }
+
+    // 16. Companies (SaaS B2B Tenant & Licensing - Dev-only mutations)
+    match /companies/{companyId} {
+      allow read: if isSignedIn() && (companyId == userCompanyId() || isDev());
+      allow create: if isDev() && isValidCompany(request.resource.data, companyId);
+      allow update: if isDev()
+        && isValidCompany(request.resource.data, companyId)
+        && (!('id' in resource.data) || request.resource.data.id == resource.data.id)
+        && (!('createdAt' in resource.data)
+            || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isDev();
+    }
+
+    // 17. Legal Consents (Immutable LFPDPPP & Biometric Consent Audit Trail)
+    match /legal_consents/{consentId} {
+      allow read: if isSignedIn()
+        && (
+          resource.data.uid == request.auth.uid
+          || (isAdmin() && belongsToUserCompany(resource.data))
+          || isDev()
+        );
+      allow create: if isSignedIn()
+        && isValidLegalConsent(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && belongsToUserCompany(request.resource.data);
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && (resource.data.uid == request.auth.uid || isDev());
+    }
+
+    // 18. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

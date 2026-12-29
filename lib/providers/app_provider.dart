@@ -2,12 +2,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/demo_catalog_seed.dart';
+import '../data/legal_texts_mx.dart';
 import '../data/test_scenario_seed.dart';
 import '../models/activo_model.dart';
 import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
 import '../models/catalogos_operacion_model.dart';
+import '../models/company_license_model.dart';
 import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
 import '../models/eventualidad_nota_model.dart';
@@ -22,6 +24,7 @@ import '../services/firestore_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/security_sanitizer.dart';
 
 class AppProvider extends ChangeNotifier {
   final FirestoreService firestoreService;
@@ -48,9 +51,14 @@ class AppProvider extends ChangeNotifier {
   UserRole _currentRole = UserRole.kiosco;
   String _currentIdentity = 'Trabajador';
   String _activeObraId = 'obra_01';
+  final String _companyId = SecuritySanitizer.defaultCompanyId;
   String _deviceId = '';
   String? _linkedEmpleadoId;
+  String? _acceptedLegalVersion;
+  bool _isSubmittingAttendance = false;
+  final Map<String, DateTime> _recentAttendanceMarks = {};
 
+  CompanyLicenseModel _companyLicense = CompanyLicenseModel.defaultActive();
   List<ObraModel> _obras = [ObraModel.defaultObra];
   List<EmpleadoModel> _empleados = [];
   List<AsistenciaModel> _asistencias = [];
@@ -69,6 +77,7 @@ class AppProvider extends ChangeNotifier {
   AsistenciaModel? _lastComprobante;
 
   StreamSubscription<bool>? _connectivitySub;
+  StreamSubscription<CompanyLicenseModel>? _licenseSub;
   StreamSubscription<List<ObraModel>>? _obrasSub;
   StreamSubscription<List<EmpleadoModel>>? _empleadosSub;
   StreamSubscription<List<AsistenciaModel>>? _asistenciasSub;
@@ -95,6 +104,10 @@ class AppProvider extends ChangeNotifier {
   UserRole get currentRole => _currentRole;
   String get currentIdentity => _currentIdentity;
   String get activeObraId => _activeObraId;
+  String get companyId => _companyId;
+  CompanyLicenseModel get companyLicense => _companyLicense;
+  bool get hasAcceptedCurrentLegalConsent =>
+      _acceptedLegalVersion == LegalTextsMx.currentPolicyVersion;
   String get deviceId => _deviceId;
   String? get linkedEmpleadoId => _linkedEmpleadoId;
   EmpleadoModel? get linkedEmpleado {
@@ -337,6 +350,7 @@ class AppProvider extends ChangeNotifier {
     await cacheService.ensureDefaultPinHash();
     _deviceId = await cacheService.getOrCreateDeviceId();
     _linkedEmpleadoId = await cacheService.loadLinkedEmpleadoId();
+    _acceptedLegalVersion = await cacheService.loadAcceptedLegalVersion();
     _isDuskTheme = await cacheService.loadIsDuskTheme();
     AppTheme.setDusk(_isDuskTheme);
     _isTestMode = await cacheService.loadTestMode();
@@ -390,6 +404,7 @@ class AppProvider extends ChangeNotifier {
   /// active auth session / role. Prevents streams from staying permanently dead
   /// after `signOut()` or initial anonymous `PERMISSION_DENIED` on admin collections.
   void _subscribeFirestoreStreams() {
+    _licenseSub?.cancel();
     _obrasSub?.cancel();
     _empleadosSub?.cancel();
     _asistenciasSub?.cancel();
@@ -402,6 +417,14 @@ class AppProvider extends ChangeNotifier {
     _configNotifSub?.cancel();
     _eventNotasSub?.cancel();
     _tiempoExtraSub?.cancel();
+
+    _licenseSub = firestoreService.watchCompanyLicense(_companyId).listen(
+      (lic) {
+        _companyLicense = lic;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
 
     _obrasSub = firestoreService.watchObras().listen(
       (list) {
@@ -712,100 +735,113 @@ class AppProvider extends ChangeNotifier {
     String metodoVerificacion = 'FACIAL_1A1',
     bool esTiempoExtra = false,
   }) async {
-    final obra = getObraById(empleado.obraId) ?? activeObra;
-    final lat = effectiveLatitud ?? obra.latitud;
-    final lng = effectiveLongitud ?? obra.longitud;
-    final dist = distanceToActiveObraMeters ?? 0.0;
-    final syncStatus = _isOnline ? 'SINCRONIZADO' : 'PENDIENTE_SYNC';
-    final now = DateTime.now();
-
-    final origen =
-        (_linkedEmpleadoId != null && _linkedEmpleadoId == empleado.id)
-            ? 'PERSONAL'
-            : 'KIOSCO';
-
-    final draft = AsistenciaModel(
-      id: '',
-      empleadoId: empleado.id,
-      empleadoNombre: empleado.nombre,
-      obraId: obra.id,
-      tipo: tipo,
-      timestamp: now,
-      latitud: lat,
-      longitud: lng,
-      distanciaMetros: dist,
-      confianzaFacial: confianzaFacial,
-      estadoSync: syncStatus,
-      hasPendingWrites: !_isOnline,
-      requiereAuditoria: requiereAuditoria,
-      estadoAuditoria: requiereAuditoria ? 'PENDIENTE_AUDITORIA' : null,
-      motivoExcepcion: motivoExcepcion,
-      fotoEvidenciaBase64: fotoEvidenciaBase64,
-      metodoVerificacion: metodoVerificacion,
-      origenDispositivo: origen,
-      esTiempoExtra: esTiempoExtra,
-    );
-
-    final saved = await firestoreService.createAsistencia(draft);
-    _lastComprobante = saved;
-
-    // Optimistic local cache update in case stream hasn't emitted yet
-    if (!_asistencias.any((a) => a.id == saved.id)) {
-      _asistencias = [saved, ..._asistencias];
-      await cacheService.saveAsistencias(_asistencias);
+    if (_isSubmittingAttendance) {
+      throw StateError('Ya hay un registro de asistencia en curso.');
+    }
+    if (!_companyLicense.isValidForOperations) {
+      throw StateError(
+        'La licencia empresarial está inactiva o vencida. Contacta al Administrador de tu empresa.',
+      );
     }
 
-    // Automatic Overtime Detection (Explicit Overtime Check-Out OR Regular Check-Out > 30 min after horaSalida)
-    if (tipo.toUpperCase() == 'SALIDA') {
-      final dateKey =
-          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final realHhmm =
-          '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final now = DateTime.now();
+    final antiSpamKey =
+        '${empleado.id}|${tipo.toUpperCase()}|${esTiempoExtra ? 'EX' : 'RG'}';
+    final lastMark = _recentAttendanceMarks[antiSpamKey];
+    if (lastMark != null && now.difference(lastMark).inSeconds < 45) {
+      throw StateError(
+        'Este registro ya fue enviado hace unos segundos. Espera un momento para evitar duplicados.',
+      );
+    }
 
-      if (esTiempoExtra) {
-        final otStart = _asistencias
-            .where(
-              (a) =>
-                  a.empleadoId == empleado.id &&
-                  a.esTiempoExtra &&
-                  a.esEntrada &&
-                  a.timestamp.year == now.year &&
-                  a.timestamp.month == now.month &&
-                  a.timestamp.day == now.day,
-            )
-            .toList()
-          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-        final double extraHrs = otStart.isNotEmpty
-            ? (now.difference(otStart.last.timestamp).inMinutes / 60.0)
-                .clamp(0.25, 24.0)
-            : 1.0;
-        await firestoreService.crearSolicitudTiempoExtra(
-          SolicitudTiempoExtraModel(
-            id: '',
-            empleadoId: empleado.id,
-            empleadoNombre: empleado.nombre,
-            obraId: obra.id,
-            fechaClave: dateKey,
-            horasExtra: double.parse(extraHrs.toStringAsFixed(2)),
-            origen: 'EXPLICITO',
-            estado: 'PENDIENTE_SUPERVISOR',
-            horaSalidaEsperada: obra.horaSalida,
-            horaSalidaReal: realHhmm,
-            asistenciaId: saved.id,
-            creadoEn: now,
-            actualizadoEn: now,
-          ),
-        );
-      } else {
-        final parts = obra.horaSalida.split(':');
-        final schedExitMin = parts.length >= 2
-            ? ((int.tryParse(parts[0].trim()) ?? 17) * 60 +
-                (int.tryParse(parts[1].trim()) ?? 0))
-            : 17 * 60;
-        final actualMin = now.hour * 60 + now.minute;
-        final extraMin = actualMin - schedExitMin;
-        if (extraMin > 30) {
-          final extraHrs = (extraMin / 60.0).clamp(0.5, 24.0);
+    _isSubmittingAttendance = true;
+    try {
+      final obra = getObraById(empleado.obraId) ?? activeObra;
+      final lat = effectiveLatitud ?? obra.latitud;
+      final lng = effectiveLongitud ?? obra.longitud;
+      final dist = distanceToActiveObraMeters ?? 0.0;
+      final syncStatus = _isOnline ? 'SINCRONIZADO' : 'PENDIENTE_SYNC';
+      final cleanReason = motivoExcepcion != null
+          ? SecuritySanitizer.sanitizeText(motivoExcepcion, maxLength: 450)
+          : null;
+      final idempotencyKey = SecuritySanitizer.buildAttendanceIdempotencyId(
+        companyId: _companyId,
+        empleadoId: empleado.id,
+        tipo: tipo,
+        utcTime: now.toUtc(),
+        esTiempoExtra: esTiempoExtra,
+      );
+
+      final origen =
+          (_linkedEmpleadoId != null && _linkedEmpleadoId == empleado.id)
+              ? 'PERSONAL'
+              : 'KIOSCO';
+
+      final draft = AsistenciaModel(
+        id: idempotencyKey,
+        companyId: _companyId,
+        empleadoId: empleado.id,
+        empleadoNombre: SecuritySanitizer.sanitizeText(
+          empleado.nombre,
+          maxLength: 140,
+        ),
+        obraId: obra.id,
+        tipo: tipo,
+        timestamp: now,
+        timezoneOffsetMinutes: now.timeZoneOffset.inMinutes,
+        idempotencyKey: idempotencyKey,
+        latitud: lat,
+        longitud: lng,
+        distanciaMetros: dist,
+        confianzaFacial: confianzaFacial,
+        estadoSync: syncStatus,
+        hasPendingWrites: !_isOnline,
+        requiereAuditoria: requiereAuditoria,
+        estadoAuditoria: requiereAuditoria ? 'PENDIENTE_AUDITORIA' : null,
+        motivoExcepcion: cleanReason,
+        fotoEvidenciaBase64: fotoEvidenciaBase64,
+        metodoVerificacion: metodoVerificacion,
+        origenDispositivo: origen,
+        esTiempoExtra: esTiempoExtra,
+      );
+
+      final saved = await firestoreService.createAsistencia(
+        draft,
+        useServerTimestamp: true,
+      );
+      _recentAttendanceMarks[antiSpamKey] = now;
+      _lastComprobante = saved;
+
+      // Optimistic local cache update in case stream hasn't emitted yet
+      if (!_asistencias.any((a) => a.id == saved.id)) {
+        _asistencias = [saved, ..._asistencias];
+        await cacheService.saveAsistencias(_asistencias);
+      }
+
+      // Automatic Overtime Detection (Explicit Overtime Check-Out OR Regular Check-Out > 30 min after horaSalida)
+      if (tipo.toUpperCase() == 'SALIDA') {
+        final dateKey =
+            '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        final realHhmm =
+            '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+        if (esTiempoExtra) {
+          final otStart = _asistencias
+              .where(
+                (a) =>
+                    a.empleadoId == empleado.id &&
+                    a.esTiempoExtra &&
+                    a.esEntrada &&
+                    a.timestamp.year == now.year &&
+                    a.timestamp.month == now.month &&
+                    a.timestamp.day == now.day,
+              )
+              .toList()
+            ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+          final double extraHrs = otStart.isNotEmpty
+              ? (now.difference(otStart.last.timestamp).inMinutes / 60.0)
+                  .clamp(0.25, 24.0)
+              : 1.0;
           await firestoreService.crearSolicitudTiempoExtra(
             SolicitudTiempoExtraModel(
               id: '',
@@ -814,7 +850,7 @@ class AppProvider extends ChangeNotifier {
               obraId: obra.id,
               fechaClave: dateKey,
               horasExtra: double.parse(extraHrs.toStringAsFixed(2)),
-              origen: 'DETECTADO_SALIDA_TARDIA',
+              origen: 'EXPLICITO',
               estado: 'PENDIENTE_SUPERVISOR',
               horaSalidaEsperada: obra.horaSalida,
               horaSalidaReal: realHhmm,
@@ -823,12 +859,42 @@ class AppProvider extends ChangeNotifier {
               actualizadoEn: now,
             ),
           );
+        } else {
+          final parts = obra.horaSalida.split(':');
+          final schedExitMin = parts.length >= 2
+              ? ((int.tryParse(parts[0].trim()) ?? 17) * 60 +
+                  (int.tryParse(parts[1].trim()) ?? 0))
+              : 17 * 60;
+          final actualMin = now.hour * 60 + now.minute;
+          final extraMin = actualMin - schedExitMin;
+          if (extraMin > 30) {
+            final extraHrs = (extraMin / 60.0).clamp(0.5, 24.0);
+            await firestoreService.crearSolicitudTiempoExtra(
+              SolicitudTiempoExtraModel(
+                id: '',
+                empleadoId: empleado.id,
+                empleadoNombre: empleado.nombre,
+                obraId: obra.id,
+                fechaClave: dateKey,
+                horasExtra: double.parse(extraHrs.toStringAsFixed(2)),
+                origen: 'DETECTADO_SALIDA_TARDIA',
+                estado: 'PENDIENTE_SUPERVISOR',
+                horaSalidaEsperada: obra.horaSalida,
+                horaSalidaReal: realHhmm,
+                asistenciaId: saved.id,
+                creadoEn: now,
+                actualizadoEn: now,
+              ),
+            );
+          }
         }
       }
-    }
 
-    notifyListeners();
-    return saved;
+      notifyListeners();
+      return saved;
+    } finally {
+      _isSubmittingAttendance = false;
+    }
   }
 
   // -------------------- 1-TO-1 PERSONAL PHONE BINDING --------------------
@@ -980,11 +1046,21 @@ class AppProvider extends ChangeNotifier {
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
   }) async {
+    final activeCount = _empleados.where((e) => e.activo).length;
+    if (!_companyLicense.canAddEmployee(activeCount)) {
+      throw StateError(
+        'Límite de licencia B2B alcanzado (${_companyLicense.maxEmployees} colaboradores activos) o suscripción inactiva.',
+      );
+    }
+    final cleanNombre = SecuritySanitizer.sanitizeText(nombre, maxLength: 100);
+    final cleanPuesto = SecuritySanitizer.sanitizeText(puesto, maxLength: 80);
+    final cleanCuadrilla =
+        SecuritySanitizer.sanitizeText(cuadrilla, maxLength: 80);
     final draft = EmpleadoModel(
       id: '',
-      nombre: nombre.trim(),
-      puesto: puesto.trim(),
-      cuadrilla: cuadrilla.trim(),
+      nombre: cleanNombre,
+      puesto: cleanPuesto,
+      cuadrilla: cleanCuadrilla,
       obraId: obraId,
       activo: true,
       perfilFacialRegistrado: perfilFacialRegistrado,
@@ -1383,10 +1459,19 @@ class AppProvider extends ChangeNotifier {
     List<List<double>>? faceTemplates,
   }) async {
     await authService.ensureSignedInForWrite();
-    final cleanNombre = nombre.trim();
-    final cleanPuesto = puesto.trim();
-    final cleanCuadrilla = cuadrilla.trim();
-    final cleanJornada = jornada?.trim();
+    final activeCount = _empleados.where((e) => e.activo).length;
+    if (!_companyLicense.canAddEmployee(activeCount)) {
+      throw StateError(
+        'Límite de licencia B2B alcanzado (${_companyLicense.maxEmployees} colaboradores activos) o suscripción inactiva.',
+      );
+    }
+    final cleanNombre = SecuritySanitizer.sanitizeText(nombre, maxLength: 100);
+    final cleanPuesto = SecuritySanitizer.sanitizeText(puesto, maxLength: 80);
+    final cleanCuadrilla =
+        SecuritySanitizer.sanitizeText(cuadrilla, maxLength: 80);
+    final cleanJornada = jornada != null
+        ? SecuritySanitizer.sanitizeText(jornada, maxLength: 120)
+        : null;
 
     final Map<String, dynamic> proposed = {
       'nombre': cleanNombre,
@@ -1699,7 +1784,7 @@ class AppProvider extends ChangeNotifier {
     );
     int created = 0;
     for (final a in batch.asistencias) {
-      await firestoreService.createAsistencia(a);
+      await firestoreService.createAsistencia(a, useServerTimestamp: false);
       created++;
     }
     for (final ot in batch.solicitudesExtra) {
@@ -1713,6 +1798,49 @@ class AppProvider extends ChangeNotifier {
       auditorias: batch.auditorias,
       tiemposExtra: batch.tiemposExtra,
     );
+  }
+
+  // -------------------- LFPDPPP CONSENT & GOOGLE PLAY ACCOUNT DELETION --------------------
+
+  Future<void> recordLegalConsent({String? empleadoId}) async {
+    final user = await authService.ensureSignedInForWrite();
+    final uid = user?.uid ?? 'local_kiosco';
+    await firestoreService.saveLegalConsent(
+      uid: uid,
+      companyId: _companyId,
+      userRole: _currentRole.name,
+      privacyPolicyVersion: LegalTextsMx.currentPolicyVersion,
+      termsVersion: LegalTextsMx.currentTermsVersion,
+      empleadoId: empleadoId,
+      platform: kIsWeb ? 'web' : 'android',
+    );
+    _acceptedLegalVersion = LegalTextsMx.currentPolicyVersion;
+    await cacheService.saveAcceptedLegalVersion(
+      LegalTextsMx.currentPolicyVersion,
+    );
+    notifyListeners();
+  }
+
+  Future<({bool success, String message})> deleteCurrentAccountAndData() async {
+    final uid = authService.currentUser?.uid;
+    if (uid != null && uid.isNotEmpty) {
+      await firestoreService.deleteOrAnonymizeUserData(uid);
+    }
+    final authRes = await authService.deleteCurrentAccount();
+    if (!authRes.success) return authRes;
+
+    await cacheService.clearAllUserLocalData();
+    _linkedEmpleadoId = null;
+    _acceptedLegalVersion = null;
+    _currentRole = UserRole.kiosco;
+    _currentIdentity = 'Trabajador';
+    _recentAttendanceMarks.clear();
+    if (!kIsWeb) {
+      await authService.ensureAnonymousSession();
+    }
+    _subscribeFirestoreStreams();
+    notifyListeners();
+    return authRes;
   }
 
   Future<void> toggleTheme() async {
@@ -1730,6 +1858,7 @@ class AppProvider extends ChangeNotifier {
   @override
   void dispose() {
     _connectivitySub?.cancel();
+    _licenseSub?.cancel();
     _obrasSub?.cancel();
     _empleadosSub?.cancel();
     _asistenciasSub?.cancel();

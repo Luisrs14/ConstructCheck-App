@@ -161,6 +161,7 @@ class AppTheme {
 
     final theme = ThemeData(
       useMaterial3: true,
+      fontFamily: 'Epilogue',
       brightness: isDusk ? Brightness.dark : Brightness.light,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: surfaceBg,

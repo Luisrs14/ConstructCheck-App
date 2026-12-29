@@ -19,6 +19,7 @@ import '../screens/home_screen.dart';
 import '../screens/kiosco_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/supervisor_screen.dart';
+import '../widgets/legal_consent_gate.dart';
 
 CustomTransitionPage<void> _smoothPage({
   required GoRouterState state,
@@ -152,6 +153,14 @@ class AppRouter {
               child: LoginScreen(initialRole: rol),
             );
           },
+        ),
+        GoRoute(
+          path: '/legal',
+          name: 'legal',
+          pageBuilder: (context, state) => _smoothPage(
+            state: state,
+            child: const LegalComplianceScreen(),
+          ),
         ),
         GoRoute(
           path: '/supervisor',

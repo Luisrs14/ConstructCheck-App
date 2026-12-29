@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Clock,
   Construction,
+  CreditCard,
   DollarSign,
   FolderKanban,
   HardHat,
@@ -29,6 +30,7 @@ import {
   Moon,
   Receipt,
   Send,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Sun,
@@ -37,7 +39,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { auth, db, resolveWebRole } from './firebase';
+import { auth, db, DEFAULT_COMPANY_ID, resolveWebRole } from './firebase';
 import {
   DEFAULT_CATALOGOS_OPERACION,
   DEFAULT_CONFIG_NOTIFICACIONES,
@@ -47,6 +49,7 @@ import {
   type AvanceObra,
   type BitacoraActivoItem,
   type CatalogosOperacion,
+  type CompanyLicense,
   type ConfigNotificaciones,
   type DevTicket,
   type Empleado,
@@ -70,6 +73,13 @@ import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { AndroidEmulatorView } from './components/AndroidEmulatorView';
 import { AprobacionesView } from './components/AprobacionesView';
 import { DevPortal } from './components/DevPortal';
+import {
+  AccountLegalModal,
+  hasStoredConsent,
+  MandatoryWebConsentModal,
+  PublicLegalPage,
+} from './components/LegalComplianceModal';
+import { LicenseSubscriptionView } from './components/LicenseSubscriptionView';
 import { NominasView } from './components/NominasView';
 import { ObrasGeofenceView } from './components/ObrasGeofenceView';
 import { SprintsStudio } from './components/SprintsStudio';
@@ -93,6 +103,18 @@ function parseFirestoreDate(raw: unknown): Date {
   return new Date();
 }
 
+const DEFAULT_COMPANY_LICENSE: CompanyLicense = {
+  companyId: DEFAULT_COMPANY_ID,
+  nombre: 'ConstructCheck Enterprise',
+  licensePlan: 'pro',
+  licenseStatus: 'active',
+  isActive: true,
+  maxEmployees: 150,
+  expirationDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+  basePriceMxn: 2490,
+  ivaRate: 0.16,
+};
+
 const TAB_TITLE: Record<WebTab, string> = {
   hub: 'Inicio',
   obras: 'Obra',
@@ -103,6 +125,7 @@ const TAB_TITLE: Record<WebTab, string> = {
   activos: 'Activos y Maquinaria',
   gastos: 'Gastos y Tickets',
   avances: 'Avances de Obra',
+  licencia: 'Licencia B2B',
   dev: 'Canal Dev',
   sprints: 'Sprints y SDLC',
   emulator: 'Emulador Android',
@@ -120,6 +143,23 @@ export default function App() {
   const [user, setUser] = useState<WebUser | null>(null);
   const [activeTab, setActiveTab] = useState<WebTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [publicLegalPage, setPublicLegalPage] = useState<'privacidad' | 'terminos' | null>(() => {
+    const path = window.location.pathname.toLowerCase();
+    if (path.startsWith('/privacidad')) return 'privacidad';
+    if (path.startsWith('/terminos')) return 'terminos';
+    return null;
+  });
+  const [legalAccepted, setLegalAccepted] = useState(true);
+  const [accountLegalOpen, setAccountLegalOpen] = useState(false);
+  const [companyLicense, setCompanyLicense] = useState<CompanyLicense>(DEFAULT_COMPANY_LICENSE);
+
+  useEffect(() => {
+    if (!user) {
+      setLegalAccepted(true);
+      return;
+    }
+    setLegalAccepted(hasStoredConsent(user.uid));
+  }, [user]);
 
   useEffect(() => {
     document.documentElement.dataset.mode = themeMode;
@@ -772,6 +812,41 @@ export default function App() {
       },
     );
 
+    const unsubLicense = onSnapshot(
+      doc(db, 'companies', DEFAULT_COMPANY_ID),
+      (snap) => {
+        if (!snap.exists()) {
+          setCompanyLicense(DEFAULT_COMPANY_LICENSE);
+          return;
+        }
+        const data = snap.data();
+        const rawPlan = String(data.licensePlan ?? 'pro').toLowerCase();
+        const plan: CompanyLicense['licensePlan'] =
+          rawPlan === 'starter' || rawPlan === 'enterprise' ? rawPlan : 'pro';
+        const rawStatus = String(data.licenseStatus ?? 'active').toLowerCase();
+        const status: CompanyLicense['licenseStatus'] =
+          rawStatus === 'trial' || rawStatus === 'suspended' || rawStatus === 'expired'
+            ? rawStatus
+            : 'active';
+        setCompanyLicense({
+          companyId: snap.id,
+          nombre: String(data.nombre ?? 'ConstructCheck Enterprise'),
+          licensePlan: plan,
+          licenseStatus: status,
+          isActive: data.isActive !== false && status !== 'suspended' && status !== 'expired',
+          maxEmployees: Math.max(1, Number(data.maxEmployees ?? 150) || 150),
+          expirationDate: data.expirationDate
+            ? parseFirestoreDate(data.expirationDate)
+            : DEFAULT_COMPANY_LICENSE.expirationDate,
+          basePriceMxn: Number(data.basePriceMxn ?? 2490) || 2490,
+          ivaRate: Number(data.ivaRate ?? 0.16) || 0.16,
+        });
+      },
+      () => {
+        setCompanyLicense(DEFAULT_COMPANY_LICENSE);
+      },
+    );
+
     return () => {
       unsubObras();
       unsubEmpleados();
@@ -786,6 +861,7 @@ export default function App() {
       unsubEventNotas();
       unsubTiempoExtra();
       unsubCatalogos();
+      unsubLicense();
     };
   }, [user]);
 
@@ -990,6 +1066,18 @@ export default function App() {
     }
   };
 
+  if (publicLegalPage) {
+    return (
+      <PublicLegalPage
+        mode={publicLegalPage}
+        onBackToLogin={() => {
+          setPublicLegalPage(null);
+          window.history.replaceState({}, '', '/');
+        }}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="login-shell">
@@ -1003,7 +1091,16 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginView themeMode={themeMode} onToggleTheme={toggleTheme} />;
+    return (
+      <LoginView
+        themeMode={themeMode}
+        onToggleTheme={toggleTheme}
+        onOpenLegal={(page) => {
+          setPublicLegalPage(page);
+          window.history.pushState({}, '', `/${page}`);
+        }}
+      />
+    );
   }
 
   const selectTab = (tab: WebTab) => {
@@ -1138,6 +1235,15 @@ export default function App() {
             <span>Avances de Obra</span>
           </button>
 
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'licencia' ? 'active' : ''}`}
+            onClick={() => selectTab('licencia')}
+          >
+            <CreditCard size={18} aria-hidden="true" />
+            <span>Licencia B2B</span>
+          </button>
+
           <div className="nav-group-label nav-group-spaced">Soporte</div>
           <button
             type="button"
@@ -1179,6 +1285,16 @@ export default function App() {
             empleados={empleados}
             catalogos={catalogos}
           />
+          <button
+            type="button"
+            className="btn btn-outline btn-full"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setAccountLegalOpen(true);
+            }}
+          >
+            <ShieldCheck size={15} aria-hidden="true" /> Privacidad y Cuenta
+          </button>
           <button
             type="button"
             className="btn btn-sidebar-logout btn-full"
@@ -1730,6 +1846,12 @@ export default function App() {
               obras={obras}
               missingPermission={modulesPermissionMissing}
             />
+          ) : activeTab === 'licencia' ? (
+            <LicenseSubscriptionView
+              user={user}
+              license={companyLicense}
+              activeEmployeesCount={empleados.filter((e) => e.activo).length}
+            />
           ) : activeTab === 'sprints' && user.role === 'dev' ? (
             <SprintsStudio user={user} />
           ) : activeTab === 'emulator' && user.role === 'dev' ? (
@@ -1745,6 +1867,20 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {!legalAccepted && (
+        <MandatoryWebConsentModal
+          user={user}
+          companyId={DEFAULT_COMPANY_ID}
+          onAccepted={() => setLegalAccepted(true)}
+        />
+      )}
+
+      <AccountLegalModal
+        user={user}
+        open={accountLegalOpen}
+        onClose={() => setAccountLegalOpen(false)}
+      />
     </div>
   );
 }

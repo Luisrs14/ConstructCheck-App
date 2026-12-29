@@ -2,11 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AsistenciaModel {
   final String id;
+  final String companyId;
   final String empleadoId;
   final String empleadoNombre;
   final String obraId;
   final String tipo; // "ENTRADA" o "SALIDA"
   final DateTime timestamp;
+  final int timezoneOffsetMinutes;
+  final String? idempotencyKey;
   final double latitud;
   final double longitud;
   final double distanciaMetros;
@@ -26,11 +29,14 @@ class AsistenciaModel {
 
   const AsistenciaModel({
     required this.id,
+    this.companyId = 'company_default',
     required this.empleadoId,
     required this.empleadoNombre,
     required this.obraId,
     required this.tipo,
     required this.timestamp,
+    this.timezoneOffsetMinutes = -360,
+    this.idempotencyKey,
     required this.latitud,
     required this.longitud,
     required this.distanciaMetros,
@@ -79,14 +85,23 @@ class AsistenciaModel {
     final data = doc.data() ?? {};
     final pending = doc.metadata.hasPendingWrites;
     final effectiveSync = pending ? 'PENDIENTE_SYNC' : 'SINCRONIZADO';
+    // Prefer authoritative UTC serverTimestamp when present (blocks manual clock tampering)
+    final effectiveTime = data['serverTimestamp'] != null
+        ? _parseDateTime(data['serverTimestamp'])
+        : _parseDateTime(data['timestamp']);
 
     return AsistenciaModel(
       id: doc.id,
+      companyId: (data['companyId'] as String?) ?? 'company_default',
       empleadoId: (data['empleadoId'] as String?) ?? '',
       empleadoNombre: (data['empleadoNombre'] as String?) ?? 'Desconocido',
       obraId: (data['obraId'] as String?) ?? 'obra_01',
       tipo: (data['tipo'] as String?) ?? 'ENTRADA',
-      timestamp: _parseDateTime(data['timestamp']),
+      timestamp: effectiveTime,
+      timezoneOffsetMinutes:
+          (data['timezoneOffsetMinutes'] as num?)?.toInt() ??
+              DateTime.now().timeZoneOffset.inMinutes,
+      idempotencyKey: data['idempotencyKey'] as String?,
       latitud: ((data['latitud'] as num?) ?? 0.0).toDouble(),
       longitud: ((data['longitud'] as num?) ?? 0.0).toDouble(),
       distanciaMetros: ((data['distanciaMetros'] as num?) ?? 0.0).toDouble(),
@@ -112,13 +127,20 @@ class AsistenciaModel {
     );
   }
 
-  Map<String, dynamic> toFirestoreMap() {
+  Map<String, dynamic> toFirestoreMap({bool useServerTimestamp = false}) {
     return {
+      'companyId': companyId,
       'empleadoId': empleadoId,
       'empleadoNombre': empleadoNombre,
       'obraId': obraId,
       'tipo': tipo,
-      'timestamp': Timestamp.fromDate(timestamp),
+      'timestamp': useServerTimestamp
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(timestamp.toUtc()),
+      if (useServerTimestamp) 'serverTimestamp': FieldValue.serverTimestamp(),
+      'timezoneOffsetMinutes': timezoneOffsetMinutes,
+      if (idempotencyKey != null && idempotencyKey!.isNotEmpty)
+        'idempotencyKey': idempotencyKey,
       'latitud': latitud,
       'longitud': longitud,
       'distanciaMetros': double.parse(distanciaMetros.toStringAsFixed(2)),
@@ -127,7 +149,7 @@ class AsistenciaModel {
       if (editadoPor != null) 'editadoPor': editadoPor,
       if (motivoAuditoria != null) 'motivoAuditoria': motivoAuditoria,
       if (fechaEdicion != null)
-        'fechaEdicion': Timestamp.fromDate(fechaEdicion!),
+        'fechaEdicion': Timestamp.fromDate(fechaEdicion!.toUtc()),
       'requiereAuditoria': requiereAuditoria,
       if (estadoAuditoria != null) 'estadoAuditoria': estadoAuditoria,
       if (motivoExcepcion != null) 'motivoExcepcion': motivoExcepcion,
@@ -142,11 +164,14 @@ class AsistenciaModel {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'companyId': companyId,
       'empleadoId': empleadoId,
       'empleadoNombre': empleadoNombre,
       'obraId': obraId,
       'tipo': tipo,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': timestamp.toUtc().toIso8601String(),
+      'timezoneOffsetMinutes': timezoneOffsetMinutes,
+      if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
       'latitud': latitud,
       'longitud': longitud,
       'distanciaMetros': distanciaMetros,
@@ -155,7 +180,7 @@ class AsistenciaModel {
       if (editadoPor != null) 'editadoPor': editadoPor,
       if (motivoAuditoria != null) 'motivoAuditoria': motivoAuditoria,
       if (fechaEdicion != null)
-        'fechaEdicion': fechaEdicion!.toIso8601String(),
+        'fechaEdicion': fechaEdicion!.toUtc().toIso8601String(),
       'hasPendingWrites': hasPendingWrites,
       'requiereAuditoria': requiereAuditoria,
       if (estadoAuditoria != null) 'estadoAuditoria': estadoAuditoria,
@@ -171,11 +196,16 @@ class AsistenciaModel {
   factory AsistenciaModel.fromJson(Map<String, dynamic> json) {
     return AsistenciaModel(
       id: (json['id'] as String?) ?? '',
+      companyId: (json['companyId'] as String?) ?? 'company_default',
       empleadoId: (json['empleadoId'] as String?) ?? '',
       empleadoNombre: (json['empleadoNombre'] as String?) ?? 'Desconocido',
       obraId: (json['obraId'] as String?) ?? 'obra_01',
       tipo: (json['tipo'] as String?) ?? 'ENTRADA',
       timestamp: _parseDateTime(json['timestamp']),
+      timezoneOffsetMinutes:
+          (json['timezoneOffsetMinutes'] as num?)?.toInt() ??
+              DateTime.now().timeZoneOffset.inMinutes,
+      idempotencyKey: json['idempotencyKey'] as String?,
       latitud: ((json['latitud'] as num?) ?? 0.0).toDouble(),
       longitud: ((json['longitud'] as num?) ?? 0.0).toDouble(),
       distanciaMetros: ((json['distanciaMetros'] as num?) ?? 0.0).toDouble(),
@@ -203,11 +233,14 @@ class AsistenciaModel {
 
   AsistenciaModel copyWith({
     String? id,
+    String? companyId,
     String? empleadoId,
     String? empleadoNombre,
     String? obraId,
     String? tipo,
     DateTime? timestamp,
+    int? timezoneOffsetMinutes,
+    String? idempotencyKey,
     double? latitud,
     double? longitud,
     double? distanciaMetros,
@@ -227,11 +260,15 @@ class AsistenciaModel {
   }) {
     return AsistenciaModel(
       id: id ?? this.id,
+      companyId: companyId ?? this.companyId,
       empleadoId: empleadoId ?? this.empleadoId,
       empleadoNombre: empleadoNombre ?? this.empleadoNombre,
       obraId: obraId ?? this.obraId,
       tipo: tipo ?? this.tipo,
       timestamp: timestamp ?? this.timestamp,
+      timezoneOffsetMinutes:
+          timezoneOffsetMinutes ?? this.timezoneOffsetMinutes,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       latitud: latitud ?? this.latitud,
       longitud: longitud ?? this.longitud,
       distanciaMetros: distanciaMetros ?? this.distanciaMetros,

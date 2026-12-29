@@ -174,6 +174,29 @@ class LocalCacheService {
     await prefs.setString(_keyDemoPasswords, jsonEncode(map));
   }
 
+  static const String _keyLegalConsentVersion = 'cc_legal_consent_version';
+
+  Future<String?> loadAcceptedLegalVersion() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyLegalConsentVersion);
+  }
+
+  Future<void> saveAcceptedLegalVersion(String version) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLegalConsentVersion, version);
+  }
+
+  /// Clears all locally cached personal/session data upon Google Play account deletion.
+  Future<void> clearAllUserLocalData() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyObras);
+    await prefs.remove(_keyEmpleados);
+    await prefs.remove(_keyAsistencias);
+    await prefs.remove(_keyLinkedEmpleadoId);
+    await prefs.remove(_keyDemoPasswords);
+    await prefs.remove(_keyLegalConsentVersion);
+  }
+
   Future<Map<String, String>> loadDemoPasswords() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_keyDemoPasswords);

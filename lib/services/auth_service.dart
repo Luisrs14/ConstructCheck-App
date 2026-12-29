@@ -290,4 +290,45 @@ class AuthService {
       // Ignore errors while offline
     }
   }
+
+  /// Deletes the currently authenticated Firebase Auth user (Google Play compliance).
+  Future<({bool success, String message})> deleteCurrentAccount() async {
+    if (kIsWeb) {
+      return (
+        success: true,
+        message: 'Datos de sesión local eliminados en vista previa.',
+      );
+    }
+    final user = _auth.currentUser;
+    if (user == null) {
+      return (
+        success: true,
+        message: 'Tus datos locales y consentimientos fueron eliminados.',
+      );
+    }
+    try {
+      await user.delete().timeout(const Duration(seconds: 12));
+      return (
+        success: true,
+        message: 'Tu cuenta y datos personales asociados fueron eliminados.',
+      );
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        return (
+          success: false,
+          message:
+              'Por seguridad, cierra sesión, vuelve a iniciar sesión e intenta eliminar tu cuenta de nuevo.',
+        );
+      }
+      return (
+        success: false,
+        message: 'No se pudo eliminar la cuenta (${e.code}).',
+      );
+    } catch (e) {
+      return (
+        success: false,
+        message: 'Error al eliminar la cuenta: $e',
+      );
+    }
+  }
 }

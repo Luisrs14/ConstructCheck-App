@@ -36,6 +36,19 @@ fs.mkdirSync(targetDir, { recursive: true });
 fs.cpSync(flutterWebOut, targetDir, { recursive: true });
 fs.rmSync(path.join(targetDir, 'flutter_service_worker.js'), { force: true });
 
+// Security hardening: strip all public *.map source maps from production Hosting assets
+function stripSourceMaps(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      stripSourceMaps(fullPath);
+    } else if (entry.name.endsWith('.map')) {
+      fs.rmSync(fullPath, { force: true });
+    }
+  }
+}
+stripSourceMaps(targetDir);
+
 // Extract version from pubspec.yaml
 let version = '2.8.0';
 try {

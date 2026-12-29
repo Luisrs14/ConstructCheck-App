@@ -14,6 +14,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/epilogue": "^6.0.1",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@types/leaflet": "^1.9.23",
     "firebase": "^11.6.1",
     "leaflet": "^1.9.4",

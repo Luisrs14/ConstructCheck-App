@@ -39,6 +39,8 @@ jobs:
 
       - name: Install & Build Web Dashboard
         working-directory: web_dashboard
+        env:
+          VITE_FIREBASE_APP_CHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APP_CHECK_SITE_KEY }}
         run: |
           npm ci
           npm run build

@@ -7,6 +7,18 @@ export interface WebUser {
   displayName: string;
 }
 
+export interface CompanyLicense {
+  companyId: string;
+  nombre: string;
+  licensePlan: 'starter' | 'pro' | 'enterprise';
+  licenseStatus: 'active' | 'trial' | 'suspended' | 'expired';
+  isActive: boolean;
+  maxEmployees: number;
+  expirationDate: Date;
+  basePriceMxn: number;
+  ivaRate: number;
+}
+
 export interface Obra {
   id: string;
   nombre: string;

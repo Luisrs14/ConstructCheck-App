@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:constructcheck/data/test_scenario_seed.dart';
 import 'package:constructcheck/models/activo_model.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/catalogos_operacion_model.dart';
+import 'package:constructcheck/models/company_license_model.dart';
 import 'package:constructcheck/models/config_notificaciones_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/eventualidad_nota_model.dart';
@@ -17,6 +19,7 @@ import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
 import 'package:constructcheck/services/local_cache_service.dart';
 import 'package:constructcheck/theme/app_theme.dart';
+import 'package:constructcheck/utils/security_sanitizer.dart';
 import 'package:constructcheck/widgets/attendance_status_board.dart';
 import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
 
@@ -874,6 +877,101 @@ void main() {
           isTrue,
         );
       }
+    },
+  );
+
+  test(
+    'SecuritySanitizer strips XSS payloads while preserving apostrophes and Spanish accents',
+    () {
+      expect(
+        SecuritySanitizer.sanitizeText("  José O'Connor Peña  "),
+        "José O'Connor Peña",
+      );
+      final cleaned = SecuritySanitizer.sanitizeText(
+        "<script>alert('xss')</script>María D'Angelo onclick=evil() javascript:void(0)",
+      );
+      expect(cleaned.toLowerCase().contains('<script'), isFalse);
+      expect(cleaned.toLowerCase().contains('javascript:'), isFalse);
+      expect(cleaned.toLowerCase().contains('onclick='), isFalse);
+      expect(cleaned.contains("María D'Angelo"), isTrue);
+      expect(
+        SecuritySanitizer.normalizeEmail('  ADMIN@ConstructCheck.MX '),
+        'admin@constructcheck.mx',
+      );
+    },
+  );
+
+  test(
+    'SecuritySanitizer validates JPEG/PNG magic bytes and enforces 5 MB upload ceiling',
+    () {
+      final validJpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+      final validPng = Uint8List.fromList(
+        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00],
+      );
+      final fakeSvg = Uint8List.fromList('<svg onload=alert(1)>'.codeUnits);
+      final oversizedJpeg = Uint8List(5 * 1024 * 1024 + 10);
+      oversizedJpeg[0] = 0xFF;
+      oversizedJpeg[1] = 0xD8;
+      oversizedJpeg[2] = 0xFF;
+
+      expect(SecuritySanitizer.validateImageBytes(validJpeg), isNull);
+      expect(SecuritySanitizer.validateImageBytes(validPng), isNull);
+      expect(SecuritySanitizer.validateImageBytes(fakeSvg), isNotNull);
+      expect(SecuritySanitizer.validateImageBytes(oversizedJpeg), isNotNull);
+    },
+  );
+
+  test(
+    'SecuritySanitizer builds deterministic 2-minute idempotency IDs and CompanyLicenseModel enforces B2B limits',
+    () {
+      final t1 = DateTime.utc(2026, 12, 29, 14, 0, 10);
+      final t2 = DateTime.utc(2026, 12, 29, 14, 1, 50);
+      final t3 = DateTime.utc(2026, 12, 29, 14, 2, 10);
+      final id1 = SecuritySanitizer.buildAttendanceIdempotencyId(
+        companyId: 'comp_mx_01',
+        empleadoId: 'emp_01',
+        tipo: 'ENTRADA',
+        utcTime: t1,
+      );
+      final id2 = SecuritySanitizer.buildAttendanceIdempotencyId(
+        companyId: 'comp_mx_01',
+        empleadoId: 'emp_01',
+        tipo: 'ENTRADA',
+        utcTime: t2,
+      );
+      final id3 = SecuritySanitizer.buildAttendanceIdempotencyId(
+        companyId: 'comp_mx_01',
+        empleadoId: 'emp_01',
+        tipo: 'ENTRADA',
+        utcTime: t3,
+      );
+      expect(id1, id2);
+      expect(id1, isNot(id3));
+
+      final activeLicense = CompanyLicenseModel(
+        companyId: 'comp_mx_01',
+        nombre: 'Constructora Norte SA de CV',
+        licensePlan: 'starter',
+        licenseStatus: 'active',
+        isActive: true,
+        maxEmployees: 35,
+        expirationDate: DateTime.now().toUtc().add(const Duration(days: 30)),
+      );
+      expect(activeLicense.isValidForOperations, isTrue);
+      expect(activeLicense.canAddEmployee(34), isTrue);
+      expect(activeLicense.canAddEmployee(35), isFalse);
+
+      final expiredLicense = CompanyLicenseModel(
+        companyId: 'comp_mx_02',
+        nombre: 'Constructora Sur',
+        licensePlan: 'starter',
+        licenseStatus: 'expired',
+        isActive: true,
+        maxEmployees: 35,
+        expirationDate: DateTime.now().toUtc().subtract(const Duration(days: 1)),
+      );
+      expect(expiredLicense.isValidForOperations, isFalse);
+      expect(expiredLicense.canAddEmployee(1), isFalse);
     },
   );
 }

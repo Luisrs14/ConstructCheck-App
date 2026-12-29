@@ -41,6 +41,7 @@ import {
 import { db } from '../firebase';
 import { DEMO_ACTIVOS_SEED, DEMO_GASTOS_SEED } from '../data/demoCatalogSeed';
 import { CatalogosOperacionPanel } from './CatalogosOperacionPanel';
+import { sanitizeText, validateImageFile } from '../utils/security';
 import {
   evaluateFuelReading,
   formatTurnoLabel,
@@ -67,6 +68,7 @@ export type WebTab =
   | 'activos'
   | 'gastos'
   | 'avances'
+  | 'licencia'
   | 'dev'
   | 'sprints'
   | 'emulator';
@@ -102,8 +104,12 @@ match /dev_sprints/{sprintId} {
     && request.auth.token.email.lower().matches('^dev@.*');
 }`;
 
-/** Resize uploaded image in browser canvas to a compact JPEG base64 string (without data URI prefix, compatible with Flutter). */
+/** Resize uploaded image in browser canvas to a compact JPEG base64 string (enforces strict JPEG/PNG MIME + 5 MB cap). */
 async function compressImageFileToBase64(file: File, maxDim = 720, quality = 0.65): Promise<string> {
+  const validationError = await validateImageFile(file);
+  if (validationError) {
+    throw new Error(validationError);
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
@@ -674,14 +680,19 @@ export function RhModuleView({
     try {
       const b64 = await compressImageFileToBase64(file, 480, 0.7);
       setFotoBase64(b64);
-    } catch {
-      setFeedback('No se pudo procesar la foto seleccionada.');
+    } catch (err) {
+      setFeedback(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo procesar la foto seleccionada (solo JPG/PNG hasta 5 MB).',
+      );
     }
   };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (!nombre.trim()) return;
+    const cleanNombre = sanitizeText(nombre, 100);
+    if (!cleanNombre) return;
     setSaving(true);
     try {
       const parsedDays = Math.min(7, Math.max(1, Math.round(Number(diasSemana) || 6)));
@@ -696,19 +707,19 @@ export function RhModuleView({
             : undefined;
 
       const payload: Record<string, unknown> = {
-        nombre: nombre.trim(),
-        puesto: puesto.trim() || catalogos.puestos[0] || 'Oficial Albañil',
-        cuadrilla: cuadrilla.trim() || catalogos.cuadrillas[0] || 'Cuadrilla A',
+        nombre: cleanNombre,
+        puesto: sanitizeText(puesto, 80) || catalogos.puestos[0] || 'Oficial Albañil',
+        cuadrilla: sanitizeText(cuadrilla, 80) || catalogos.cuadrillas[0] || 'Cuadrilla A',
         obraId,
         activo: true,
-        telefono: telefono.trim(),
-        direccion: direccion.trim(),
-        jornada: jornada.trim(),
-        numeroImss: numeroImss.trim(),
+        telefono: sanitizeText(telefono, 40),
+        direccion: sanitizeText(direccion, 180),
+        jornada: sanitizeText(jornada, 120),
+        numeroImss: sanitizeText(numeroImss, 40),
         vacacionesDisponibles: Math.max(0, Number(vacaciones) || 0),
-        permisosResumen: permisos.trim(),
-        contactoEmergenciaNombre: emergNombre.trim(),
-        contactoEmergenciaTelefono: emergTel.trim(),
+        permisosResumen: sanitizeText(permisos, 200),
+        contactoEmergenciaNombre: sanitizeText(emergNombre, 100),
+        contactoEmergenciaTelefono: sanitizeText(emergTel, 40),
         diasLaborablesSemana: parsedDays,
         puedeRegistrarGastos,
         ...(safeDaily !== undefined ? { salarioDiario: safeDaily } : {}),
@@ -718,13 +729,13 @@ export function RhModuleView({
 
       if (editing) {
         await updateDoc(doc(db, 'empleados', editing.id), payload);
-        setFeedback(`Expediente RH de ${nombre.trim()} actualizado.`);
+        setFeedback(`Expediente RH de ${cleanNombre} actualizado.`);
       } else {
         await addDoc(collection(db, 'empleados'), {
           ...payload,
           perfilFacialRegistrado: false,
         });
-        setFeedback(`Colaborador ${nombre.trim()} registrado en RH.`);
+        setFeedback(`Colaborador ${cleanNombre} registrado en RH.`);
       }
       setDrawerOpen(false);
     } catch {
@@ -1209,7 +1220,7 @@ export function RhModuleView({
                   <Camera size={15} aria-hidden="true" /> Subir / cambiar foto
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png"
                     className="sr-only"
                     onChange={(e) => void handlePhotoUpload(e)}
                   />
@@ -2639,7 +2650,7 @@ export function ActivosModuleView({
                       <input
                         id="mon-foto"
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png"
                         className="input"
                         onChange={(e) => void handleUploadMoneyPhoto(e)}
                       />
@@ -2777,7 +2788,7 @@ export function ActivosModuleView({
                   <input
                     id="ac-foto"
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png"
                     className="input"
                     onChange={(e) => void handleUploadAssetPhoto(e)}
                   />
@@ -3574,7 +3585,7 @@ export function GastosModuleView({
                 {fotoBase64 ? 'Foto del ticket lista (cambiar)' : 'Subir foto del ticket'}
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png"
                   className="sr-only"
                   onChange={(e) => void handleUploadTicketPhoto(e)}
                 />
@@ -3915,7 +3926,7 @@ export function AvancesModuleView({
                 {fotoBase64 ? 'Evidencia lista (cambiar foto)' : 'Subir foto de avance'}
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png"
                   className="sr-only"
                   onChange={(e) => void handlePhotoUpload(e)}
                 />

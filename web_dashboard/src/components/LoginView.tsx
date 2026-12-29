@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { Code2, HardHat, Lock, Moon, Sun } from 'lucide-react';
-import { auth, resolveWebRole } from '../firebase';
+import { auth, normalizeEmail, resolveWebRole } from '../firebase';
 
 interface LoginViewProps {
   themeMode: 'light' | 'dark';
   onToggleTheme: () => void;
+  onOpenLegal?: (page: 'privacidad' | 'terminos') => void;
 }
 
-export function LoginView({ themeMode, onToggleTheme }: LoginViewProps) {
+export function LoginView({ themeMode, onToggleTheme, onOpenLegal }: LoginViewProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -20,7 +21,7 @@ export function LoginView({ themeMode, onToggleTheme }: LoginViewProps) {
     setLoading(true);
 
     try {
-      const normalized = email.trim().toLowerCase();
+      const normalized = normalizeEmail(email);
       const expectedRole = resolveWebRole(normalized);
       if (!expectedRole) {
         setError('Solo cuentas Admin o Dev tienen acceso.');
@@ -136,6 +137,32 @@ export function LoginView({ themeMode, onToggleTheme }: LoginViewProps) {
             {loading ? 'Ingresando…' : 'Iniciar sesión'}
           </button>
         </form>
+
+        <div className="login-legal-links">
+          <a
+            href="/privacidad"
+            onClick={(e) => {
+              if (onOpenLegal) {
+                e.preventDefault();
+                onOpenLegal('privacidad');
+              }
+            }}
+          >
+            Aviso de Privacidad
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="/terminos"
+            onClick={(e) => {
+              if (onOpenLegal) {
+                e.preventDefault();
+                onOpenLegal('terminos');
+              }
+            }}
+          >
+            Términos y Condiciones
+          </a>
+        </div>
       </div>
     </div>
   );

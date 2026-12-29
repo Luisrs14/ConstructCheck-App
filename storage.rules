@@ -1,0 +1,68 @@
+rules_version = '2';
+
+// =========================================================================
+// ConstructCheck - Cloud Storage Security Rules
+// Multi-tenant isolation by companyId + strict MIME (JPEG/PNG) + 5 MB cap
+// =========================================================================
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('^admin@.*');
+    }
+
+    function isDev() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('^dev@.*');
+    }
+
+    function userCompanyId() {
+      return ('companyId' in request.auth.token
+          && request.auth.token.companyId is string
+          && request.auth.token.companyId.size() > 0)
+        ? request.auth.token.companyId
+        : 'company_default';
+    }
+
+    function belongsToCompany(companyId) {
+      return isSignedIn() && (userCompanyId() == companyId || isDev());
+    }
+
+    // Strictly JPEG or PNG, max 5 MB (5 * 1024 * 1024 = 5242880 bytes)
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png'];
+    }
+
+    // Tenant-scoped images: empleados, evidencias, gastos, activos, avances
+    match /companies/{companyId}/{category}/{fileName} {
+      allow read: if belongsToCompany(companyId)
+        && category in ['empleados', 'evidencias', 'gastos', 'activos', 'avances'];
+      allow create, update: if belongsToCompany(companyId)
+        && category in ['empleados', 'evidencias', 'gastos', 'activos', 'avances']
+        && isValidImageUpload()
+        && (
+          category in ['evidencias', 'gastos']
+          || isAdmin()
+          || isDev()
+        );
+      allow delete: if belongsToCompany(companyId) && (isAdmin() || isDev());
+    }
+
+    // Default deny for any other path or file type
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

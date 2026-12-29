@@ -654,6 +654,19 @@ class AppSidePanel extends StatelessWidget {
                           )
                         : const SizedBox.shrink(),
                   ),
+                  _PanelActionRow(
+                    icon: Icons.verified_user_outlined,
+                    iconColor: AppTheme.bsAccent,
+                    title: 'Privacidad, Términos y Cuenta',
+                    subtitle: 'LFPDPPP · Licencia · Eliminar cuenta',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      context.push('/legal');
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  const Divider(height: 1),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Icon(
@@ -683,7 +696,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.15.3 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v3.0.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,
