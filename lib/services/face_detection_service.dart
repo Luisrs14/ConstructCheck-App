@@ -156,11 +156,10 @@ class FaceAnalysisResult {
 ///    primary frontal photo (`t0`) + 4 directional templates (`t1..t4`).
 class RandomDirectional3dTracker {
   static const int _maxStepSeconds = 12;
-  static const int transitionDelayMs = 1330; // ~1.33s smooth pause to return to center
+  static const int transitionDelayMs = 1330; // ~1.33s smooth pause to return to center (instruction only)
   static const int minReactionMs = 300;
+  static const int progressGraceMs = 2000; // 2s grace window before any brief interruption affects UX
   static const int _maxAbsenceResetMs = 10000;
-  static const double _centerYawToleranceDeg = 8.5;
-  static const double _centerPitchToleranceDeg = 7.5;
 
   final math.Random _rng;
   List<LookDirection> _sequence = [];
@@ -169,6 +168,7 @@ class RandomDirectional3dTracker {
   DateTime? _stepStartedAt;
   DateTime? _stepCompletedAt;
   DateTime? _lastSeenAt;
+  int _graceUsedMsForStep = 0;
 
   // Projective 3D accumulators across the 4 directions
   double _minHorizNoseRatio = double.infinity;
@@ -239,6 +239,7 @@ class RandomDirectional3dTracker {
     _stepStartedAt = null;
     _stepCompletedAt = null;
     _lastSeenAt = null;
+    _graceUsedMsForStep = 0;
     _minHorizNoseRatio = double.infinity;
     _maxHorizNoseRatio = double.negativeInfinity;
     _minVertNoseRatio = double.infinity;
@@ -301,12 +302,24 @@ class RandomDirectional3dTracker {
       );
     }
 
-    // Only reset if NO face is seen for > 10s (NEVER reset when ML Kit reassigns
-    // trackingId during a sharp head turn — that caused progress to reset!)
-    final timedOutAbsence = _lastSeenAt != null &&
-        now.difference(_lastSeenAt!).inMilliseconds > _maxAbsenceResetMs;
-    if (timedOutAbsence) {
-      reset(reshuffle: false);
+    // Preserve completed arrows across brief face dropouts:
+    // - Once the user has completed N >= 1 arrows, grant up to 2s (progressGraceMs)
+    //   of step-timer tolerance so brief tracking dropouts never regress progress.
+    // - Only reset if NO face is seen for > 10s (NEVER reset on trackingId changes!).
+    if (_lastSeenAt != null) {
+      final gapMs = now.difference(_lastSeenAt!).inMilliseconds;
+      if (gapMs > _maxAbsenceResetMs) {
+        reset(reshuffle: false);
+      } else if (_stepIndex > 0 &&
+          gapMs >= 800 &&
+          gapMs <= progressGraceMs &&
+          _stepStartedAt != null &&
+          _graceUsedMsForStep < progressGraceMs) {
+        final remainingGrace = progressGraceMs - _graceUsedMsForStep;
+        final shiftMs = (gapMs - minReactionMs).clamp(0, remainingGrace);
+        _graceUsedMsForStep += shiftMs;
+        _stepStartedAt = _stepStartedAt!.add(Duration(milliseconds: shiftMs));
+      }
     }
 
     _stepStartedAt ??= now;
@@ -331,32 +344,13 @@ class RandomDirectional3dTracker {
     }
     if (meshDepthRatio > _maxMeshDepth) _maxMeshDepth = meshDepthRatio;
 
-    // RETURN-TO-CENTER PAUSE BETWEEN ARROWS:
-    // After completing each direction, light its green arc, instruct "Regresa al centro",
-    // and wait both the smooth cooldown (1.33s) AND for the face to return near center
-    // before revealing the next direction (or the final frontal match).
+    // TIMED "REGRESA AL CENTRO" PAUSE BETWEEN ARROWS (instruction only, no angle validation):
+    // After completing each direction, light its green arc, prompt "Regresa al centro"
+    // purely to pace the user for ~1.33s, and automatically advance once the timer finishes.
     if (_stepCompletedAt != null) {
       final waitedMs = now.difference(_stepCompletedAt!).inMilliseconds;
-      final bool isCentered = yawDeg.abs() <= _centerYawToleranceDeg &&
-          pitchDeg.abs() <= _centerPitchToleranceDeg;
 
-      if (waitedMs < transitionDelayMs || !isCentered) {
-        if (waitedMs >= _maxStepSeconds * 1000) {
-          _rejectedSpoof = true;
-          _rejectionReason =
-              'Tiempo agotado al regresar el rostro al centro.';
-          return (
-            phase: LivenessPhase.spoofRejected,
-            target: null,
-            stepNumber: currentStepNumber,
-            isTransitioning: false,
-            directionsPassed: false,
-            rejectedSpoof: true,
-            rejectionReason: _rejectionReason,
-            circle: progressState,
-            progress: progressState.fraction * 0.8,
-          );
-        }
+      if (waitedMs < transitionDelayMs) {
         return (
           phase: LivenessPhase.directionalChallenge,
           target: null,
@@ -370,10 +364,11 @@ class RandomDirectional3dTracker {
         );
       }
 
-      // Pause elapsed & face centered -> advance to next direction (or finish 4-direction challenge)
+      // Pause elapsed -> advance automatically to next direction (or finish 4-direction challenge)
       _stepCompletedAt = null;
       _stepIndex++;
       _stepStartedAt = now;
+      _graceUsedMsForStep = 0;
 
       if (_stepIndex >= _sequence.length) {
         // Evaluate projective 3D invariance check across all 4 completed steps
@@ -548,6 +543,8 @@ class FaceDetectionService {
   int _meshFrameCounter = 0;
   double _lastMeshDepthRatio = 0.0;
   List<ui.Offset> _lastNormalizedMeshPoints = const [];
+  DateTime? _lastFaceSeenAt;
+  FaceAnalysisResult? _lastGoodResult;
 
   LookDirection? get currentTargetDirection => _dirTracker.currentTarget;
 
@@ -557,6 +554,8 @@ class FaceDetectionService {
     _frontalMirroredSamples.clear();
     _lastMeshDepthRatio = 0.0;
     _lastNormalizedMeshPoints = const [];
+    _lastFaceSeenAt = null;
+    _lastGoodResult = null;
   }
 
   // =========================================================================
@@ -719,8 +718,22 @@ class FaceDetectionService {
     }
 
     try {
+      final now = DateTime.now();
+      final bool withinGrace = _lastFaceSeenAt != null &&
+          _lastGoodResult != null &&
+          now.difference(_lastFaceSeenAt!).inMilliseconds <=
+              RandomDirectional3dTracker.progressGraceMs;
+      final double currentPreservedProgress = _dirTracker.isCompleted
+          ? (0.80 + (_frontalLiveSamples.length / _frontalFramesRequired) * 0.18)
+          : (_dirTracker.progressState.fraction * 0.8);
+
       final faces = await _liveDetector.processImage(inputImage);
       if (faces.isEmpty) {
+        // 2-second anti-regression tolerance: do NOT flicker or regress arrow progress
+        // on the first millisecond of a brief tracking dropout!
+        if (withinGrace) {
+          return _lastGoodResult!;
+        }
         _lastNormalizedMeshPoints = const [];
         return FaceAnalysisResult(
           faceDetected: false,
@@ -728,6 +741,7 @@ class FaceDetectionService {
           currentStepNumber: _dirTracker.currentStepNumber,
           isTransitioningStep: _dirTracker.isTransitioning,
           circleProgress: _dirTracker.progressState,
+          verificationProgress: currentPreservedProgress,
           phase: _dirTracker.isCompleted
               ? LivenessPhase.holdStillFrontal
               : LivenessPhase.directionalChallenge,
@@ -737,6 +751,9 @@ class FaceDetectionService {
       }
 
       if (faces.length > 1) {
+        if (withinGrace) {
+          return _lastGoodResult!;
+        }
         return FaceAnalysisResult(
           faceDetected: true,
           faceCount: faces.length,
@@ -747,6 +764,10 @@ class FaceDetectionService {
           currentStepNumber: _dirTracker.currentStepNumber,
           isTransitioningStep: _dirTracker.isTransitioning,
           circleProgress: _dirTracker.progressState,
+          verificationProgress: currentPreservedProgress,
+          phase: _dirTracker.isCompleted
+              ? LivenessPhase.holdStillFrontal
+              : LivenessPhase.directionalChallenge,
           hasReferenceProfile: hasRef,
           identityMatched: false,
           statusMessage: 'Solo 1 persona a la vez frente a la cámara',
@@ -862,7 +883,7 @@ class FaceDetectionService {
 
       // 2. RANDOM 4-DIRECTION CHALLENGE STILL IN PROGRESS
       if (!challenge.directionsPassed) {
-        return FaceAnalysisResult(
+        final stepResult = FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
           confidencePercent: 0.0,
@@ -884,6 +905,9 @@ class FaceDetectionService {
               : (challenge.target?.instruction ??
                   'Mueve tu rostro siguiendo la flecha'),
         );
+        _lastFaceSeenAt = now;
+        _lastGoodResult = stepResult;
+        return stepResult;
       }
 
       // 3. BLOCK IF PROFILE HAS NO ENROLLED FACIAL TEMPLATES
@@ -913,7 +937,7 @@ class FaceDetectionService {
           yawRaw.abs() <= 14 && pitchRaw.abs() <= 14 && rollRaw.abs() <= 14;
 
       if (!isCleanFrontal) {
-        return FaceAnalysisResult(
+        final waitFrontal = FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
           confidencePercent: 0.0,
@@ -929,6 +953,9 @@ class FaceDetectionService {
           identityMatched: false,
           statusMessage: 'Quédate quieto mirando de frente',
         );
+        _lastFaceSeenAt = now;
+        _lastGoodResult = waitFrontal;
+        return waitFrontal;
       }
 
       final sampler = _buildCameraLumaSampler(image, camera.sensorOrientation);
@@ -949,7 +976,7 @@ class FaceDetectionService {
       if (_frontalLiveSamples.length < _frontalFramesRequired) {
         final holdProg =
             0.80 + (_frontalLiveSamples.length / _frontalFramesRequired) * 0.18;
-        return FaceAnalysisResult(
+        final holdRes = FaceAnalysisResult(
           faceDetected: true,
           faceCount: 1,
           confidencePercent: 0.0,
@@ -964,6 +991,9 @@ class FaceDetectionService {
           identityMatched: false,
           statusMessage: 'Quédate quieto mirando de frente...',
         );
+        _lastFaceSeenAt = now;
+        _lastGoodResult = holdRes;
+        return holdRes;
       }
 
       // 5. FINAL HIGH-PRECISION 1:1 FRONTAL MATCH (averaged across 5 clean frontal frames)

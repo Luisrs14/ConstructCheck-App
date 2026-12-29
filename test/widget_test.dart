@@ -452,7 +452,7 @@ void main() {
   );
 
   test(
-    'RandomDirectional3dTracker requires returning to center after each direction before advancing',
+    'RandomDirectional3dTracker uses timed return-to-center cue without blocking on center angle and preserves progress across 2s gaps',
     () {
       final t0 = DateTime(2026, 12, 28, 12, 0, 0);
       final tracker = RandomDirectional3dTracker(random: math.Random(42));
@@ -482,7 +482,7 @@ void main() {
         nowOverride: t0,
       );
 
-      // Hit target direction -> enters return-to-center transition
+      // Hit target direction -> enters timed "Regresa al centro" cue (1330ms)
       final hitRes = tracker.update(
         trackingId: 1,
         yawDeg: hitYaw,
@@ -494,34 +494,50 @@ void main() {
       );
       expect(hitRes.isTransitioning, isTrue);
       expect(hitRes.target, isNull);
+      expect(hitRes.circle.completedCount, 1);
 
-      // Even after 2000ms (> 1330ms), if face is STILL turned, must stay in return-to-center!
-      final stillTurnedRes = tracker.update(
+      // At +800ms (< 1330ms), still showing "Regresa al centro" pacing pause
+      final midPauseRes = tracker.update(
         trackingId: 1,
         yawDeg: hitYaw,
         pitchDeg: hitPitch,
         horizNoseRatio: 0.35,
         vertNoseRatio: 0.40,
         cheekAsymmetry: -0.20,
-        nowOverride: t0.add(const Duration(milliseconds: 2500)),
+        nowOverride: t0.add(const Duration(milliseconds: 1300)),
       );
-      expect(stillTurnedRes.isTransitioning, isTrue);
-      expect(stillTurnedRes.stepNumber, 1);
+      expect(midPauseRes.isTransitioning, isTrue);
+      expect(midPauseRes.stepNumber, 1);
 
-      // Once user returns to center -> immediately advances to step 2!
-      final centeredRes = tracker.update(
+      // After 1330ms pause elapses, MUST advance to step 2 even if head is NOT geometrically centered!
+      final advancedRes = tracker.update(
         trackingId: 1,
-        yawDeg: 1.5,
-        pitchDeg: -1.0,
+        yawDeg: hitYaw,
+        pitchDeg: hitPitch,
+        horizNoseRatio: 0.35,
+        vertNoseRatio: 0.40,
+        cheekAsymmetry: -0.20,
+        nowOverride: t0.add(const Duration(milliseconds: 1900)),
+      );
+      expect(advancedRes.isTransitioning, isFalse);
+      expect(advancedRes.stepNumber, 2);
+      expect(advancedRes.target, isNotNull);
+      expect(advancedRes.target, isNot(firstTarget));
+      expect(advancedRes.circle.completedCount, 1);
+
+      // Brief 1.8s face dropout (within 2s grace tolerance) MUST keep completed arrow & step 2 intact
+      final afterBriefGapRes = tracker.update(
+        trackingId: 99,
+        yawDeg: 0.0,
+        pitchDeg: 0.0,
         horizNoseRatio: 0.50,
         vertNoseRatio: 0.46,
         cheekAsymmetry: 0.0,
-        nowOverride: t0.add(const Duration(milliseconds: 2700)),
+        nowOverride: t0.add(const Duration(milliseconds: 3700)),
       );
-      expect(centeredRes.isTransitioning, isFalse);
-      expect(centeredRes.stepNumber, 2);
-      expect(centeredRes.target, isNotNull);
-      expect(centeredRes.target, isNot(firstTarget));
+      expect(afterBriefGapRes.stepNumber, 2);
+      expect(afterBriefGapRes.circle.completedCount, 1);
+      expect(afterBriefGapRes.rejectedSpoof, isFalse);
     },
   );
 
