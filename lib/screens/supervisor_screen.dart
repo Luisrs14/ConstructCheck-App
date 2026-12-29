@@ -19,6 +19,7 @@ import '../theme/app_theme.dart';
 import '../utils/security_sanitizer.dart';
 import '../widgets/app_side_panel.dart';
 import '../widgets/attendance_status_board.dart';
+import '../widgets/aviso_cambio_dialog.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/face_enrollment_sheet.dart';
 import '../widgets/geofence_map_picker.dart';
@@ -52,11 +53,36 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
   int _obraMetaTab = 0; // 0 = En curso, 1 = Pendientes, 2 = Completadas
   final TextEditingController _chatCtrl = TextEditingController();
   bool _sendingChat = false;
+  bool _showingAvisoModal = false;
 
   @override
   void dispose() {
     _chatCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _drainSupervisorAvisos(
+    AppProvider provider,
+    String obraId,
+  ) async {
+    if (_showingAvisoModal || !mounted) return;
+    final pending = provider.avisosPendientesSupervisor(obraId);
+    if (pending.isEmpty) return;
+
+    _showingAvisoModal = true;
+    try {
+      for (final aviso in pending) {
+        if (!mounted) break;
+        await showAvisoCambioModal(
+          context,
+          aviso: aviso,
+          paraTrabajador: false,
+          onConfirm: () => provider.confirmarLecturaAvisoSupervisor(aviso.id),
+        );
+      }
+    } finally {
+      _showingAvisoModal = false;
+    }
   }
 
   void _switchSection(int next) {
@@ -1713,6 +1739,12 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final obra = provider.activeObra;
+    final pendingAvisos = provider.avisosPendientesSupervisor(obra.id);
+    if (pendingAvisos.isNotEmpty && !_showingAvisoModal) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _drainSupervisorAvisos(provider, obra.id);
+      });
+    }
     final presentes = provider.trabajadoresPresentesHoyObraActiva;
     final trabajadores = provider.empleadosObraActiva;
     final asistencias = provider.asistenciasObraActiva;

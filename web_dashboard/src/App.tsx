@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
-  Construction,
   CreditCard,
   DollarSign,
   FolderKanban,
@@ -124,7 +123,7 @@ const TAB_TITLE: Record<WebTab, string> = {
   rh: 'Recursos Humanos',
   activos: 'Activos y Maquinaria',
   gastos: 'Gastos y Tickets',
-  avances: 'Avances de Obra',
+  avances: 'Obra',
   licencia: 'Licencia B2B',
   dev: 'Canal Dev',
   sprints: 'Sprints y SDLC',
@@ -176,6 +175,7 @@ export default function App() {
 
   const [obras, setObras] = useState<Obra[]>([]);
   const [selectedObraId, setSelectedObraId] = useState<string>('obra_01');
+  const [obraSubTab, setObraSubTab] = useState<'avances' | 'geocerca'>('avances');
   const [empleados, setEmpleados] = useState<Empleado[]>([]);
   const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
   const [tickets, setTickets] = useState<DevTicket[]>([]);
@@ -1239,15 +1239,6 @@ export default function App() {
 
           <button
             type="button"
-            className={`nav-item ${activeTab === 'avances' ? 'active' : ''}`}
-            onClick={() => selectTab('avances')}
-          >
-            <Construction size={18} aria-hidden="true" />
-            <span>Avances de Obra</span>
-          </button>
-
-          <button
-            type="button"
             className={`nav-item ${activeTab === 'licencia' ? 'active' : ''}`}
             onClick={() => selectTab('licencia')}
           >
@@ -1329,7 +1320,7 @@ export default function App() {
             </button>
             <div className="topbar-title topbar-title-row">
               <h2>{currentTitle}</h2>
-              {activeTab === 'obras' && obras.length > 0 && (
+              {(activeTab === 'obras' || activeTab === 'avances') && obras.length > 0 && (
                 <div className="topbar-obra-select-wrap">
                   <Building2 size={14} className="topbar-obra-icon" aria-hidden="true" />
                   <select
@@ -1789,14 +1780,46 @@ export default function App() {
               openTickets={openTicketCount}
               onNavigate={selectTab}
             />
-          ) : activeTab === 'obras' ? (
-            <ObrasGeofenceView
-              user={user}
-              obras={obras}
-              catalogos={catalogos}
-              selectedObraId={selectedObraId}
-              onSelectObraId={setSelectedObraId}
-            />
+          ) : activeTab === 'obras' || activeTab === 'avances' ? (
+            <div>
+              <div className="card filter-panel" style={{ marginBottom: 16 }}>
+                <div className="preset-row">
+                  <div className="preset-group">
+                    <button
+                      type="button"
+                      className={`preset-tab ${obraSubTab === 'avances' ? 'active' : ''}`}
+                      onClick={() => setObraSubTab('avances')}
+                    >
+                      Metas, Galería y Chat
+                    </button>
+                    <button
+                      type="button"
+                      className={`preset-tab ${obraSubTab === 'geocerca' ? 'active' : ''}`}
+                      onClick={() => setObraSubTab('geocerca')}
+                    >
+                      Geocerca y Horario
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {obraSubTab === 'avances' ? (
+                <AvancesModuleView
+                  user={user}
+                  avances={avances}
+                  obras={obras}
+                  selectedObraId={selectedObraId}
+                  missingPermission={modulesPermissionMissing}
+                />
+              ) : (
+                <ObrasGeofenceView
+                  user={user}
+                  obras={obras}
+                  catalogos={catalogos}
+                  selectedObraId={selectedObraId}
+                  onSelectObraId={setSelectedObraId}
+                />
+              )}
+            </div>
           ) : activeTab === 'aprobaciones' ? (
             <AprobacionesView
               user={user}
@@ -1848,13 +1871,6 @@ export default function App() {
               gastos={gastos}
               obras={obras}
               empleados={empleados}
-              missingPermission={modulesPermissionMissing}
-            />
-          ) : activeTab === 'avances' ? (
-            <AvancesModuleView
-              user={user}
-              avances={avances}
-              obras={obras}
               missingPermission={modulesPermissionMissing}
             />
           ) : activeTab === 'licencia' ? (

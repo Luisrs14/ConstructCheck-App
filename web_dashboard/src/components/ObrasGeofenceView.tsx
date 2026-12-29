@@ -17,7 +17,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, DEFAULT_COMPANY_ID } from '../firebase';
 import {
   formatTurnoLabel,
   type CatalogosOperacion,
@@ -355,13 +355,40 @@ export function ObrasGeofenceView({
 
     try {
       if (isAdmin) {
+        const nextLat = Number(lat.toFixed(6));
+        const nextLng = Number(lng.toFixed(6));
+        const diffs: string[] = [];
+        if (
+          Math.abs(nextLat - selectedObra.latitud) > 0.00001 ||
+          Math.abs(nextLng - selectedObra.longitud) > 0.00001
+        ) {
+          diffs.push(`Ubicación Check-In actualizada (${nextLat.toFixed(5)}, ${nextLng.toFixed(5)})`);
+        }
+        if (Math.round(selectedObra.radioMetros) !== safeRadius) {
+          diffs.push(`Radio de geocerca: ${Math.round(selectedObra.radioMetros)} m → ${safeRadius} m`);
+        }
+        if (selectedObra.horaEntrada !== safeEntrada || selectedObra.horaSalida !== safeSalida) {
+          diffs.push(
+            `Horario laboral: ${selectedObra.horaEntrada}–${selectedObra.horaSalida} → ${safeEntrada}–${safeSalida}`,
+          );
+        }
+        if (
+          (selectedObra.toleranciaAntesMinutos ?? 15) !== safeTolAntes ||
+          (selectedObra.toleranciaDespuesMinutos ?? 10) !== safeTolDespues
+        ) {
+          diffs.push(
+            `Tolerancia Check-In: -${selectedObra.toleranciaAntesMinutos ?? 15}/+${selectedObra.toleranciaDespuesMinutos ?? 10} min → -${safeTolAntes}/+${safeTolDespues} min`,
+          );
+        }
+
         await setDoc(
           doc(db, 'obras', selectedObra.id),
           {
             id: selectedObra.id,
+            companyId: DEFAULT_COMPANY_ID,
             nombre: selectedObra.nombre,
-            latitud: Number(lat.toFixed(6)),
-            longitud: Number(lng.toFixed(6)),
+            latitud: nextLat,
+            longitud: nextLng,
             radioMetros: safeRadius,
             horaEntrada: safeEntrada,
             horaSalida: safeSalida,
@@ -370,10 +397,32 @@ export function ObrasGeofenceView({
           },
           { merge: true },
         );
+
+        if (diffs.length > 0) {
+          try {
+            await addDoc(collection(db, 'avisos_cambio'), {
+              companyId: DEFAULT_COMPANY_ID,
+              tipo: 'OBRA_CAMBIO',
+              obraId: selectedObra.id,
+              obraNombre: selectedObra.nombre,
+              titulo: 'Cambios en configuración de obra',
+              detalles: diffs,
+              creadoPor: user.displayName || 'Administrador',
+              fecha: Timestamp.now(),
+              requiereSupervisor: true,
+              requiereTrabajador: false,
+              leidoPorSupervisor: false,
+              leidoPorTrabajador: false,
+            });
+          } catch {
+            // Primary obra save succeeded; notice emission is best-effort.
+          }
+        }
+
         setShowConfirmModal(false);
         setFeedback({
           kind: 'success',
-          text: `Parámetros de Check-In y geocerca de "${selectedObra.nombre}" actualizados.`,
+          text: `Parámetros de "${selectedObra.nombre}" actualizados y aviso enviado al Supervisor.`,
         });
       } else {
         await addDoc(collection(db, 'solicitudes_cambio'), {

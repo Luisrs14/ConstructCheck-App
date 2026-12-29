@@ -8,6 +8,7 @@ import '../models/activo_model.dart';
 import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
+import '../models/aviso_cambio_model.dart';
 import '../models/catalogos_operacion_model.dart';
 import '../models/company_license_model.dart';
 import '../models/config_notificaciones_model.dart';
@@ -67,6 +68,7 @@ class AppProvider extends ChangeNotifier {
   List<GastoTicketModel> _gastosTickets = [];
   List<AvanceObraModel> _avancesObra = [];
   List<MensajeObraModel> _mensajesObra = [];
+  List<AvisoCambioModel> _avisosCambio = [];
   List<SolicitudCambioModel> _solicitudesCambio = [];
   List<AlertaAdminModel> _alertasAdmin = [];
   List<EventualidadNotaModel> _eventualidadesNotas = [];
@@ -87,6 +89,7 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<GastoTicketModel>>? _gastosSub;
   StreamSubscription<List<AvanceObraModel>>? _avancesSub;
   StreamSubscription<List<MensajeObraModel>>? _mensajesObraSub;
+  StreamSubscription<List<AvisoCambioModel>>? _avisosCambioSub;
   StreamSubscription<List<SolicitudCambioModel>>? _solicitudesSub;
   StreamSubscription<List<AlertaAdminModel>>? _alertasSub;
   StreamSubscription<CatalogosOperacionModel>? _catalogosSub;
@@ -134,6 +137,22 @@ class AppProvider extends ChangeNotifier {
   List<GastoTicketModel> get gastosTickets => List.unmodifiable(_gastosTickets);
   List<AvanceObraModel> get avancesObra => List.unmodifiable(_avancesObra);
   List<MensajeObraModel> get mensajesObra => List.unmodifiable(_mensajesObra);
+  List<AvisoCambioModel> get avisosCambio => List.unmodifiable(_avisosCambio);
+
+  /// Pending mandatory read-confirmation notices for a site's Supervisor.
+  List<AvisoCambioModel> avisosPendientesSupervisor(String obraId) {
+    return _avisosCambio
+        .where((a) => a.obraId == obraId && a.pendienteParaSupervisor)
+        .toList();
+  }
+
+  /// Pending mandatory read-confirmation notices for a specific Worker.
+  List<AvisoCambioModel> avisosPendientesTrabajador(String empleadoId) {
+    return _avisosCambio
+        .where((a) => a.empleadoId == empleadoId && a.pendienteParaTrabajador)
+        .toList();
+  }
+
   List<SolicitudCambioModel> get solicitudesCambio =>
       List.unmodifiable(_solicitudesCambio);
   List<AlertaAdminModel> get alertasAdmin => List.unmodifiable(_alertasAdmin);
@@ -416,6 +435,7 @@ class AppProvider extends ChangeNotifier {
     _gastosSub?.cancel();
     _avancesSub?.cancel();
     _mensajesObraSub?.cancel();
+    _avisosCambioSub?.cancel();
     _solicitudesSub?.cancel();
     _catalogosSub?.cancel();
     _alertasSub?.cancel();
@@ -536,6 +556,14 @@ class AppProvider extends ChangeNotifier {
     _mensajesObraSub = firestoreService.watchMensajesObra().listen(
       (list) {
         _mensajesObra = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _avisosCambioSub = firestoreService.watchAvisosCambio().listen(
+      (list) {
+        _avisosCambio = list;
         notifyListeners();
       },
       onError: (_) {},
@@ -1093,15 +1121,138 @@ class AppProvider extends ChangeNotifier {
     return created;
   }
 
-  Future<void> actualizarEmpleado(EmpleadoModel empleado) async {
-    await firestoreService.updateEmpleado(empleado);
+  static List<String> buildObraDiff(ObraModel prev, ObraModel next) {
+    final diffs = <String>[];
+    if (prev.nombre.trim() != next.nombre.trim()) {
+      diffs.add('Nombre: "${prev.nombre}" → "${next.nombre}"');
+    }
+    if ((prev.latitud - next.latitud).abs() > 0.00001 ||
+        (prev.longitud - next.longitud).abs() > 0.00001) {
+      diffs.add(
+        'Ubicación Check-In actualizada (${next.latitud.toStringAsFixed(5)}, ${next.longitud.toStringAsFixed(5)})',
+      );
+    }
+    if (prev.radioMetros.round() != next.radioMetros.round()) {
+      diffs.add(
+        'Radio de geocerca: ${prev.radioMetros.round()} m → ${next.radioMetros.round()} m',
+      );
+    }
+    if (prev.horaEntrada != next.horaEntrada ||
+        prev.horaSalida != next.horaSalida) {
+      diffs.add(
+        'Horario laboral: ${prev.horaEntrada}–${prev.horaSalida} → ${next.horaEntrada}–${next.horaSalida}',
+      );
+    }
+    if (prev.toleranciaAntesMinutos != next.toleranciaAntesMinutos ||
+        prev.toleranciaDespuesMinutos != next.toleranciaDespuesMinutos) {
+      diffs.add(
+        'Tolerancia Check-In: -${prev.toleranciaAntesMinutos}/+${prev.toleranciaDespuesMinutos} min → -${next.toleranciaAntesMinutos}/+${next.toleranciaDespuesMinutos} min',
+      );
+    }
+    return diffs;
+  }
+
+  static List<String> buildEmpleadoDiff(
+    EmpleadoModel prev,
+    EmpleadoModel next, {
+    String? prevObraNombre,
+    String? nextObraNombre,
+  }) {
+    final diffs = <String>[];
+    if (prev.obraId != next.obraId) {
+      diffs.add(
+        'Obra asignada: ${prevObraNombre ?? prev.obraId} → ${nextObraNombre ?? next.obraId}',
+      );
+    }
+    if (prev.puesto.trim() != next.puesto.trim()) {
+      diffs.add('Puesto: ${prev.puesto} → ${next.puesto}');
+    }
+    if (prev.cuadrilla.trim() != next.cuadrilla.trim()) {
+      diffs.add('Cuadrilla: ${prev.cuadrilla} → ${next.cuadrilla}');
+    }
+    if ((prev.jornada ?? '').trim() != (next.jornada ?? '').trim()) {
+      final before = (prev.jornada ?? '').trim().isEmpty
+          ? 'Horario de obra'
+          : prev.jornada!.trim();
+      final after = (next.jornada ?? '').trim().isEmpty
+          ? 'Horario de obra'
+          : next.jornada!.trim();
+      diffs.add('Turno: $before → $after');
+    }
+    if (prev.activo != next.activo) {
+      diffs.add(
+        'Estatus laboral: ${prev.activo ? 'Activo' : 'Inactivo'} → ${next.activo ? 'Activo' : 'Inactivo'}',
+      );
+    }
+    if (prev.puedeRegistrarGastos != next.puedeRegistrarGastos) {
+      diffs.add(
+        'Permiso de gastos: ${next.puedeRegistrarGastos ? 'Habilitado' : 'Deshabilitado'}',
+      );
+    }
+    if (prev.salarioDiario != next.salarioDiario && next.salarioDiario != null) {
+      diffs.add(
+        'Salario diario actualizado a \$${next.salarioDiario!.toStringAsFixed(0)} MXN',
+      );
+    }
+    if (prev.pagoSemanal != next.pagoSemanal && next.pagoSemanal != null) {
+      diffs.add(
+        'Pago semanal actualizado a \$${next.pagoSemanal!.toStringAsFixed(0)} MXN',
+      );
+    }
+    if ((prev.telefono ?? '').trim() != (next.telefono ?? '').trim()) {
+      diffs.add('Teléfono actualizado en expediente RH');
+    }
+    if ((prev.numeroImss ?? '').trim() != (next.numeroImss ?? '').trim()) {
+      diffs.add('Número IMSS actualizado en expediente RH');
+    }
+    if (prev.dispositivoVinculadoId != null &&
+        next.dispositivoVinculadoId == null) {
+      diffs.add('Dispositivo personal desvinculado por Administración');
+    }
+    return diffs;
+  }
+
+  Future<void> actualizarEmpleado(
+    EmpleadoModel empleado, {
+    bool emitirAviso = true,
+  }) async {
     final idx = _empleados.indexWhere((e) => e.id == empleado.id);
+    final prev = idx != -1 ? _empleados[idx] : null;
+    await firestoreService.updateEmpleado(empleado);
     if (idx != -1) {
       final copy = [..._empleados];
       copy[idx] = empleado;
       _empleados = copy;
       await cacheService.saveEmpleados(_empleados);
       notifyListeners();
+    }
+    if (emitirAviso && prev != null && _currentRole == UserRole.admin) {
+      final prevObra = getObraById(prev.obraId)?.nombre;
+      final nextObra = getObraById(empleado.obraId)?.nombre;
+      final diffs = buildEmpleadoDiff(
+        prev,
+        empleado,
+        prevObraNombre: prevObra,
+        nextObraNombre: nextObra,
+      );
+      if (diffs.isNotEmpty) {
+        await _emitirAvisoCambioSeguro(
+          AvisoCambioModel(
+            id: '',
+            tipo: 'EMPLEADO_CAMBIO',
+            obraId: empleado.obraId,
+            obraNombre: nextObra ?? empleado.obraId,
+            empleadoId: empleado.id,
+            empleadoNombre: empleado.nombre,
+            titulo: 'Actualización de perfil laboral',
+            detalles: diffs,
+            creadoPor: 'Administrador',
+            fecha: DateTime.now(),
+            requiereSupervisor: true,
+            requiereTrabajador: true,
+          ),
+        );
+      }
     }
   }
 
@@ -1114,9 +1265,13 @@ class AppProvider extends ChangeNotifier {
 
   // -------------------- CRUD: OBRAS --------------------
 
-  Future<void> guardarObra(ObraModel obra) async {
-    await firestoreService.saveObra(obra);
+  Future<void> guardarObra(
+    ObraModel obra, {
+    bool emitirAviso = true,
+  }) async {
     final idx = _obras.indexWhere((o) => o.id == obra.id);
+    final prev = idx != -1 ? _obras[idx] : null;
+    await firestoreService.saveObra(obra);
     if (idx != -1) {
       final copy = [..._obras];
       copy[idx] = obra;
@@ -1125,6 +1280,71 @@ class AppProvider extends ChangeNotifier {
       _obras = [..._obras, obra];
     }
     await cacheService.saveObras(_obras);
+    notifyListeners();
+
+    if (emitirAviso && prev != null && _currentRole == UserRole.admin) {
+      final diffs = buildObraDiff(prev, obra);
+      if (diffs.isNotEmpty) {
+        await _emitirAvisoCambioSeguro(
+          AvisoCambioModel(
+            id: '',
+            tipo: 'OBRA_CAMBIO',
+            obraId: obra.id,
+            obraNombre: obra.nombre,
+            titulo: 'Cambios en configuración de obra',
+            detalles: diffs,
+            creadoPor: 'Administrador',
+            fecha: DateTime.now(),
+            requiereSupervisor: true,
+            requiereTrabajador: false,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _emitirAvisoCambioSeguro(AvisoCambioModel aviso) async {
+    try {
+      await authService.ensureSignedInForWrite();
+      final saved = await firestoreService.createAvisoCambio(aviso);
+      if (!_avisosCambio.any((a) => a.id == saved.id)) {
+        _avisosCambio = [saved, ..._avisosCambio];
+        notifyListeners();
+      }
+    } catch (_) {
+      // Non-fatal: primary record already saved.
+    }
+  }
+
+  Future<void> confirmarLecturaAvisoSupervisor(String avisoId) async {
+    await authService.ensureSignedInForWrite();
+    await firestoreService.marcarAvisoLeidoSupervisor(avisoId);
+    _avisosCambio = _avisosCambio
+        .map(
+          (a) => a.id == avisoId
+              ? a.copyWith(
+                  leidoPorSupervisor: true,
+                  fechaLecturaSupervisor: DateTime.now(),
+                )
+              : a,
+        )
+        .toList();
+    notifyListeners();
+  }
+
+  Future<void> confirmarLecturaAvisoTrabajador(String avisoId) async {
+    await authService.ensureSignedInForWrite();
+    await firestoreService.marcarAvisoLeidoTrabajador(avisoId);
+    _avisosCambio = _avisosCambio
+        .map(
+          (a) => a.id == avisoId
+              ? a.copyWith(
+                  leidoPorTrabajador: true,
+                  fechaLecturaTrabajador: DateTime.now(),
+                )
+              : a,
+        )
+        .toList();
     notifyListeners();
   }
 
@@ -1951,6 +2171,7 @@ class AppProvider extends ChangeNotifier {
     _gastosSub?.cancel();
     _avancesSub?.cancel();
     _mensajesObraSub?.cancel();
+    _avisosCambioSub?.cancel();
     _solicitudesSub?.cancel();
     _alertasSub?.cancel();
     _catalogosSub?.cancel();

@@ -21,7 +21,6 @@ import {
   CheckCircle2,
   ClipboardCopy,
   Clock,
-  Construction,
   Database,
   Eye,
   FolderKanban,
@@ -253,8 +252,8 @@ export function AdminHubView({
       title: 'Obra',
       metric:
         obras.length > 0
-          ? `${obras[0].nombre} · ${obras[0].radioMetros} m`
-          : 'Mapa y Check-In',
+          ? `${obras.length} obra(s) · ${avances.length} metas`
+          : 'Metas, chat y geocerca',
       icon: MapPin,
     },
     {
@@ -305,12 +304,6 @@ export function AdminHubView({
       exceptionBadge: gastosPendientes > 0 ? `${gastosPendientes} pendiente(s)` : undefined,
       exceptionTone: 'badge-orange',
       icon: Receipt,
-    },
-    {
-      tab: 'avances',
-      title: 'Avances de Obra',
-      metric: `${avances.length} reportes`,
-      icon: Construction,
     },
     {
       tab: 'dev',
@@ -641,16 +634,51 @@ export function RhModuleView({
     setDrawerOpen(true);
   };
 
+  const emitEmployeeNotice = async (
+    emp: { id: string; nombre: string; obraId: string },
+    detalles: string[],
+  ) => {
+    if (detalles.length === 0) return;
+    try {
+      await addDoc(collection(db, 'avisos_cambio'), {
+        companyId: DEFAULT_COMPANY_ID,
+        tipo: 'EMPLEADO_CAMBIO',
+        obraId: emp.obraId,
+        obraNombre: obraNames.get(emp.obraId) ?? emp.obraId,
+        empleadoId: emp.id,
+        empleadoNombre: emp.nombre,
+        titulo: 'Actualización de perfil laboral',
+        detalles,
+        creadoPor: user.displayName || 'Administrador',
+        fecha: Timestamp.now(),
+        requiereSupervisor: true,
+        requiereTrabajador: true,
+        leidoPorSupervisor: false,
+        leidoPorTrabajador: false,
+      });
+    } catch {
+      // Non-fatal: primary RH update already succeeded.
+    }
+  };
+
   const handleQuickReassignObra = async (e: FormEvent) => {
     e.preventDefault();
     if (!reassignTarget || !reassignObraId) return;
     setSaving(true);
     try {
+      const prevObraName = obraNames.get(reassignTarget.obraId) ?? reassignTarget.obraId;
+      const nextObraName = obraNames.get(reassignObraId) ?? reassignObraId;
       await updateDoc(doc(db, 'empleados', reassignTarget.id), {
         obraId: reassignObraId,
       });
+      if (reassignTarget.obraId !== reassignObraId) {
+        await emitEmployeeNotice(
+          { id: reassignTarget.id, nombre: reassignTarget.nombre, obraId: reassignObraId },
+          [`Obra asignada: ${prevObraName} → ${nextObraName}`],
+        );
+      }
       setFeedback(
-        `${reassignTarget.nombre} reasignado a "${obraNames.get(reassignObraId) ?? reassignObraId}".`,
+        `${reassignTarget.nombre} reasignado a "${nextObraName}" y aviso enviado.`,
       );
       setReassignTarget(null);
     } catch {
@@ -675,6 +703,7 @@ export function RhModuleView({
         dispositivoVinculadoNombre: null,
         dispositivoVinculadoFecha: null,
       });
+      await emitEmployeeNotice(emp, ['Dispositivo personal desvinculado por Administración']);
       setFeedback(`Celular desvinculado del perfil de ${emp.nombre}.`);
     } catch {
       setFeedback('Solo un Administrador puede desvincular dispositivos.');
@@ -713,16 +742,22 @@ export function RhModuleView({
             ? Number((safeDaily * parsedDays).toFixed(2))
             : undefined;
 
+      const cleanPuesto = sanitizeText(puesto, 80) || catalogos.puestos[0] || 'Oficial Albañil';
+      const cleanCuadrilla = sanitizeText(cuadrilla, 80) || catalogos.cuadrillas[0] || 'Cuadrilla A';
+      const cleanJornada = sanitizeText(jornada, 120);
+      const cleanTelefono = sanitizeText(telefono, 40);
+      const cleanImss = sanitizeText(numeroImss, 40);
+
       const payload: Record<string, unknown> = {
         nombre: cleanNombre,
-        puesto: sanitizeText(puesto, 80) || catalogos.puestos[0] || 'Oficial Albañil',
-        cuadrilla: sanitizeText(cuadrilla, 80) || catalogos.cuadrillas[0] || 'Cuadrilla A',
+        puesto: cleanPuesto,
+        cuadrilla: cleanCuadrilla,
         obraId,
         activo: true,
-        telefono: sanitizeText(telefono, 40),
+        telefono: cleanTelefono,
         direccion: sanitizeText(direccion, 180),
-        jornada: sanitizeText(jornada, 120),
-        numeroImss: sanitizeText(numeroImss, 40),
+        jornada: cleanJornada,
+        numeroImss: cleanImss,
         vacacionesDisponibles: Math.max(0, Number(vacaciones) || 0),
         permisosResumen: sanitizeText(permisos, 200),
         contactoEmergenciaNombre: sanitizeText(emergNombre, 100),
@@ -735,11 +770,48 @@ export function RhModuleView({
       };
 
       if (editing) {
+        const diffs: string[] = [];
+        if (editing.obraId !== obraId) {
+          diffs.push(
+            `Obra asignada: ${obraNames.get(editing.obraId) ?? editing.obraId} → ${obraNames.get(obraId) ?? obraId}`,
+          );
+        }
+        if (editing.puesto.trim() !== cleanPuesto) {
+          diffs.push(`Puesto: ${editing.puesto} → ${cleanPuesto}`);
+        }
+        if (editing.cuadrilla.trim() !== cleanCuadrilla) {
+          diffs.push(`Cuadrilla: ${editing.cuadrilla} → ${cleanCuadrilla}`);
+        }
+        if ((editing.jornada ?? '').trim() !== cleanJornada) {
+          diffs.push(
+            `Turno: ${(editing.jornada ?? '').trim() || 'Horario de obra'} → ${cleanJornada || 'Horario de obra'}`,
+          );
+        }
+        if (Boolean(editing.puedeRegistrarGastos) !== puedeRegistrarGastos) {
+          diffs.push(
+            `Permiso de gastos: ${puedeRegistrarGastos ? 'Habilitado' : 'Deshabilitado'}`,
+          );
+        }
+        if (safeDaily !== undefined && editing.salarioDiario !== safeDaily) {
+          diffs.push(`Salario diario actualizado a $${safeDaily.toFixed(0)} MXN`);
+        }
+        if (safeWeekly !== undefined && editing.pagoSemanal !== safeWeekly) {
+          diffs.push(`Pago semanal actualizado a $${safeWeekly.toFixed(0)} MXN`);
+        }
+        if ((editing.telefono ?? '').trim() !== cleanTelefono) {
+          diffs.push('Teléfono actualizado en expediente RH');
+        }
+        if ((editing.numeroImss ?? '').trim() !== cleanImss) {
+          diffs.push('Número IMSS actualizado en expediente RH');
+        }
+
         await updateDoc(doc(db, 'empleados', editing.id), payload);
-        setFeedback(`Expediente RH de ${cleanNombre} actualizado.`);
+        await emitEmployeeNotice({ id: editing.id, nombre: cleanNombre, obraId }, diffs);
+        setFeedback(`Expediente RH de ${cleanNombre} actualizado y aviso enviado.`);
       } else {
         await addDoc(collection(db, 'empleados'), {
           ...payload,
+          companyId: DEFAULT_COMPANY_ID,
           perfilFacialRegistrado: false,
         });
         setFeedback(`Colaborador ${cleanNombre} registrado en RH.`);
@@ -3618,6 +3690,7 @@ interface AvancesModuleProps {
   user: WebUser;
   avances: AvanceObra[];
   obras: Obra[];
+  selectedObraId?: string;
   missingPermission: boolean;
 }
 
@@ -3625,16 +3698,17 @@ export function AvancesModuleView({
   user,
   avances,
   obras,
+  selectedObraId,
   missingPermission,
 }: AvancesModuleProps) {
   const [periodoFilter, setPeriodoFilter] = useState('ALL');
-  const [obraFilter, setObraFilter] = useState('ALL');
+  const [obraFilter, setObraFilter] = useState(selectedObraId ?? 'ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(true);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const [obraId, setObraId] = useState(obras[0]?.id ?? 'obra_01');
+  const [obraId, setObraId] = useState(selectedObraId ?? obras[0]?.id ?? 'obra_01');
   const [titulo, setTitulo] = useState('');
   const [fase, setFase] = useState(FASES_OBRA[2]);
   const [periodo, setPeriodo] = useState(PERIODOS[0]);
@@ -3646,12 +3720,20 @@ export function AvancesModuleView({
 
   // Live Admin <-> Supervisor site chat state
   const [mensajesObra, setMensajesObra] = useState<MensajeObra[]>([]);
-  const [chatObraId, setChatObraId] = useState(obras[0]?.id ?? 'obra_01');
+  const [chatObraId, setChatObraId] = useState(selectedObraId ?? obras[0]?.id ?? 'obra_01');
   const [chatTexto, setChatTexto] = useState('');
   const [chatFoto, setChatFoto] = useState<string | undefined>(undefined);
   const [chatSending, setChatSending] = useState(false);
 
-  const activeChatObraId = obraFilter !== 'ALL' ? obraFilter : chatObraId;
+  // Sync automatically whenever the topbar Obra selector changes
+  useEffect(() => {
+    if (!selectedObraId) return;
+    setObraFilter(selectedObraId);
+    setChatObraId(selectedObraId);
+    setObraId(selectedObraId);
+  }, [selectedObraId]);
+
+  const activeChatObraId = selectedObraId ?? (obraFilter !== 'ALL' ? obraFilter : chatObraId);
 
   useEffect(() => {
     const q = query(collection(db, 'mensajes_obra'), orderBy('fecha', 'asc'));
@@ -3698,11 +3780,41 @@ export function AvancesModuleView({
     () =>
       avances.filter((a) => {
         if (periodoFilter !== 'ALL' && a.periodo !== periodoFilter) return false;
-        if (obraFilter !== 'ALL' && a.obraId !== obraFilter) return false;
+        const targetObra = selectedObraId ?? obraFilter;
+        if (targetObra !== 'ALL' && a.obraId !== targetObra) return false;
         return true;
       }),
-    [avances, periodoFilter, obraFilter],
+    [avances, periodoFilter, obraFilter, selectedObraId],
   );
+
+  const galleryPhotos = useMemo(() => {
+    const items: { id: string; src: string; title: string; author: string; date: Date }[] = [];
+    for (const a of filtered) {
+      const src = toImgSrc(a.fotoBase64);
+      if (src) {
+        items.push({
+          id: `av_${a.id}`,
+          src,
+          title: a.titulo,
+          author: a.reportadoPor.toLowerCase().includes('admin') ? 'Admin' : 'Supervisor',
+          date: a.fecha,
+        });
+      }
+    }
+    for (const m of chatMessagesForObra) {
+      const src = toImgSrc(m.fotoBase64);
+      if (src) {
+        items.push({
+          id: `msg_${m.id}`,
+          src,
+          title: m.texto || 'Foto de obra',
+          author: m.autorRol === 'ADMIN' ? 'Admin' : 'Supervisor',
+          date: m.fecha,
+        });
+      }
+    }
+    return items.sort((a, b) => b.date.getTime() - a.date.getTime());
+  }, [filtered, chatMessagesForObra]);
 
   const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -3821,19 +3933,21 @@ export function AvancesModuleView({
               ))}
             </div>
 
-            <select
-              className="input input-auto"
-              value={obraFilter}
-              onChange={(e) => setObraFilter(e.target.value)}
-              aria-label="Filtrar obra"
-            >
-              <option value="ALL">Todas las obras</option>
-              {obras.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre}
-                </option>
-              ))}
-            </select>
+            {!selectedObraId && (
+              <select
+                className="input input-auto"
+                value={obraFilter}
+                onChange={(e) => setObraFilter(e.target.value)}
+                aria-label="Filtrar obra"
+              >
+                <option value="ALL">Todas las obras</option>
+                {obras.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="action-group">
@@ -3851,6 +3965,58 @@ export function AvancesModuleView({
           </div>
         </div>
       </div>
+
+      {/* Site Photo Carousel (Admin + Supervisor) */}
+      {galleryPhotos.length > 0 && (
+        <div className="card" style={{ marginBottom: 16, padding: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <Camera size={16} aria-hidden="true" />
+            <strong style={{ fontSize: 13.5 }}>Galería de obra</strong>
+            <span className="badge badge-slate">{galleryPhotos.length}</span>
+          </div>
+          <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
+            {galleryPhotos.map((ph) => (
+              <button
+                key={ph.id}
+                type="button"
+                onClick={() => setPhotoPreview(ph.src)}
+                style={{
+                  flex: '0 0 164px',
+                  height: 120,
+                  borderRadius: 12,
+                  overflow: 'hidden',
+                  position: 'relative',
+                  border: '1px solid var(--border-subtle)',
+                  padding: 0,
+                  cursor: 'pointer',
+                  background: 'var(--bg-muted)',
+                }}
+              >
+                <img
+                  src={ph.src}
+                  alt={ph.title}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    left: 6,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    background: 'rgba(15,23,42,0.82)',
+                    color: '#fff',
+                  }}
+                >
+                  {ph.author}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Live Admin <-> Supervisor Site Chat & Shared Photos */}
       {chatOpen && (

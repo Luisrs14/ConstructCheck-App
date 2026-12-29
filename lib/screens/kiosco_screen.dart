@@ -9,6 +9,7 @@ import '../models/empleado_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_side_panel.dart';
+import '../widgets/aviso_cambio_dialog.dart';
 import '../widgets/bootstrap_components.dart';
 import '../widgets/geofence_banner.dart';
 import '../widgets/keyboard_safe_action_bar.dart';
@@ -29,6 +30,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
   String _query = '';
   bool _useCarousel = true;
   int _carouselIndex = 0;
+  bool _showingWorkerAviso = false;
 
   @override
   void initState() {
@@ -41,6 +43,43 @@ class _KioscoScreenState extends State<KioscoScreen> {
     _searchController.dispose();
     _carouselController.dispose();
     super.dispose();
+  }
+
+  Future<bool> _drainWorkerAvisos(
+    AppProvider provider,
+    EmpleadoModel worker,
+  ) async {
+    if (_showingWorkerAviso || !mounted) return false;
+    final pending = provider.avisosPendientesTrabajador(worker.id);
+    if (pending.isEmpty) return true;
+
+    _showingWorkerAviso = true;
+    try {
+      for (final aviso in pending) {
+        if (!mounted) return false;
+        final accepted = await showAvisoCambioModal(
+          context,
+          aviso: aviso,
+          paraTrabajador: true,
+          onConfirm: () => provider.confirmarLecturaAvisoTrabajador(aviso.id),
+        );
+        if (!accepted) return false;
+      }
+      return true;
+    } finally {
+      _showingWorkerAviso = false;
+    }
+  }
+
+  Future<void> _openWorkerWithAvisosCheck(
+    AppProvider provider,
+    EmpleadoModel worker,
+  ) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final ok = await _drainWorkerAvisos(provider, worker);
+    if (ok && mounted) {
+      context.push('/kiosco/escaner/${worker.id}');
+    }
   }
 
   Future<void> _confirmBindPersonalPhone(
@@ -107,6 +146,13 @@ class _KioscoScreenState extends State<KioscoScreen> {
     final linkedWorker = provider.linkedEmpleado;
     final bool isPersonalMode =
         provider.isPersonalPhoneMode && linkedWorker != null;
+    if (isPersonalMode &&
+        provider.avisosPendientesTrabajador(linkedWorker.id).isNotEmpty &&
+        !_showingWorkerAviso) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _drainWorkerAvisos(provider, linkedWorker);
+      });
+    }
     final allWorkers = provider.empleadosObraActiva;
     final normalizedQuery = _query.trim().toLowerCase();
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -258,10 +304,8 @@ class _KioscoScreenState extends State<KioscoScreen> {
                             .hasCompletedRegularShiftToday(linkedWorker.id),
                         hasOpenOvertime:
                             provider.hasOpenOvertimeToday(linkedWorker.id),
-                        onTap: () {
-                          FocusManager.instance.primaryFocus?.unfocus();
-                          context.push('/kiosco/escaner/${linkedWorker.id}');
-                        },
+                        onTap: () =>
+                            _openWorkerWithAvisosCheck(provider, linkedWorker),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -459,10 +503,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
                     hasOpenOvertime: provider.hasOpenOvertimeToday(worker.id),
                     onBindPhone: () =>
                         _confirmBindPersonalPhone(context, provider, worker),
-                    onTap: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      context.push('/kiosco/escaner/${worker.id}');
-                    },
+                    onTap: () => _openWorkerWithAvisosCheck(provider, worker),
                   ),
                 ),
               );
@@ -520,10 +561,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
             return _WorkerListGroupItem(
               empleado: worker,
               lastAsistencia: lastCheck,
-              onTap: () {
-                FocusManager.instance.primaryFocus?.unfocus();
-                context.push('/kiosco/escaner/${worker.id}');
-              },
+              onTap: () => _openWorkerWithAvisosCheck(provider, worker),
             );
           },
         ),

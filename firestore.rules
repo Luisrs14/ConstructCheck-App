@@ -345,6 +345,25 @@ rules_version = '2';
 //    - fecha: timestamp | ISO string (required)
 //    - id: string (optional, <= 100)
 //
+// 21. Collection: avisos_cambio/{avisoId} (Admin -> Supervisor/Worker mandatory change-acknowledgment notices)
+//    - companyId: string (optional, immutable once set, 1..100)
+//    - tipo: string (required, 'OBRA_CAMBIO' | 'EMPLEADO_CAMBIO')
+//    - obraId: string (required, 1..100)
+//    - obraNombre: string (required, 1..200)
+//    - empleadoId: string (optional, <= 100)
+//    - empleadoNombre: string (optional, <= 150)
+//    - titulo: string (required, 1..200)
+//    - detalles: list (required, 1..20)
+//    - creadoPor: string (optional, <= 150)
+//    - fecha: timestamp | ISO string (required)
+//    - requiereSupervisor: bool (required)
+//    - requiereTrabajador: bool (required)
+//    - leidoPorSupervisor: bool (required; non-admin update may only set true)
+//    - fechaLecturaSupervisor: timestamp | ISO string (optional)
+//    - leidoPorTrabajador: bool (required; non-admin update may only set true)
+//    - fechaLecturaTrabajador: timestamp | ISO string (optional)
+//    - id: string (optional, <= 100)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1079,6 +1098,53 @@ service cloud.firestore {
         );
     }
 
+    function isValidAvisoCambio(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'companyId', 'tipo', 'obraId', 'obraNombre', 'empleadoId',
+          'empleadoNombre', 'titulo', 'detalles', 'creadoPor', 'fecha',
+          'requiereSupervisor', 'requiereTrabajador', 'leidoPorSupervisor',
+          'fechaLecturaSupervisor', 'leidoPorTrabajador',
+          'fechaLecturaTrabajador'
+        ])
+        && hasRequiredFields(data, [
+          'tipo', 'obraId', 'obraNombre', 'titulo', 'detalles', 'fecha',
+          'requiereSupervisor', 'requiereTrabajador', 'leidoPorSupervisor',
+          'leidoPorTrabajador'
+        ])
+        && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
+        && data.tipo is string
+        && data.tipo in ['OBRA_CAMBIO', 'EMPLEADO_CAMBIO']
+        && isRequiredString(data, 'obraId', 1, 100)
+        && isRequiredString(data, 'obraNombre', 1, 200)
+        && isOptionalString(data, 'empleadoId', 100)
+        && isOptionalString(data, 'empleadoNombre', 150)
+        && isRequiredString(data, 'titulo', 1, 200)
+        && data.detalles is list
+        && data.detalles.size() >= 1
+        && data.detalles.size() <= 20
+        && isOptionalString(data, 'creadoPor', 150)
+        && isValidDateField(data, 'fecha')
+        && data.requiereSupervisor is bool
+        && data.requiereTrabajador is bool
+        && data.leidoPorSupervisor is bool
+        && data.leidoPorTrabajador is bool
+        && isOptionalDateField(data, 'fechaLecturaSupervisor')
+        && isOptionalDateField(data, 'fechaLecturaTrabajador');
+    }
+
+    function isValidAvisoAckUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+          changed.hasOnly(['leidoPorSupervisor', 'fechaLecturaSupervisor'])
+          && request.resource.data.leidoPorSupervisor == true
+        )
+        || (
+          changed.hasOnly(['leidoPorTrabajador', 'fechaLecturaTrabajador'])
+          && request.resource.data.leidoPorTrabajador == true
+        );
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1487,7 +1553,22 @@ service cloud.firestore {
       allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
-    // 21. Default Deny Fallback
+    // 21. Avisos de Cambio (Admin -> Supervisor/Worker mandatory read-confirmation notices) - Tenant-isolated
+    match /avisos_cambio/{avisoId} {
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
+      allow create: if isAdminOrDev()
+        && belongsToUserCompany(request.resource.data)
+        && isValidAvisoCambio(request.resource.data);
+      allow update: if isSignedIn()
+        && belongsToUserCompany(resource.data)
+        && belongsToUserCompany(request.resource.data)
+        && isCompanyIdImmutable()
+        && isValidAvisoCambio(request.resource.data)
+        && (isAdminOrDev() || isValidAvisoAckUpdate());
+      allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
+    }
+
+    // 22. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

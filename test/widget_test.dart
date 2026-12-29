@@ -8,6 +8,7 @@ import 'package:constructcheck/data/test_scenario_seed.dart';
 import 'package:constructcheck/models/activo_model.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/avance_obra_model.dart';
+import 'package:constructcheck/models/aviso_cambio_model.dart';
 import 'package:constructcheck/models/catalogos_operacion_model.dart';
 import 'package:constructcheck/models/company_license_model.dart';
 import 'package:constructcheck/models/config_notificaciones_model.dart';
@@ -17,6 +18,7 @@ import 'package:constructcheck/models/mensaje_obra_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/models/solicitud_tiempo_extra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
+import 'package:constructcheck/providers/app_provider.dart';
 import 'package:constructcheck/screens/comprobante_screen.dart';
 import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/face_detection_service.dart';
@@ -24,6 +26,7 @@ import 'package:constructcheck/services/local_cache_service.dart';
 import 'package:constructcheck/theme/app_theme.dart';
 import 'package:constructcheck/utils/security_sanitizer.dart';
 import 'package:constructcheck/widgets/attendance_status_board.dart';
+import 'package:constructcheck/widgets/aviso_cambio_dialog.dart';
 import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
 
 void main() {
@@ -1088,6 +1091,121 @@ void main() {
       expect(parsed.isSupervisor, isFalse);
       expect(parsed.hasPhoto, isTrue);
       expect(parsed.texto, 'Favor de revisar nivelación del eje B');
+    },
+  );
+
+  test(
+    'AvisoCambioModel round-trips and AppProvider diff helpers detect Obra and Empleado changes accurately',
+    () {
+      const baseObra = ObraModel.defaultObra;
+      final editedObra = baseObra.copyWith(
+        latitud: baseObra.latitud + 0.002,
+        radioMetros: 150,
+        horaEntrada: '07:30',
+      );
+      final obraDiffs = AppProvider.buildObraDiff(baseObra, editedObra);
+      expect(obraDiffs.length, 3);
+      expect(obraDiffs.any((d) => d.contains('150 m')), isTrue);
+      expect(obraDiffs.any((d) => d.contains('07:30')), isTrue);
+
+      final empPrev = EmpleadoModel(
+        id: 'emp_10',
+        nombre: 'Luis Pérez',
+        puesto: 'Albañil',
+        cuadrilla: 'Cuadrilla A',
+        obraId: 'obra_01',
+        jornada: 'Matutino (08:00–17:00)',
+      );
+      final empNext = empPrev.copyWith(
+        obraId: 'obra_02',
+        puesto: 'Oficial',
+        puedeRegistrarGastos: true,
+      );
+      final empDiffs = AppProvider.buildEmpleadoDiff(
+        empPrev,
+        empNext,
+        prevObraNombre: 'Obra Norte',
+        nextObraNombre: 'Obra Sur',
+      );
+      expect(empDiffs.length, 3);
+      expect(empDiffs.any((d) => d.contains('Obra Norte → Obra Sur')), isTrue);
+
+      final aviso = AvisoCambioModel(
+        id: 'aviso_1',
+        tipo: 'EMPLEADO_CAMBIO',
+        obraId: 'obra_02',
+        obraNombre: 'Obra Sur',
+        empleadoId: 'emp_10',
+        empleadoNombre: 'Luis Pérez',
+        titulo: 'Actualización de perfil laboral',
+        detalles: empDiffs,
+        fecha: DateTime(2026, 12, 29, 13, 0),
+        requiereSupervisor: true,
+        requiereTrabajador: true,
+      );
+      final roundTrip = AvisoCambioModel.fromMap('aviso_1', aviso.toMap());
+      expect(roundTrip.esCambioEmpleado, isTrue);
+      expect(roundTrip.pendienteParaSupervisor, isTrue);
+      expect(roundTrip.pendienteParaTrabajador, isTrue);
+      expect(roundTrip.detalles.length, 3);
+    },
+  );
+
+  testWidgets(
+    'showAvisoCambioModal blocks confirmation until mandatory checkbox is ticked',
+    (WidgetTester tester) async {
+      bool confirmed = false;
+      final aviso = AvisoCambioModel(
+        id: 'aviso_ui_1',
+        tipo: 'OBRA_CAMBIO',
+        obraId: 'obra_01',
+        obraNombre: 'Residencial El Marqués',
+        titulo: 'Cambios en configuración de obra',
+        detalles: const ['Radio de geocerca: 100 m → 150 m'],
+        fecha: DateTime(2026, 12, 29, 13, 15),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  showAvisoCambioModal(
+                    ctx,
+                    aviso: aviso,
+                    paraTrabajador: false,
+                    onConfirm: () async {
+                      confirmed = true;
+                    },
+                  );
+                },
+                child: const Text('Abrir aviso'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Abrir aviso'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cambios en configuración de obra'), findsOneWidget);
+      expect(find.text('Radio de geocerca: 100 m → 150 m'), findsOneWidget);
+
+      // Tapping confirm BEFORE ticking checkbox must NOT confirm
+      await tester.tap(find.text('Aceptar y continuar'));
+      await tester.pump();
+      expect(confirmed, isFalse);
+
+      // Tick checkbox, then tap confirm -> must execute onConfirm and close modal
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      await tester.tap(find.text('Aceptar y continuar'));
+      await tester.pumpAndSettle();
+
+      expect(confirmed, isTrue);
+      expect(find.text('Cambios en configuración de obra'), findsNothing);
     },
   );
 }

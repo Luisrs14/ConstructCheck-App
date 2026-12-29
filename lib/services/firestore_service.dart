@@ -5,6 +5,7 @@ import '../models/activo_model.dart';
 import '../models/alerta_admin_model.dart';
 import '../models/asistencia_model.dart';
 import '../models/avance_obra_model.dart';
+import '../models/aviso_cambio_model.dart';
 import '../models/catalogos_operacion_model.dart';
 import '../models/company_license_model.dart';
 import '../models/config_notificaciones_model.dart';
@@ -34,6 +35,8 @@ class FirestoreService {
       _db.collection('avances_obra');
   CollectionReference<Map<String, dynamic>> get _mensajesObraRef =>
       _db.collection('mensajes_obra');
+  CollectionReference<Map<String, dynamic>> get _avisosCambioRef =>
+      _db.collection('avisos_cambio');
   CollectionReference<Map<String, dynamic>> get _solicitudesRef =>
       _db.collection('solicitudes_cambio');
   CollectionReference<Map<String, dynamic>> get _catalogosRef =>
@@ -510,6 +513,65 @@ class FirestoreService {
     );
     await _offlineSafeWrite(docRef.set(saved.toMap()));
     return saved;
+  }
+
+  // -------------------- AVISOS OBLIGATORIOS DE CAMBIO --------------------
+
+  Stream<List<AvisoCambioModel>> watchAvisosCambio() {
+    return _avisosCambioRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => AvisoCambioModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => b.fecha.compareTo(a.fecha));
+      return list;
+    });
+  }
+
+  Future<AvisoCambioModel> createAvisoCambio(AvisoCambioModel aviso) async {
+    final docRef = _avisosCambioRef.doc();
+    final saved = AvisoCambioModel(
+      id: docRef.id,
+      tipo: aviso.tipo,
+      obraId: aviso.obraId,
+      obraNombre: aviso.obraNombre,
+      empleadoId: aviso.empleadoId,
+      empleadoNombre: aviso.empleadoNombre,
+      titulo: aviso.titulo,
+      detalles: aviso.detalles,
+      creadoPor: aviso.creadoPor,
+      fecha: aviso.fecha,
+      requiereSupervisor: aviso.requiereSupervisor,
+      requiereTrabajador: aviso.requiereTrabajador,
+      leidoPorSupervisor: aviso.leidoPorSupervisor,
+      fechaLecturaSupervisor: aviso.fechaLecturaSupervisor,
+      leidoPorTrabajador: aviso.leidoPorTrabajador,
+      fechaLecturaTrabajador: aviso.fechaLecturaTrabajador,
+    );
+    await _offlineSafeWrite(
+      docRef.set({
+        ...saved.toMap(),
+        'companyId': SecuritySanitizer.defaultCompanyId,
+      }),
+    );
+    return saved;
+  }
+
+  Future<void> marcarAvisoLeidoSupervisor(String avisoId) async {
+    await _offlineSafeWrite(
+      _avisosCambioRef.doc(avisoId).update({
+        'leidoPorSupervisor': true,
+        'fechaLecturaSupervisor': DateTime.now().toIso8601String(),
+      }),
+    );
+  }
+
+  Future<void> marcarAvisoLeidoTrabajador(String avisoId) async {
+    await _offlineSafeWrite(
+      _avisosCambioRef.doc(avisoId).update({
+        'leidoPorTrabajador': true,
+        'fechaLecturaTrabajador': DateTime.now().toIso8601String(),
+      }),
+    );
   }
 
   // -------------------- SOLICITUDES DE CAMBIO (SUPERVISOR -> ADMIN) --------------------

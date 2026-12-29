@@ -1088,8 +1088,9 @@ class AdminHubScreen extends StatelessWidget {
                   _BentoModuleCard(
                     icon: Icons.architecture_rounded,
                     accent: const Color(0xFF8B5CF6),
-                    title: 'Avances de Obra',
-                    subtitle: '${provider.avancesObra.length} reportes registrados',
+                    title: 'Obra',
+                    subtitle:
+                        '${provider.obras.length} obras · ${provider.avancesObra.length} metas',
                     fullWidth: true,
                     onTap: () => context.push('/admin/avances'),
                   ),
