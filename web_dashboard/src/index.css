@@ -5026,5 +5026,87 @@ html[data-mode="dark"] .badge-amber {
   padding-left: 36px !important;
 }
 
+/* ==================== APPROVAL DETAIL MODAL DIFF & HEADER ==================== */
+
+.approval-head-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.approval-head-title-row h3 {
+  margin: 0;
+}
+
+.approval-diff-list {
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--color-paper-2);
+}
+
+.approval-diff-head,
+.approval-diff-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1.1fr) minmax(70px, 1fr) 20px minmax(70px, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+
+.approval-diff-head {
+  background: var(--color-paper);
+  border-bottom: var(--rule-hair) solid var(--color-rule-2);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.approval-diff-row + .approval-diff-row {
+  border-top: var(--rule-hair) solid var(--color-rule-2);
+}
+
+.approval-diff-row.is-changed {
+  background: var(--color-accent-soft);
+}
+
+.approval-diff-label {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.approval-diff-before {
+  color: var(--color-muted);
+  word-break: break-word;
+}
+
+.approval-diff-arrow {
+  color: var(--color-muted);
+  justify-self: center;
+}
+
+.approval-diff-after {
+  font-weight: 700;
+  color: var(--color-ink);
+  word-break: break-word;
+}
+
+.approval-diff-row.is-changed .approval-diff-after {
+  color: var(--color-accent-soft-ink);
+}
+
+.approval-preview-img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: var(--rule-hair) solid var(--color-rule-2);
+}
+
+
 
 

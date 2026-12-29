@@ -208,8 +208,10 @@ class AppSidePanel extends StatelessWidget {
       closeDrawerFirst: closeDrawer,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
+          const diasEs = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+          final diaLabel = diasEs[(selectedDate.weekday - 1).clamp(0, 6)];
           final formattedDate =
-              DateFormat('EEE dd/MM/yyyy', 'es').format(selectedDate);
+              '$diaLabel ${DateFormat('dd/MM/yyyy').format(selectedDate)}';
           return AlertDialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
@@ -681,7 +683,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v2.15.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v2.15.2 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   collection,
   doc,
@@ -9,12 +10,15 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
-  Check,
+  ArrowRight,
   CheckCircle2,
   ChevronRight,
   Clock,
   DollarSign,
+  ExternalLink,
   FileCheck2,
+  MapPin,
+  MessageSquare,
   Timer,
   X,
   XCircle,
@@ -45,11 +49,168 @@ interface AprobacionesViewProps {
 type ApprovalCategory = 'ALL' | 'CAMBIOS' | 'HORAS_EXTRA' | 'PRESUPUESTO' | 'RETARDOS';
 
 const TIPO_LABEL: Record<string, string> = {
-  OBRA_CONFIG: 'Obra y horario',
-  EMPLEADO_CREAR: 'Alta de trabajador',
-  EMPLEADO_EDITAR: 'Edición de trabajador',
+  OBRA_CONFIG: 'Geocerca y horario',
+  EMPLEADO_CREAR: 'Alta trabajador',
+  EMPLEADO_EDITAR: 'Edición trabajador',
   EMPLEADO_BIOMETRIA: 'Biometría facial',
 };
+
+interface DiffRow {
+  label: string;
+  before: string;
+  after: string;
+  changed: boolean;
+}
+
+function fmtNum(v: unknown, decimals = 6): string {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n.toFixed(decimals) : '—';
+}
+
+function fmtVal(v: unknown): string {
+  if (v === undefined || v === null || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+  return String(v);
+}
+
+function toImgSrc(raw?: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  return raw.startsWith('data:image') ? raw : `data:image/jpeg;base64,${raw}`;
+}
+
+function buildCambioDiffRows(
+  item: SolicitudCambio,
+  obraMap: Map<string, Obra>,
+): { rows: DiffRow[]; mapLink?: string; previewImg?: string | null } {
+  const prev = item.datosAnteriores ?? {};
+  const next = item.datosPropuestos ?? {};
+
+  if (item.tipo === 'OBRA_CONFIG') {
+    const liveObra = obraMap.get(item.targetId || item.obraId);
+    const oldLat = prev.latitud ?? liveObra?.latitud;
+    const oldLng = prev.longitud ?? liveObra?.longitud;
+    const oldRadio = prev.radioMetros ?? liveObra?.radioMetros;
+    const oldIn = prev.horaEntrada ?? liveObra?.horaEntrada;
+    const oldOut = prev.horaSalida ?? liveObra?.horaSalida;
+
+    const newLat = next.latitud ?? oldLat;
+    const newLng = next.longitud ?? oldLng;
+    const newRadio = next.radioMetros ?? oldRadio;
+    const newIn = next.horaEntrada ?? oldIn;
+    const newOut = next.horaSalida ?? oldOut;
+
+    const latChanged = Math.abs(Number(oldLat) - Number(newLat)) > 0.000001;
+    const lngChanged = Math.abs(Number(oldLng) - Number(newLng)) > 0.000001;
+    const radioChanged = Math.round(Number(oldRadio)) !== Math.round(Number(newRadio));
+    const inChanged = String(oldIn ?? '') !== String(newIn ?? '');
+    const outChanged = String(oldOut ?? '') !== String(newOut ?? '');
+
+    const mapLink =
+      Number.isFinite(Number(newLat)) && Number.isFinite(Number(newLng))
+        ? `https://www.google.com/maps/search/?api=1&query=${Number(newLat).toFixed(6)},${Number(newLng).toFixed(6)}`
+        : undefined;
+
+    return {
+      mapLink,
+      rows: [
+        {
+          label: 'Latitud',
+          before: fmtNum(oldLat, 5),
+          after: fmtNum(newLat, 5),
+          changed: latChanged,
+        },
+        {
+          label: 'Longitud',
+          before: fmtNum(oldLng, 5),
+          after: fmtNum(newLng, 5),
+          changed: lngChanged,
+        },
+        {
+          label: 'Radio geocerca',
+          before: Number.isFinite(Number(oldRadio)) ? `${Math.round(Number(oldRadio))} m` : '—',
+          after: Number.isFinite(Number(newRadio)) ? `${Math.round(Number(newRadio))} m` : '—',
+          changed: radioChanged,
+        },
+        {
+          label: 'Hora entrada',
+          before: fmtVal(oldIn),
+          after: fmtVal(newIn),
+          changed: inChanged,
+        },
+        {
+          label: 'Hora salida',
+          before: fmtVal(oldOut),
+          after: fmtVal(newOut),
+          changed: outChanged,
+        },
+      ],
+    };
+  }
+
+  if (item.tipo === 'EMPLEADO_CREAR') {
+    const targetObra = obraMap.get(String(next.obraId ?? item.obraId))?.nombre ?? fmtVal(next.obraId);
+    const hasFace = Boolean(next.perfilFacialRegistrado || next.faceDescriptor);
+    return {
+      previewImg: toImgSrc(next.fotoBase64),
+      rows: [
+        { label: 'Nombre', before: 'Nuevo', after: fmtVal(next.nombre), changed: true },
+        { label: 'Puesto', before: '—', after: fmtVal(next.puesto), changed: true },
+        { label: 'Cuadrilla', before: '—', after: fmtVal(next.cuadrilla), changed: true },
+        { label: 'Obra', before: '—', after: targetObra, changed: true },
+        ...(next.jornada
+          ? [{ label: 'Jornada', before: '—', after: fmtVal(next.jornada), changed: true }]
+          : []),
+        {
+          label: 'Biometría facial',
+          before: 'Sin registro',
+          after: hasFace ? 'Capturada (5 ángulos)' : 'Pendiente',
+          changed: hasFace,
+        },
+      ],
+    };
+  }
+
+  if (item.tipo === 'EMPLEADO_EDITAR') {
+    const fields: Array<[string, string]> = [
+      ['nombre', 'Nombre'],
+      ['puesto', 'Puesto'],
+      ['cuadrilla', 'Cuadrilla'],
+      ['jornada', 'Jornada'],
+    ];
+    const rows: DiffRow[] = [];
+    for (const [k, label] of fields) {
+      if (k in prev || k in next) {
+        const b = fmtVal(prev[k]);
+        const a = fmtVal(next[k] ?? prev[k]);
+        rows.push({ label, before: b, after: a, changed: b !== a });
+      }
+    }
+    return { rows };
+  }
+
+  // EMPLEADO_BIOMETRIA or fallback
+  const templatesCount =
+    next.faceTemplatesMap && typeof next.faceTemplatesMap === 'object'
+      ? Object.keys(next.faceTemplatesMap as Record<string, unknown>).length
+      : 0;
+  return {
+    previewImg: toImgSrc(next.fotoBase64),
+    rows: [
+      {
+        label: 'Colaborador',
+        before: fmtVal(prev.nombre),
+        after: fmtVal(prev.nombre || item.resumen),
+        changed: false,
+      },
+      {
+        label: 'Perfil facial',
+        before: prev.perfilFacialRegistrado ? 'Registrado anterior' : 'Sin rostro',
+        after: templatesCount > 0 ? `Actualizado (${templatesCount} ángulos)` : 'Actualizado',
+        changed: true,
+      },
+    ],
+  };
+}
 
 export function AprobacionesView({
   user,
@@ -66,10 +227,30 @@ export function AprobacionesView({
   const [obraFilter, setObraFilter] = useState<string>('ALL');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Active detail modals (centered smooth blur overlays)
   const [selectedOt, setSelectedOt] = useState<SolicitudTiempoExtra | null>(null);
+  const [selectedCambio, setSelectedCambio] = useState<SolicitudCambio | null>(null);
+  const [selectedGasto, setSelectedGasto] = useState<GastoTicket | null>(null);
+  const [selectedRetardo, setSelectedRetardo] = useState<EnrichedAsistencia | null>(null);
+  const [modalComment, setModalComment] = useState('');
 
   const isAdmin = user.role === 'admin';
   const obraMap = useMemo(() => new Map(obras.map((o) => [o.id, o])), [obras]);
+
+  useEffect(() => {
+    const hasModal = Boolean(selectedCambio || selectedGasto || selectedRetardo);
+    if (!hasModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busyId) {
+        setSelectedCambio(null);
+        setSelectedGasto(null);
+        setSelectedRetardo(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedCambio, selectedGasto, selectedRetardo, busyId]);
 
   // 1. Supervisor Change Requests (Obra / RH)
   const filteredCambios = useMemo(() => {
@@ -142,7 +323,7 @@ export function AprobacionesView({
     };
   }, [solicitudes, solicitudesTiempoExtra, gastos, enrichedAsistencias, eventualidadNotas]);
 
-  const resolveCambio = async (item: SolicitudCambio, aprobar: boolean) => {
+  const resolveCambio = async (item: SolicitudCambio, aprobar: boolean, nota: string) => {
     setBusyId(item.id);
     setFeedback(null);
     try {
@@ -174,6 +355,7 @@ export function AprobacionesView({
         {
           estado: aprobar ? 'APROBADA' : 'RECHAZADA',
           resueltoPor: user.email,
+          ...(nota.trim() ? { notaAdmin: nota.trim() } : {}),
           fechaResolucion: now,
         },
         { merge: true },
@@ -182,9 +364,10 @@ export function AprobacionesView({
       await batch.commit();
       setFeedback(
         aprobar
-          ? `Solicitud aprobada y aplicada: ${item.resumen}`
-          : 'Solicitud rechazada. Se mantuvo el último estado aprobado.',
+          ? `Cambio aprobado y aplicado: ${item.resumen}`
+          : 'Solicitud rechazada. Se mantuvo el último estado vigente.',
       );
+      setSelectedCambio(null);
     } catch {
       setFeedback('Error de permisos en Firestore al resolver la solicitud.');
     } finally {
@@ -192,17 +375,19 @@ export function AprobacionesView({
     }
   };
 
-  const resolveGasto = async (gasto: GastoTicket, aprobar: boolean) => {
+  const resolveGasto = async (gasto: GastoTicket, aprobar: boolean, nota: string) => {
     setBusyId(gasto.id);
     setFeedback(null);
     try {
+      const cleanNota = nota.trim();
       await updateDoc(doc(db, 'gastos_tickets', gasto.id), {
         estado: aprobar ? 'Aprobado' : 'Rechazado',
-        notaAdmin: `${aprobar ? 'Aprobado' : 'Rechazado'} por ${user.displayName}`,
+        notaAdmin: cleanNota || `${aprobar ? 'Aprobado' : 'Rechazado'} por ${user.displayName}`,
       });
       setFeedback(
         `${gasto.tipoGasto === 'PETICION_DINERO' ? 'Requisición' : 'Comprobación'} "${gasto.concepto}" ${aprobar ? 'aprobada' : 'rechazada'}.`,
       );
+      setSelectedGasto(null);
     } catch {
       setFeedback('No se pudo actualizar el gasto/requisición.');
     } finally {
@@ -210,19 +395,22 @@ export function AprobacionesView({
     }
   };
 
-  const resolveRetardoOrAudit = async (a: EnrichedAsistencia, aprobar: boolean) => {
+  const resolveRetardoOrAudit = async (a: EnrichedAsistencia, aprobar: boolean, nota: string) => {
     setBusyId(a.id);
     setFeedback(null);
     try {
       const now = Timestamp.now();
       const evKey = a.requiereAuditoria ? `audit_${a.id}` : `retardo_${a.id}`;
-      const motivo = aprobar
-        ? a.requiereAuditoria
-          ? 'Contingencia validada por Admin'
-          : `Retardo (+${a.minutosRetardo} min) justificado por Admin`
-        : a.requiereAuditoria
-          ? 'Contingencia rechazada por Admin'
-          : `Retardo (+${a.minutosRetardo} min) registrado sin justificación`;
+      const cleanNota = nota.trim();
+      const motivo =
+        cleanNota ||
+        (aprobar
+          ? a.requiereAuditoria
+            ? 'Contingencia validada por Admin'
+            : `Retardo (+${a.minutosRetardo} min) justificado por Admin`
+          : a.requiereAuditoria
+            ? 'Contingencia rechazada por Admin'
+            : `Retardo (+${a.minutosRetardo} min) registrado sin justificación`);
 
       await updateDoc(doc(db, 'asistencias', a.id), {
         estadoAuditoria: aprobar ? 'APROBADO' : 'RECHAZADO',
@@ -251,6 +439,7 @@ export function AprobacionesView({
       setFeedback(
         `${a.empleadoNombre}: ${aprobar ? 'aprobado / justificado' : 'rechazado / registrado'}.`,
       );
+      setSelectedRetardo(null);
     } catch {
       setFeedback('Solo el Administrador puede resolver retardos y auditorías.');
     } finally {
@@ -268,6 +457,11 @@ export function AprobacionesView({
     (showHorasExtra ? filteredHorasExtra.length : 0) +
     (showPresupuesto ? filteredGastos.length : 0) +
     (showRetardos ? filteredRetardos.length : 0);
+
+  const selectedCambioDiff = useMemo(
+    () => (selectedCambio ? buildCambioDiffRows(selectedCambio, obraMap) : null),
+    [selectedCambio, obraMap],
+  );
 
   return (
     <div className="module-stack">
@@ -331,6 +525,13 @@ export function AprobacionesView({
           </button>
           <button
             type="button"
+            className={`chip-btn ${category === 'CAMBIOS' ? 'active' : ''}`}
+            onClick={() => setCategory('CAMBIOS')}
+          >
+            <FileCheck2 size={13} aria-hidden="true" /> Cambios Obra/RH ({counts.cambios})
+          </button>
+          <button
+            type="button"
             className={`chip-btn ${category === 'HORAS_EXTRA' ? 'active' : ''}`}
             onClick={() => setCategory('HORAS_EXTRA')}
           >
@@ -341,7 +542,7 @@ export function AprobacionesView({
             className={`chip-btn ${category === 'PRESUPUESTO' ? 'active' : ''}`}
             onClick={() => setCategory('PRESUPUESTO')}
           >
-            <DollarSign size={13} aria-hidden="true" /> Presupuesto y Gastos ({counts.presupuesto})
+            <DollarSign size={13} aria-hidden="true" /> Presupuesto ({counts.presupuesto})
           </button>
           <button
             type="button"
@@ -349,13 +550,6 @@ export function AprobacionesView({
             onClick={() => setCategory('RETARDOS')}
           >
             <AlertTriangle size={13} aria-hidden="true" /> Retardos y Auditorías ({counts.retardos})
-          </button>
-          <button
-            type="button"
-            className={`chip-btn ${category === 'CAMBIOS' ? 'active' : ''}`}
-            onClick={() => setCategory('CAMBIOS')}
-          >
-            <FileCheck2 size={13} aria-hidden="true" /> Cambios Obra/RH ({counts.cambios})
           </button>
         </div>
       </div>
@@ -370,17 +564,69 @@ export function AprobacionesView({
         </div>
       ) : (
         <div className="module-stack">
-          {/* SECTION A: HORAS EXTRA (Ultra-light rows -> Smooth Blur Modal) */}
+          {/* SECTION A: CAMBIOS DE OBRA / RH (FIRST — Minimalist rows -> Blur Diff Modal) */}
+          {showCambios && filteredCambios.length > 0 && (
+            <section className="card">
+              <div className="chart-card-head">
+                <div>
+                  <h3>Cambios de Obra y Personal ({filteredCambios.length})</h3>
+                  <p>Haz clic para ver el comparativo exacto de los cambios solicitados</p>
+                </div>
+              </div>
+              <div className="ot-slim-list">
+                {filteredCambios.map((item) => {
+                  const obraName = obraMap.get(item.obraId)?.nombre ?? item.obraId;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="ot-slim-row"
+                      onClick={() => {
+                        setModalComment(item.notaAdmin ?? '');
+                        setSelectedCambio(item);
+                      }}
+                    >
+                      <div className="ot-slim-left">
+                        <span
+                          className={`ot-status-dot ${
+                            item.estado === 'APROBADA'
+                              ? 'dot-green'
+                              : item.estado === 'RECHAZADA'
+                                ? 'dot-red'
+                                : 'dot-blue'
+                          }`}
+                        />
+                        <span className="ot-slim-name">
+                          {item.tipo === 'OBRA_CONFIG'
+                            ? obraName
+                            : String(item.datosPropuestos?.nombre ?? item.resumen)}
+                        </span>
+                        <span className="ot-slim-obra">{obraName}</span>
+                      </div>
+                      <div className="ot-slim-right">
+                        <span className="badge badge-blue">
+                          {TIPO_LABEL[item.tipo] ?? item.tipo}
+                        </span>
+                        <ChevronRight size={15} className="cell-muted" aria-hidden="true" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* SECTION B: HORAS EXTRA (Minimalist rows -> Smooth Blur Modal) */}
           {showHorasExtra && filteredHorasExtra.length > 0 && (
             <section className="card">
               <div className="chart-card-head">
                 <div>
                   <h3>Horas Extra ({filteredHorasExtra.length})</h3>
-                  <p>Haz clic en el nombre para ver horarios, comentarios y aprobar o pedir respuesta al Supervisor</p>
+                  <p>Haz clic en el nombre para ver detalle y aprobar o enviar comentario</p>
                 </div>
               </div>
               <div className="ot-slim-list">
-                {filteredHorasExtra.slice(0, 30).map((sol) => {
+                {filteredHorasExtra.slice(0, 40).map((sol) => {
                   const obraName = obraMap.get(sol.obraId)?.nombre ?? sol.obraId;
                   return (
                     <button
@@ -417,238 +663,103 @@ export function AprobacionesView({
             </section>
           )}
 
-          {/* SECTION B: PRESUPUESTO, REQUISICIONES Y GASTOS */}
+          {/* SECTION C: PRESUPUESTO, REQUISICIONES Y GASTOS (Minimalist rows -> Blur Modal) */}
           {showPresupuesto && filteredGastos.length > 0 && (
             <section className="card">
               <div className="chart-card-head">
                 <div>
-                  <h3>Presupuesto, Requisiciones y Gastos ({filteredGastos.length})</h3>
-                  <p>Requisiciones de fondos y comprobaciones de gasto pendientes de autorización</p>
+                  <h3>Presupuesto y Gastos ({filteredGastos.length})</h3>
+                  <p>Haz clic para revisar comprobante, monto y resolver</p>
                 </div>
               </div>
-              <div className="cards-grid">
-                {filteredGastos.slice(0, 24).map((g) => {
+              <div className="ot-slim-list">
+                {filteredGastos.slice(0, 40).map((g) => {
                   const obraName = obraMap.get(g.obraId)?.nombre ?? g.obraId;
-                  const isReq = g.tipoGasto === 'PETICION_DINERO';
                   return (
-                    <article key={g.id} className="panel-card">
-                      <div className="card-head-row">
-                        <span className={`badge ${isReq ? 'badge-amber' : 'badge-blue'}`}>
-                          {isReq ? 'Requisición de fondos' : 'Comprobación de gasto'}
-                        </span>
-                        <strong className="num" style={{ fontSize: 15 }}>
-                          ${g.monto.toLocaleString('es-MX', { maximumFractionDigits: 2 })} MXN
-                        </strong>
-                      </div>
-                      <h4 style={{ margin: '8px 0 4px', fontSize: 14.5 }}>{g.concepto}</h4>
-                      <p className="muted-sm" style={{ marginBottom: 10 }}>
-                        {g.empleadoNombre} · {obraName} · {g.categoria}
-                        {g.activoNombre ? ` · ${g.activoNombre}` : ''}
-                      </p>
-                      {g.estado === 'Pendiente' && isAdmin ? (
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            disabled={busyId === g.id}
-                            onClick={() => void resolveGasto(g, false)}
-                          >
-                            <X size={14} aria-hidden="true" /> Rechazar
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={busyId === g.id}
-                            onClick={() => void resolveGasto(g, true)}
-                          >
-                            <Check size={14} aria-hidden="true" /> Aprobar
-                          </button>
-                        </div>
-                      ) : (
+                    <button
+                      key={g.id}
+                      type="button"
+                      className="ot-slim-row"
+                      onClick={() => {
+                        setModalComment(g.notaAdmin ?? '');
+                        setSelectedGasto(g);
+                      }}
+                    >
+                      <div className="ot-slim-left">
                         <span
-                          className={`badge ${
-                            g.estado === 'Aprobado' ? 'badge-green' : 'badge-red'
+                          className={`ot-status-dot ${
+                            g.estado === 'Aprobado' || g.estado === 'Reembolsado'
+                              ? 'dot-green'
+                              : g.estado === 'Rechazado'
+                                ? 'dot-red'
+                                : 'dot-amber'
                           }`}
-                        >
-                          {g.estado}
+                        />
+                        <span className="ot-slim-name">{g.concepto}</span>
+                        <span className="ot-slim-obra">
+                          {obraName} · {g.empleadoNombre}
                         </span>
-                      )}
-                    </article>
+                      </div>
+                      <div className="ot-slim-right">
+                        <span className="badge badge-green num">
+                          ${g.monto.toLocaleString('es-MX', { maximumFractionDigits: 0 })}
+                        </span>
+                        <ChevronRight size={15} className="cell-muted" aria-hidden="true" />
+                      </div>
+                    </button>
                   );
                 })}
               </div>
             </section>
           )}
 
-          {/* SECTION C: RETARDOS (LATE) Y AUDITORÍAS 60S */}
+          {/* SECTION D: RETARDOS (LATE) Y CONTINGENCIAS 60s (Minimalist rows -> Blur Modal) */}
           {showRetardos && filteredRetardos.length > 0 && (
             <section className="card">
               <div className="chart-card-head">
                 <div>
-                  <h3>Retardos y Contingencias 60s ({filteredRetardos.length})</h3>
-                  <p>Entradas fuera de tolerancia y registros excepcionales por verificar</p>
+                  <h3>Retardos y Auditorías ({filteredRetardos.length})</h3>
+                  <p>Haz clic para ver horarios, evidencia y resolver</p>
                 </div>
               </div>
-              <div className="cards-grid">
-                {filteredRetardos.slice(0, 24).map((a) => {
-                  const evKey = a.requiereAuditoria ? `audit_${a.id}` : `retardo_${a.id}`;
-                  const nota = eventualidadNotas[evKey];
-                  const isResolved =
-                    a.estadoAuditoria === 'APROBADO' ||
-                    a.estadoAuditoria === 'RECHAZADO' ||
-                    Boolean(nota?.descartada);
-
-                  return (
-                    <article key={a.id} className="panel-card">
-                      <div className="card-head-row">
-                        <span
-                          className={`badge ${
-                            a.requiereAuditoria ? 'badge-red' : 'badge-orange'
-                          }`}
-                        >
-                          {a.requiereAuditoria
-                            ? 'Contingencia 60s'
-                            : `Retardo +${a.minutosRetardo} min`}
-                        </span>
-                        <span className="muted-sm num">
-                          {a.timestamp.toLocaleString('es-MX', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <h4 style={{ margin: '8px 0 4px', fontSize: 14.5 }}>
-                        {a.empleadoNombre}
-                      </h4>
-                      <p className="muted-sm" style={{ marginBottom: 8 }}>
-                        {a.obraNombre} · {a.puesto} · Oficial {a.horaEntradaEsperada}
-                      </p>
-                      {nota?.comentarioSupervisor && (
-                        <div className="event-note-chip" style={{ marginBottom: 8 }}>
-                          <strong>Supervisor:</strong> {nota.comentarioSupervisor}
-                        </div>
-                      )}
-                      {!isResolved && isAdmin ? (
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            disabled={busyId === a.id}
-                            onClick={() => void resolveRetardoOrAudit(a, false)}
-                          >
-                            <X size={14} aria-hidden="true" />{' '}
-                            {a.requiereAuditoria ? 'Rechazar' : 'Sin justificar'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={busyId === a.id}
-                            onClick={() => void resolveRetardoOrAudit(a, true)}
-                          >
-                            <Check size={14} aria-hidden="true" />{' '}
-                            {a.requiereAuditoria ? 'Validar' : 'Justificar'}
-                          </button>
-                        </div>
-                      ) : (
-                        <span
-                          className={`badge ${
-                            a.estadoAuditoria === 'RECHAZADO'
-                              ? 'badge-red'
-                              : 'badge-green'
-                          }`}
-                        >
-                          {a.estadoAuditoria === 'RECHAZADO' ? 'Rechazado' : 'Validado / Justificado'}
-                        </span>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* SECTION D: CAMBIOS DE OBRA / RH (SOLICITUDES DEL SUPERVISOR) */}
-          {showCambios && filteredCambios.length > 0 && (
-            <section className="card">
-              <div className="chart-card-head">
-                <div>
-                  <h3>Cambios de Obra y Personal ({filteredCambios.length})</h3>
-                  <p>Propuestas del Supervisor sobre geocerca, horarios y altas/ediciones de RH</p>
-                </div>
-              </div>
-              <div className="cards-grid">
-                {filteredCambios.map((item) => (
-                  <article key={item.id} className="panel-card">
-                    <div className="card-head-row">
-                      <span className="badge badge-blue">
-                        {TIPO_LABEL[item.tipo] ?? item.tipo}
-                      </span>
+              <div className="ot-slim-list">
+                {filteredRetardos.slice(0, 50).map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className="ot-slim-row"
+                    onClick={() => {
+                      const evKey = a.requiereAuditoria ? `audit_${a.id}` : `retardo_${a.id}`;
+                      setModalComment(
+                        a.motivoAuditoria ?? eventualidadNotas[evKey]?.comentarioAdmin ?? '',
+                      );
+                      setSelectedRetardo(a);
+                    }}
+                  >
+                    <div className="ot-slim-left">
                       <span
-                        className={`badge ${
-                          item.estado === 'PENDIENTE'
-                            ? 'badge-orange'
-                            : item.estado === 'APROBADA'
-                              ? 'badge-green'
-                              : 'badge-red'
+                        className={`ot-status-dot ${
+                          a.estadoAuditoria === 'APROBADO'
+                            ? 'dot-green'
+                            : a.estadoAuditoria === 'RECHAZADO'
+                              ? 'dot-red'
+                              : a.requiereAuditoria
+                                ? 'dot-red'
+                                : 'dot-amber'
                         }`}
-                      >
-                        {item.estado === 'PENDIENTE'
-                          ? 'Pendiente'
-                          : item.estado === 'APROBADA'
-                            ? 'Aprobada'
-                            : 'Rechazada'}
-                      </span>
+                      />
+                      <span className="ot-slim-name">{a.empleadoNombre}</span>
+                      <span className="ot-slim-obra">{a.obraNombre}</span>
                     </div>
-
-                    <h4 style={{ margin: '10px 0 4px', fontSize: 15 }}>{item.resumen}</h4>
-                    <p className="muted-sm" style={{ marginBottom: 10 }}>
-                      Solicitado por {item.solicitadoPor} ·{' '}
-                      {item.fechaSolicitud.toLocaleString('es-MX', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
-
-                    {item.estado === 'PENDIENTE' && isAdmin && (
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          disabled={busyId === item.id}
-                          onClick={() => void resolveCambio(item, false)}
-                        >
-                          <X size={15} aria-hidden="true" /> Rechazar
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={busyId === item.id}
-                          onClick={() => void resolveCambio(item, true)}
-                        >
-                          <Check size={15} aria-hidden="true" /> Aprobar y aplicar
-                        </button>
-                      </div>
-                    )}
-
-                    {item.estado !== 'PENDIENTE' && item.resueltoPor && (
-                      <p
-                        className="muted-sm"
-                        style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                    <div className="ot-slim-right">
+                      <span
+                        className={`badge ${a.requiereAuditoria ? 'badge-red' : 'badge-orange'} num`}
                       >
-                        {item.estado === 'APROBADA' ? (
-                          <CheckCircle2 size={14} aria-hidden="true" />
-                        ) : (
-                          <XCircle size={14} aria-hidden="true" />
-                        )}
-                        Resuelto por {item.resueltoPor}
-                        {item.notaAdmin ? ` · ${item.notaAdmin}` : ''}
-                      </p>
-                    )}
-                  </article>
+                        {a.requiereAuditoria ? 'Contingencia 60s' : `+${a.minutosRetardo} min`}
+                      </span>
+                      <ChevronRight size={15} className="cell-muted" aria-hidden="true" />
+                    </div>
+                  </button>
                 ))}
               </div>
             </section>
@@ -656,6 +767,7 @@ export function AprobacionesView({
         </div>
       )}
 
+      {/* MODAL 1: HORAS EXTRA */}
       <OvertimeDetailModal
         solicitud={selectedOt}
         obraNombre={selectedOt ? (obraMap.get(selectedOt.obraId)?.nombre ?? selectedOt.obraId) : ''}
@@ -663,6 +775,448 @@ export function AprobacionesView({
         onClose={() => setSelectedOt(null)}
         onResolved={(msg) => setFeedback(msg)}
       />
+
+      {/* MODAL 2: CAMBIOS DE OBRA / RH (WITH EXPLICIT BEFORE -> AFTER DIFF) */}
+      {selectedCambio &&
+        selectedCambioDiff &&
+        createPortal(
+          <div
+            className="test-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detalle de cambio solicitado"
+            onClick={() => !busyId && setSelectedCambio(null)}
+          >
+            <div
+              className="test-confirm-modal ot-detail-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="test-confirm-head">
+                <div className="test-confirm-title-wrap">
+                  <span className="test-confirm-icon">
+                    <FileCheck2 size={18} aria-hidden="true" />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="approval-head-title-row">
+                      <h3>
+                        {selectedCambio.tipo === 'OBRA_CONFIG'
+                          ? (obraMap.get(selectedCambio.obraId)?.nombre ?? selectedCambio.obraId)
+                          : String(selectedCambio.datosPropuestos?.nombre ?? selectedCambio.resumen)}
+                      </h3>
+                      <span className="badge badge-blue">
+                        {TIPO_LABEL[selectedCambio.tipo] ?? selectedCambio.tipo}
+                      </span>
+                      {selectedCambio.estado !== 'PENDIENTE' && (
+                        <span
+                          className={`badge ${
+                            selectedCambio.estado === 'APROBADA' ? 'badge-green' : 'badge-red'
+                          }`}
+                        >
+                          {selectedCambio.estado === 'APROBADA' ? 'Aprobada' : 'Rechazada'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="cell-muted" style={{ fontSize: 12 }}>
+                      {selectedCambio.solicitadoPor} ·{' '}
+                      {selectedCambio.fechaSolicitud.toLocaleString('es-MX', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={busyId === selectedCambio.id}
+                  onClick={() => setSelectedCambio(null)}
+                  aria-label="Cerrar"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="test-confirm-body">
+                {/* Explicit Field-by-Field Diff Table */}
+                <div className="approval-diff-list">
+                  <div className="approval-diff-head">
+                    <span>Campo</span>
+                    <span>Actual</span>
+                    <span />
+                    <span>Propuesto</span>
+                  </div>
+                  {selectedCambioDiff.rows.map((r) => (
+                    <div
+                      key={r.label}
+                      className={`approval-diff-row ${r.changed ? 'is-changed' : ''}`}
+                    >
+                      <span className="approval-diff-label">{r.label}</span>
+                      <span className="approval-diff-before num">{r.before}</span>
+                      <ArrowRight size={13} className="approval-diff-arrow" aria-hidden="true" />
+                      <span className="approval-diff-after num">{r.after}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {selectedCambioDiff.mapLink && (
+                  <a
+                    href={selectedCambioDiff.mapLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-outline"
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    <MapPin size={14} aria-hidden="true" /> Ver ubicación propuesta en Maps{' '}
+                    <ExternalLink size={13} aria-hidden="true" />
+                  </a>
+                )}
+
+                {selectedCambioDiff.previewImg && (
+                  <img
+                    src={selectedCambioDiff.previewImg}
+                    alt="Vista previa biométrica"
+                    className="approval-preview-img"
+                  />
+                )}
+
+                {selectedCambio.estado === 'PENDIENTE' && isAdmin && (
+                  <textarea
+                    className="input ot-comment-textarea"
+                    rows={2}
+                    placeholder="Comentarios"
+                    value={modalComment}
+                    disabled={busyId === selectedCambio.id}
+                    onChange={(e) => setModalComment(e.target.value)}
+                  />
+                )}
+
+                {selectedCambio.estado !== 'PENDIENTE' && selectedCambio.resueltoPor && (
+                  <div className="ot-supervisor-box">
+                    <p className="ot-box-text">
+                      Resuelto por <strong>{selectedCambio.resueltoPor}</strong>
+                      {selectedCambio.notaAdmin ? ` · ${selectedCambio.notaAdmin}` : ''}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {selectedCambio.estado === 'PENDIENTE' && isAdmin && (
+                <div className="test-confirm-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline ot-btn-reject"
+                    disabled={busyId === selectedCambio.id}
+                    onClick={() => void resolveCambio(selectedCambio, false, modalComment)}
+                  >
+                    <XCircle size={15} aria-hidden="true" /> Rechazar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busyId === selectedCambio.id}
+                    onClick={() => void resolveCambio(selectedCambio, true, modalComment)}
+                  >
+                    <CheckCircle2 size={15} aria-hidden="true" /> Aprobar y aplicar
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* MODAL 3: PRESUPUESTO / GASTOS */}
+      {selectedGasto &&
+        createPortal(
+          <div
+            className="test-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detalle de presupuesto o gasto"
+            onClick={() => !busyId && setSelectedGasto(null)}
+          >
+            <div
+              className="test-confirm-modal ot-detail-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="test-confirm-head">
+                <div className="test-confirm-title-wrap">
+                  <span className="test-confirm-icon">
+                    <DollarSign size={18} aria-hidden="true" />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="approval-head-title-row">
+                      <h3>{selectedGasto.concepto}</h3>
+                      <span
+                        className={`badge ${
+                          selectedGasto.tipoGasto === 'PETICION_DINERO'
+                            ? 'badge-orange'
+                            : 'badge-blue'
+                        }`}
+                      >
+                        {selectedGasto.tipoGasto === 'PETICION_DINERO'
+                          ? 'Requisición'
+                          : 'Comprobación'}
+                      </span>
+                    </div>
+                    <div className="cell-muted" style={{ fontSize: 12 }}>
+                      {obraMap.get(selectedGasto.obraId)?.nombre ?? selectedGasto.obraId} ·{' '}
+                      {selectedGasto.empleadoNombre}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={busyId === selectedGasto.id}
+                  onClick={() => setSelectedGasto(null)}
+                  aria-label="Cerrar"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="test-confirm-body">
+                <div className="ot-time-grid">
+                  <div className="ot-time-box ot-time-box-accent">
+                    <span className="ot-time-label">Monto</span>
+                    <strong className="ot-time-val num">
+                      ${selectedGasto.monto.toLocaleString('es-MX', { maximumFractionDigits: 2 })}
+                    </strong>
+                  </div>
+                  <div className="ot-time-box">
+                    <span className="ot-time-label">Categoría</span>
+                    <strong className="ot-time-val" style={{ fontSize: 13.5 }}>
+                      {selectedGasto.categoria}
+                    </strong>
+                  </div>
+                  <div className="ot-time-box">
+                    <span className="ot-time-label">Factura</span>
+                    <strong className="ot-time-val" style={{ fontSize: 13 }}>
+                      {selectedGasto.requiereFactura
+                        ? selectedGasto.rfcFactura || 'Sí'
+                        : 'Sin factura'}
+                    </strong>
+                  </div>
+                </div>
+
+                {selectedGasto.activoNombre && (
+                  <div className="ot-supervisor-box">
+                    <p className="ot-box-text">
+                      Activo vinculado: <strong>{selectedGasto.activoNombre}</strong>
+                    </p>
+                  </div>
+                )}
+
+                {toImgSrc(selectedGasto.fotoTicketBase64) && (
+                  <img
+                    src={toImgSrc(selectedGasto.fotoTicketBase64)!}
+                    alt="Comprobante de gasto"
+                    className="approval-preview-img"
+                  />
+                )}
+
+                {selectedGasto.estado === 'Pendiente' && isAdmin && (
+                  <textarea
+                    className="input ot-comment-textarea"
+                    rows={2}
+                    placeholder="Comentarios"
+                    value={modalComment}
+                    disabled={busyId === selectedGasto.id}
+                    onChange={(e) => setModalComment(e.target.value)}
+                  />
+                )}
+              </div>
+
+              {selectedGasto.estado === 'Pendiente' && isAdmin && (
+                <div className="test-confirm-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline ot-btn-reject"
+                    disabled={busyId === selectedGasto.id}
+                    onClick={() => void resolveGasto(selectedGasto, false, modalComment)}
+                  >
+                    <XCircle size={15} aria-hidden="true" /> Rechazar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busyId === selectedGasto.id}
+                    onClick={() => void resolveGasto(selectedGasto, true, modalComment)}
+                  >
+                    <CheckCircle2 size={15} aria-hidden="true" /> Aprobar
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* MODAL 4: RETARDOS Y CONTINGENCIAS 60s */}
+      {selectedRetardo &&
+        createPortal(
+          <div
+            className="test-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detalle de retardo o auditoría"
+            onClick={() => !busyId && setSelectedRetardo(null)}
+          >
+            {(() => {
+              const evKey = selectedRetardo.requiereAuditoria
+                ? `audit_${selectedRetardo.id}`
+                : `retardo_${selectedRetardo.id}`;
+              const nota = eventualidadNotas[evKey];
+              const isResolved =
+                selectedRetardo.estadoAuditoria === 'APROBADO' ||
+                selectedRetardo.estadoAuditoria === 'RECHAZADO' ||
+                Boolean(nota?.descartada);
+
+              return (
+                <div
+                  className="test-confirm-modal ot-detail-modal"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="test-confirm-head">
+                    <div className="test-confirm-title-wrap">
+                      <span className="test-confirm-icon">
+                        <AlertTriangle size={18} aria-hidden="true" />
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="approval-head-title-row">
+                          <h3>{selectedRetardo.empleadoNombre}</h3>
+                          <span
+                            className={`badge ${
+                              selectedRetardo.requiereAuditoria ? 'badge-red' : 'badge-orange'
+                            }`}
+                          >
+                            {selectedRetardo.requiereAuditoria
+                              ? 'Contingencia 60s'
+                              : `Retardo +${selectedRetardo.minutosRetardo} min`}
+                          </span>
+                        </div>
+                        <div className="cell-muted" style={{ fontSize: 12 }}>
+                          {selectedRetardo.obraNombre} ·{' '}
+                          {selectedRetardo.timestamp.toLocaleString('es-MX', {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      disabled={busyId === selectedRetardo.id}
+                      onClick={() => setSelectedRetardo(null)}
+                      aria-label="Cerrar"
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="test-confirm-body">
+                    <div className="ot-time-grid">
+                      <div className="ot-time-box">
+                        <span className="ot-time-label">Entrada oficial</span>
+                        <strong className="ot-time-val num">
+                          {selectedRetardo.horaEntradaEsperada}
+                        </strong>
+                      </div>
+                      <div className="ot-time-box">
+                        <span className="ot-time-label">Registro real</span>
+                        <strong className="ot-time-val num">
+                          {selectedRetardo.timestamp.toLocaleTimeString('es-MX', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </strong>
+                      </div>
+                      <div className="ot-time-box ot-time-box-accent">
+                        <span className="ot-time-label">Puesto</span>
+                        <strong className="ot-time-val" style={{ fontSize: 13 }}>
+                          {selectedRetardo.puesto}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {selectedRetardo.motivoExcepcion && (
+                      <div className="ot-supervisor-box">
+                        <div className="ot-box-title">
+                          <AlertTriangle size={13} aria-hidden="true" />
+                          <span>Motivo de contingencia</span>
+                        </div>
+                        <p className="ot-box-text">{selectedRetardo.motivoExcepcion}</p>
+                      </div>
+                    )}
+
+                    {nota?.comentarioSupervisor?.trim() && (
+                      <div className="ot-supervisor-box">
+                        <div className="ot-box-title">
+                          <MessageSquare size={13} aria-hidden="true" />
+                          <span>Supervisor</span>
+                        </div>
+                        <p className="ot-box-text">{nota.comentarioSupervisor}</p>
+                      </div>
+                    )}
+
+                    {toImgSrc(selectedRetardo.fotoEvidenciaBase64) && (
+                      <img
+                        src={toImgSrc(selectedRetardo.fotoEvidenciaBase64)!}
+                        alt="Evidencia de contingencia"
+                        className="approval-preview-img"
+                      />
+                    )}
+
+                    {!isResolved && isAdmin && (
+                      <textarea
+                        className="input ot-comment-textarea"
+                        rows={2}
+                        placeholder="Comentarios"
+                        value={modalComment}
+                        disabled={busyId === selectedRetardo.id}
+                        onChange={(e) => setModalComment(e.target.value)}
+                      />
+                    )}
+                  </div>
+
+                  {!isResolved && isAdmin && (
+                    <div className="test-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline ot-btn-reject"
+                        disabled={busyId === selectedRetardo.id}
+                        onClick={() =>
+                          void resolveRetardoOrAudit(selectedRetardo, false, modalComment)
+                        }
+                      >
+                        <XCircle size={15} aria-hidden="true" />{' '}
+                        {selectedRetardo.requiereAuditoria ? 'Rechazar' : 'Sin justificar'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busyId === selectedRetardo.id}
+                        onClick={() =>
+                          void resolveRetardoOrAudit(selectedRetardo, true, modalComment)
+                        }
+                      >
+                        <CheckCircle2 size={15} aria-hidden="true" />{' '}
+                        {selectedRetardo.requiereAuditoria ? 'Validar' : 'Justificar'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

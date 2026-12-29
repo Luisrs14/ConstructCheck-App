@@ -77,6 +77,39 @@ class AuthService {
     }
   }
 
+  /// Guarantees an authenticated Firebase user with a valid ID token before
+  /// executing critical Firestore writes (such as Supervisor -> Admin change requests).
+  /// Throws a clear [StateError] on mobile if no session can be established so
+  /// writes never fail silently with PERMISSION_DENIED.
+  Future<User?> ensureSignedInForWrite() async {
+    if (kIsWeb) return _auth.currentUser;
+    var user = _auth.currentUser;
+    if (user == null) {
+      try {
+        final cred = await _auth
+            .signInAnonymously()
+            .timeout(const Duration(seconds: 10));
+        user = cred.user ?? _auth.currentUser;
+      } catch (e) {
+        throw StateError(
+          'No se pudo autenticar con Firebase para enviar la solicitud ($e). '
+          'Verifica tu conexión a internet e intenta de nuevo.',
+        );
+      }
+    }
+    if (user == null) {
+      throw StateError(
+        'No hay sesión activa con Firebase. Verifica tu conexión e intenta de nuevo.',
+      );
+    }
+    try {
+      await user.getIdToken().timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // Cached valid token still usable if token refresh is transiently slow.
+    }
+    return user;
+  }
+
   /// Resolves the initial role from current FirebaseAuth user (if non-anonymous).
   UserRole resolveRoleFromCurrentUser() {
     if (kIsWeb) return UserRole.kiosco;

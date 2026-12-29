@@ -21,6 +21,7 @@ Future<void> showOvertimeDetailModal({
   int recipientIdx =
       solicitud.destinatarioComentarioAdmin == 'TRABAJADOR' ? 1 : 0;
   bool saving = false;
+  String? inlineError;
 
   await showGeneralDialog<void>(
     context: context,
@@ -31,10 +32,22 @@ Future<void> showOvertimeDetailModal({
     transitionDuration: const Duration(milliseconds: 220),
     pageBuilder: (ctx, _, _) => StatefulBuilder(
       builder: (ctx, setModalState) {
-        Future<void> submit(String nuevoEstado) async {
+        Future<void> submit(
+          String nuevoEstado, {
+          bool requireComment = false,
+        }) async {
           if (saving) return;
-          setModalState(() => saving = true);
           final txt = ctrl.text.trim();
+          if (requireComment && txt.isEmpty) {
+            setModalState(
+              () => inlineError = 'Escribe un comentario antes de enviarlo.',
+            );
+            return;
+          }
+          setModalState(() {
+            saving = true;
+            inlineError = null;
+          });
           final destinatario = recipientIdx == 1 ? 'TRABAJADOR' : 'SUPERVISOR';
           try {
             await provider.resolverTiempoExtraAdmin(
@@ -44,18 +57,14 @@ Future<void> showOvertimeDetailModal({
               destinatarioComentarioAdmin: txt.isEmpty ? null : destinatario,
             );
             if (ctx.mounted) Navigator.of(ctx).pop();
-            final accion = nuevoEstado == 'APROBADO'
-                ? 'aprobado'
+            final recipientLabel =
+                destinatario == 'TRABAJADOR' ? 'Trabajador' : 'Supervisor';
+            final msg = nuevoEstado == 'APROBADO'
+                ? 'Tiempo extra de ${solicitud.empleadoNombre} (+${solicitud.horasExtra.toStringAsFixed(2)} h) aprobado.'
                 : nuevoEstado == 'RECHAZADO'
-                    ? 'rechazado'
-                    : 'enviado a respuesta del Supervisor';
-            messenger.showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Tiempo extra de ${solicitud.empleadoNombre} (+${solicitud.horasExtra.toStringAsFixed(2)} h) $accion.',
-                ),
-              ),
-            );
+                    ? 'Tiempo extra de ${solicitud.empleadoNombre} (+${solicitud.horasExtra.toStringAsFixed(2)} h) rechazado.'
+                    : 'Comentario enviado al $recipientLabel sobre ${solicitud.empleadoNombre}.';
+            messenger.showSnackBar(SnackBar(content: Text(msg)));
           } catch (e) {
             if (ctx.mounted) setModalState(() => saving = false);
             messenger.showSnackBar(
@@ -67,20 +76,9 @@ Future<void> showOvertimeDetailModal({
           }
         }
 
-        final estadoLabel = solicitud.esAprobado
-            ? 'Aprobado'
-            : solicitud.esRechazado
-                ? 'Rechazado'
-                : solicitud.pendienteAdmin
-                    ? 'Listo para Admin'
-                    : 'En espera de Supervisor';
-        final estadoVariant = solicitud.esAprobado
-            ? BsVariant.success
-            : solicitud.esRechazado
-                ? BsVariant.danger
-                : solicitud.pendienteAdmin
-                    ? BsVariant.info
-                    : BsVariant.warning;
+        final bool hasSupComment =
+            (solicitud.comentarioSupervisor ?? '').trim().isNotEmpty;
+        final bool isResolved = solicitud.esAprobado || solicitud.esRechazado;
 
         return Stack(
           fit: StackFit.expand,
@@ -115,7 +113,7 @@ Future<void> showOvertimeDetailModal({
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Header
+                          // Header with shortened pill beside worker name
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -123,7 +121,8 @@ Future<void> showOvertimeDetailModal({
                                 width: 38,
                                 height: 38,
                                 decoration: BoxDecoration(
-                                  color: AppTheme.bsWarning.withValues(alpha: 0.14),
+                                  color:
+                                      AppTheme.bsWarning.withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(11),
                                 ),
                                 child: Icon(
@@ -137,14 +136,41 @@ Future<void> showOvertimeDetailModal({
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      solicitud.empleadoNombre,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.textPrimary,
-                                      ),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          solicitud.empleadoNombre,
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppTheme.textPrimary,
+                                          ),
+                                        ),
+                                        BsBadge(
+                                          text: solicitud.origen == 'EXPLICITO'
+                                              ? 'Tiempo extra'
+                                              : 'Salida tardía',
+                                          variant:
+                                              solicitud.origen == 'EXPLICITO'
+                                                  ? BsVariant.success
+                                                  : BsVariant.warning,
+                                        ),
+                                        if (isResolved)
+                                          BsBadge(
+                                            text: solicitud.esAprobado
+                                                ? 'Aprobado'
+                                                : 'Rechazado',
+                                            variant: solicitud.esAprobado
+                                                ? BsVariant.success
+                                                : BsVariant.danger,
+                                          ),
+                                      ],
                                     ),
+                                    const SizedBox(height: 2),
                                     Text(
                                       '$obraNombre · ${solicitud.fechaClave}',
                                       style: TextStyle(
@@ -157,29 +183,14 @@ Future<void> showOvertimeDetailModal({
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                onPressed:
-                                    saving ? null : () => Navigator.of(ctx).pop(),
+                                onPressed: saving
+                                    ? null
+                                    : () => Navigator.of(ctx).pop(),
                                 icon: const Icon(Icons.close_rounded, size: 19),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              BsBadge(text: estadoLabel, variant: estadoVariant),
-                              BsBadge(
-                                text: solicitud.origen == 'EXPLICITO'
-                                    ? 'Check-In/Out Extra'
-                                    : 'Salida tardía detectada',
-                                variant: solicitud.origen == 'EXPLICITO'
-                                    ? BsVariant.success
-                                    : BsVariant.warning,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 14),
 
                           // Official vs Actual vs Overtime 3-column strip
                           Row(
@@ -208,52 +219,51 @@ Future<void> showOvertimeDetailModal({
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
 
-                          // Supervisor Comment box
-                          Container(
-                            padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: AppTheme.surfaceBg,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppTheme.borderSubtle),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.comment_outlined,
-                                      size: 14,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Comentarios del Supervisor',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
+                          // Supervisor Comment box (only when supervisor actually commented)
+                          if (hasSupComment) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surfaceBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border:
+                                    Border.all(color: AppTheme.borderSubtle),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.comment_outlined,
+                                        size: 14,
                                         color: AppTheme.textSecondary,
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  (solicitud.comentarioSupervisor ?? '')
-                                          .trim()
-                                          .isNotEmpty
-                                      ? solicitud.comentarioSupervisor!
-                                      : 'El supervisor aún no ha enviado comentarios.',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppTheme.textPrimary,
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Supervisor',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    solicitud.comentarioSupervisor!,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                           const SizedBox(height: 12),
 
                           // Recipient switch (Supervisor vs Trabajador)
@@ -287,15 +297,29 @@ Future<void> showOvertimeDetailModal({
                             controller: ctrl,
                             maxLines: 2,
                             enabled: !saving,
-                            decoration: InputDecoration(
-                              hintText: recipientIdx == 0
-                                  ? 'Nota o pregunta para el Supervisor...'
-                                  : 'Comentario directo para el Trabajador...',
+                            onChanged: (_) {
+                              if (inlineError != null) {
+                                setModalState(() => inlineError = null);
+                              }
+                            },
+                            decoration: const InputDecoration(
+                              hintText: 'Comentarios',
                             ),
                           ),
+                          if (inlineError != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              inlineError!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.bsDanger,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 14),
 
-                          // 3 Action buttons: Rechazar / Esperar Supervisor / Aprobar
+                          // 3 Action buttons: Rechazar / Enviar comentario / Aprobar
                           Row(
                             children: [
                               Expanded(
@@ -308,9 +332,13 @@ Future<void> showOvertimeDetailModal({
                                     ),
                                     padding:
                                         const EdgeInsets.symmetric(vertical: 11),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
                                   ),
-                                  onPressed:
-                                      saving ? null : () => submit('RECHAZADO'),
+                                  onPressed: saving
+                                      ? null
+                                      : () => submit('RECHAZADO'),
                                   child: const Text(
                                     'Rechazar',
                                     style: TextStyle(
@@ -324,16 +352,33 @@ Future<void> showOvertimeDetailModal({
                               Expanded(
                                 child: OutlinedButton(
                                   style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.textPrimary,
+                                    side: BorderSide(
+                                      color: AppTheme.borderSubtle,
+                                    ),
                                     padding:
                                         const EdgeInsets.symmetric(vertical: 11),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
                                   ),
                                   onPressed: saving
                                       ? null
-                                      : () => submit('PENDIENTE_SUPERVISOR'),
+                                      : () => submit(
+                                            recipientIdx == 0
+                                                ? 'PENDIENTE_SUPERVISOR'
+                                                : (isResolved
+                                                    ? solicitud.estado
+                                                    : 'PENDIENTE_ADMIN'),
+                                            requireComment: true,
+                                          ),
                                   child: const Text(
-                                    'Esperar Sup.',
+                                    'Enviar comentario',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -347,9 +392,13 @@ Future<void> showOvertimeDetailModal({
                                     foregroundColor: Colors.white,
                                     padding:
                                         const EdgeInsets.symmetric(vertical: 11),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
                                   ),
-                                  onPressed:
-                                      saving ? null : () => submit('APROBADO'),
+                                  onPressed: saving
+                                      ? null
+                                      : () => submit('APROBADO'),
                                   child: const Text(
                                     'Aprobar',
                                     style: TextStyle(
@@ -386,6 +435,7 @@ Future<void> showOvertimeDetailModal({
       );
     },
   );
+
   ctrl.dispose();
 }
 
@@ -406,7 +456,7 @@ class _TimeStatCell extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
         color: highlighted
-            ? AppTheme.bsAccent.withValues(alpha: 0.12)
+            ? AppTheme.bsAccent.withValues(alpha: 0.1)
             : AppTheme.surfaceBg,
         borderRadius: BorderRadius.circular(11),
         border: Border.all(
@@ -420,6 +470,8 @@ class _TimeStatCell extends StatelessWidget {
         children: [
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w600,
@@ -429,6 +481,8 @@ class _TimeStatCell extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,

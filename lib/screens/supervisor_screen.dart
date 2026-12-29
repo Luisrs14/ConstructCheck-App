@@ -681,8 +681,8 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
 
   Future<void> _enviarSolicitudObra() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final lat = double.tryParse(_latCtrl.text.trim());
-    final lng = double.tryParse(_lngCtrl.text.trim());
+    final lat = double.tryParse(_latCtrl.text.trim().replaceAll(',', '.'));
+    final lng = double.tryParse(_lngCtrl.text.trim().replaceAll(',', '.'));
     if (lat == null || lng == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -714,9 +714,9 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
       setState(() => _isSendingObraRequest = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppTheme.bsInfo,
+          backgroundColor: AppTheme.bsSuccess,
           content: const Text(
-            'Solicitud enviada al Administrador. Los valores actuales se mantienen hasta su aprobación.',
+            'Solicitud confirmada y enviada al Administrador. Los valores vigentes se mantienen hasta su aprobación.',
           ),
         ),
       );
@@ -726,7 +726,8 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.bsDanger,
-          content: Text('Error al enviar solicitud: $e'),
+          duration: const Duration(seconds: 5),
+          content: Text('No se pudo enviar la solicitud al servidor: $e'),
         ),
       );
     }

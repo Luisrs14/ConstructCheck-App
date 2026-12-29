@@ -328,6 +328,10 @@ export default function App() {
               typeof data.estadoAuditoria === 'string' ? data.estadoAuditoria : undefined,
             motivoExcepcion:
               typeof data.motivoExcepcion === 'string' ? data.motivoExcepcion : undefined,
+            fotoEvidenciaBase64:
+              typeof data.fotoEvidenciaBase64 === 'string'
+                ? data.fotoEvidenciaBase64
+                : undefined,
             origenDispositivo: data.origenDispositivo === 'PERSONAL' ? 'PERSONAL' : 'KIOSCO',
             esTiempoExtra: Boolean(data.esTiempoExtra ?? false),
           };

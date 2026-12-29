@@ -86,11 +86,13 @@ class AdminHubScreen extends StatelessWidget {
               );
             }
             final k = DateFormat('yyyy-MM-dd').format(dt);
+            const diasEs = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+            final diaLabel = diasEs[(dt.weekday - 1).clamp(0, 6)];
             return (
               key: k,
               label: k == todayKey
                   ? 'Hoy · ${DateFormat('dd/MM').format(dt)}'
-                  : DateFormat('EEE dd/MM', 'es').format(dt),
+                  : '$diaLabel ${DateFormat('dd/MM').format(dt)}',
             );
           }
 
@@ -117,6 +119,45 @@ class AdminHubScreen extends StatelessWidget {
               fecha: DateFormat('yyyy-MM-dd').format(dt),
               resumen: resumen,
             ));
+          }
+
+          // Include unread Admin operational alerts (combustible / kilometraje / activos)
+          for (final al in provider.alertasAdmin) {
+            if (al.leida) continue;
+            addEvent(
+              id: 'alerta_${al.id}',
+              dt: al.fecha,
+              obraId: al.obraId ?? provider.activeObra.id,
+              empleadoId: al.empleadoId ?? '',
+              empleadoNombre: al.empleadoNombre ?? al.activoNombre ?? 'Operación',
+              resumen: '${al.titulo} · ${al.mensaje}',
+            );
+          }
+
+          // Include pending Supervisor change requests (geocerca / horarios / RH)
+          for (final sol in provider.solicitudesPendientes) {
+            addEvent(
+              id: 'cambio_${sol.id}',
+              dt: sol.fechaSolicitud,
+              obraId: sol.obraId,
+              empleadoId: sol.targetId,
+              empleadoNombre: sol.solicitadoPor,
+              resumen: 'Solicitud (${sol.tipoLabel}): ${sol.resumen}',
+            );
+          }
+
+          // Include pending Overtime requests
+          for (final ot in provider.solicitudesTiempoExtra) {
+            if (!ot.pendienteSupervisor && !ot.pendienteAdmin) continue;
+            addEvent(
+              id: 'extra_${ot.id}',
+              dt: ot.creadoEn,
+              obraId: ot.obraId,
+              empleadoId: ot.empleadoId,
+              empleadoNombre: ot.empleadoNombre,
+              resumen:
+                  '${ot.empleadoNombre} · Tiempo extra +${ot.horasExtra.toStringAsFixed(2)} h (${ot.horaSalidaReal ?? ot.fechaClave})',
+            );
           }
 
           for (final a in provider.asistencias) {

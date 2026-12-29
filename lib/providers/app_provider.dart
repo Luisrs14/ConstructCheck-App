@@ -652,6 +652,9 @@ class AppProvider extends ChangeNotifier {
       }
       _asistencias = result.asistencias;
       await cacheService.saveAsistencias(_asistencias);
+      _solicitudesCambio = result.solicitudesCambio;
+      _solicitudesTiempoExtra = result.solicitudesTiempoExtra;
+      _gastosTickets = result.gastosTickets;
 
       _isSyncing = false;
       notifyListeners();
@@ -688,6 +691,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> logoutToKiosco() async {
     if (!kIsWeb) {
+      await firestoreService.flushPendingWrites();
       await authService.signOutToKiosco();
     }
     _currentRole = UserRole.kiosco;
@@ -1332,14 +1336,14 @@ class AppProvider extends ChangeNotifier {
     required String horaEntrada,
     required String horaSalida,
   }) async {
-    await authService.ensureAnonymousSession();
+    await authService.ensureSignedInForWrite();
     final solicitud = SolicitudCambioModel(
       id: '',
       tipo: SolicitudCambioModel.tipoObraConfig,
       obraId: actual.id,
       targetId: actual.id,
       resumen:
-          '${actual.nombre}: horario $horaEntrada–$horaSalida · radio ${radioMetros.round()} m',
+          '${actual.nombre}: geocerca (${latitud.toStringAsFixed(4)}, ${longitud.toStringAsFixed(4)}) · radio ${radioMetros.round()} m · $horaEntrada–$horaSalida',
       datosAnteriores: {
         'nombre': actual.nombre,
         'latitud': actual.latitud,
@@ -1378,7 +1382,7 @@ class AppProvider extends ChangeNotifier {
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
   }) async {
-    await authService.ensureAnonymousSession();
+    await authService.ensureSignedInForWrite();
     final cleanNombre = nombre.trim();
     final cleanPuesto = puesto.trim();
     final cleanCuadrilla = cuadrilla.trim();
@@ -1428,7 +1432,7 @@ class AppProvider extends ChangeNotifier {
     required String cuadrilla,
     String? jornada,
   }) async {
-    await authService.ensureAnonymousSession();
+    await authService.ensureSignedInForWrite();
     final cleanNombre = nombre.trim();
     final cleanPuesto = puesto.trim();
     final cleanCuadrilla = cuadrilla.trim();
@@ -1472,7 +1476,7 @@ class AppProvider extends ChangeNotifier {
     List<double>? faceDescriptor,
     List<List<double>>? faceTemplates,
   }) async {
-    await authService.ensureAnonymousSession();
+    await authService.ensureSignedInForWrite();
     final Map<String, dynamic> proposed = {
       'perfilFacialRegistrado': true,
       'fotoBase64': ?fotoBase64,

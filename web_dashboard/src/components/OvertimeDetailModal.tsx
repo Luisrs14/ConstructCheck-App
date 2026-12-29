@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { doc, Timestamp, updateDoc } from 'firebase/firestore';
 import {
   CheckCircle2,
-  Clock,
   MessageSquare,
+  Send,
   Timer,
   UserCheck,
   Users,
@@ -53,12 +53,18 @@ export function OvertimeDetailModal({
   if (!solicitud) return null;
 
   const isAdmin = user.role === 'admin';
+  const hasSupervisorComment = Boolean(solicitud.comentarioSupervisor?.trim());
+  const isResolved = solicitud.estado === 'APROBADO' || solicitud.estado === 'RECHAZADO';
 
-  const submitResolution = async (nuevoEstado: EstadoTiempoExtra) => {
+  const submitResolution = async (nuevoEstado: EstadoTiempoExtra, requireComment = false) => {
     if (saving || !isAdmin) return;
+    const trimmed = comment.trim();
+    if (requireComment && !trimmed) {
+      setError('Escribe un comentario antes de enviarlo.');
+      return;
+    }
     setSaving(true);
     setError(null);
-    const trimmed = comment.trim();
     try {
       await updateDoc(doc(db, 'solicitudes_tiempo_extra', solicitud.id), {
         estado: nuevoEstado,
@@ -66,31 +72,21 @@ export function OvertimeDetailModal({
         ...(trimmed ? { comentarioAdmin: trimmed, destinatarioComentarioAdmin: target } : {}),
         actualizadoEn: Timestamp.now(),
       });
-      const label =
+      const recipientLabel = target === 'TRABAJADOR' ? 'Trabajador' : 'Supervisor';
+      const msg =
         nuevoEstado === 'APROBADO'
-          ? 'aprobado'
+          ? `Tiempo extra de ${solicitud.empleadoNombre} (+${solicitud.horasExtra.toFixed(2)} h) aprobado.`
           : nuevoEstado === 'RECHAZADO'
-            ? 'rechazado'
-            : 'enviado a respuesta del Supervisor';
-      onResolved(
-        `Tiempo extra de ${solicitud.empleadoNombre} (+${solicitud.horasExtra.toFixed(2)} h) ${label}.`,
-      );
+            ? `Tiempo extra de ${solicitud.empleadoNombre} (+${solicitud.horasExtra.toFixed(2)} h) rechazado.`
+            : `Comentario enviado al ${recipientLabel} sobre ${solicitud.empleadoNombre}.`;
+      onResolved(msg);
       onClose();
     } catch {
-      setError('Solo el Administrador puede resolver tiempo extra.');
+      setError('Solo el Administrador puede actualizar este registro.');
     } finally {
       setSaving(false);
     }
   };
-
-  const estadoLabel =
-    solicitud.estado === 'APROBADO'
-      ? 'Aprobado'
-      : solicitud.estado === 'RECHAZADO'
-        ? 'Rechazado'
-        : solicitud.estado === 'PENDIENTE_ADMIN'
-          ? 'Listo para Admin'
-          : 'En espera de Supervisor';
 
   return createPortal(
     <div
@@ -111,8 +107,26 @@ export function OvertimeDetailModal({
             <span className="test-confirm-icon">
               <Timer size={18} aria-hidden="true" />
             </span>
-            <div>
-              <h3>{solicitud.empleadoNombre}</h3>
+            <div style={{ minWidth: 0 }}>
+              <div className="approval-head-title-row">
+                <h3>{solicitud.empleadoNombre}</h3>
+                <span
+                  className={`badge ${
+                    solicitud.origen === 'EXPLICITO' ? 'badge-green' : 'badge-amber'
+                  }`}
+                >
+                  {solicitud.origen === 'EXPLICITO' ? 'Tiempo extra' : 'Salida tardía'}
+                </span>
+                {isResolved && (
+                  <span
+                    className={`badge ${
+                      solicitud.estado === 'APROBADO' ? 'badge-green' : 'badge-red'
+                    }`}
+                  >
+                    {solicitud.estado === 'APROBADO' ? 'Aprobado' : 'Rechazado'}
+                  </span>
+                )}
+              </div>
               <div className="cell-muted" style={{ fontSize: 12 }}>
                 {obraNombre} · {solicitud.fechaClave}
               </div>
@@ -130,32 +144,6 @@ export function OvertimeDetailModal({
         </div>
 
         <div className="test-confirm-body">
-          {/* Status + Origin compact header */}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span
-              className={`badge ${
-                solicitud.estado === 'APROBADO'
-                  ? 'badge-green'
-                  : solicitud.estado === 'RECHAZADO'
-                    ? 'badge-red'
-                    : solicitud.estado === 'PENDIENTE_ADMIN'
-                      ? 'badge-blue'
-                      : 'badge-orange'
-              }`}
-            >
-              {estadoLabel}
-            </span>
-            <span
-              className={`badge ${
-                solicitud.origen === 'EXPLICITO' ? 'badge-green' : 'badge-amber'
-              }`}
-            >
-              {solicitud.origen === 'EXPLICITO'
-                ? 'Check-In/Out Extra'
-                : 'Salida tardía detectada'}
-            </span>
-          </div>
-
           {/* Time Comparison Grid */}
           <div className="ot-time-grid">
             <div className="ot-time-box">
@@ -178,18 +166,16 @@ export function OvertimeDetailModal({
             </div>
           </div>
 
-          {/* Supervisor Comment */}
-          <div className="ot-supervisor-box">
-            <div className="ot-box-title">
-              <MessageSquare size={13} aria-hidden="true" />
-              <span>Comentarios del Supervisor</span>
+          {/* Supervisor Comment (only shown when actually present) */}
+          {hasSupervisorComment && (
+            <div className="ot-supervisor-box">
+              <div className="ot-box-title">
+                <MessageSquare size={13} aria-hidden="true" />
+                <span>Supervisor</span>
+              </div>
+              <p className="ot-box-text">{solicitud.comentarioSupervisor}</p>
             </div>
-            <p className="ot-box-text">
-              {solicitud.comentarioSupervisor?.trim()
-                ? solicitud.comentarioSupervisor
-                : 'El supervisor aún no ha enviado comentarios.'}
-            </p>
-          </div>
+          )}
 
           {/* Admin Comment + Recipient Switch */}
           {isAdmin && (
@@ -223,14 +209,13 @@ export function OvertimeDetailModal({
               <textarea
                 className="input ot-comment-textarea"
                 rows={3}
-                placeholder={
-                  target === 'SUPERVISOR'
-                    ? 'Escribe una nota o pregunta para el Supervisor…'
-                    : 'Escribe un comentario directo para el Trabajador…'
-                }
+                placeholder="Comentarios"
                 value={comment}
                 disabled={saving}
-                onChange={(e) => setComment(e.target.value)}
+                onChange={(e) => {
+                  setComment(e.target.value);
+                  if (error) setError(null);
+                }}
               />
             </div>
           )}
@@ -252,9 +237,18 @@ export function OvertimeDetailModal({
               type="button"
               className="btn btn-outline"
               disabled={saving}
-              onClick={() => void submitResolution('PENDIENTE_SUPERVISOR')}
+              onClick={() =>
+                void submitResolution(
+                  target === 'SUPERVISOR'
+                    ? 'PENDIENTE_SUPERVISOR'
+                    : (solicitud.estado === 'APROBADO' || solicitud.estado === 'RECHAZADO'
+                        ? solicitud.estado
+                        : 'PENDIENTE_ADMIN'),
+                  true,
+                )
+              }
             >
-              <Clock size={15} aria-hidden="true" /> Esperar Supervisor
+              <Send size={14} aria-hidden="true" /> Enviar comentario
             </button>
             <button
               type="button"

@@ -197,10 +197,30 @@ class FirestoreService {
     return toSave;
   }
 
+  /// Flushes any locally queued Firestore writes before switching Firebase Auth
+  /// accounts so mutations are never stranded in a previous UID's SQLite queue.
+  Future<void> flushPendingWrites() async {
+    try {
+      await _db.enableNetwork().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    try {
+      await _db.waitForPendingWrites().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Best-effort flush; do not block logout indefinitely if device is offline.
+    }
+  }
+
   /// Forces Firestore network reconnection, flushes local offline queue,
   /// and fetches fresh server snapshots.
-  Future<({List<ObraModel> obras, List<EmpleadoModel> empleados, List<AsistenciaModel> asistencias})>
-      forceSyncWithServer({required bool isAdmin}) async {
+  Future<
+      ({
+        List<ObraModel> obras,
+        List<EmpleadoModel> empleados,
+        List<AsistenciaModel> asistencias,
+        List<SolicitudCambioModel> solicitudesCambio,
+        List<SolicitudTiempoExtraModel> solicitudesTiempoExtra,
+        List<GastoTicketModel> gastosTickets,
+      })> forceSyncWithServer({required bool isAdmin}) async {
     await _db.enableNetwork();
     await _db.waitForPendingWrites().timeout(const Duration(seconds: 12));
 
@@ -213,6 +233,15 @@ class FirestoreService {
     final asistenciasSnap = await _asistenciasRef
         .orderBy('timestamp', descending: true)
         .limit(300)
+        .get(serverOnly)
+        .timeout(const Duration(seconds: 10));
+    final solicitudesSnap = await _solicitudesRef
+        .get(serverOnly)
+        .timeout(const Duration(seconds: 10));
+    final tiempoExtraSnap = await _solicitudesTiempoExtraRef
+        .get(serverOnly)
+        .timeout(const Duration(seconds: 10));
+    final gastosSnap = await _gastosRef
         .get(serverOnly)
         .timeout(const Duration(seconds: 10));
 
@@ -241,8 +270,27 @@ class FirestoreService {
       ..sort((a, b) => a.nombre.compareTo(b.nombre));
     final asistencias =
         asistenciasSnap.docs.map(AsistenciaModel.fromFirestore).toList();
+    final solicitudesCambio = solicitudesSnap.docs
+        .map((doc) => SolicitudCambioModel.fromMap(doc.id, doc.data()))
+        .toList()
+      ..sort((a, b) => b.fechaSolicitud.compareTo(a.fechaSolicitud));
+    final solicitudesTiempoExtra = tiempoExtraSnap.docs
+        .map((doc) => SolicitudTiempoExtraModel.fromMap(doc.id, doc.data()))
+        .toList()
+      ..sort((a, b) => b.creadoEn.compareTo(a.creadoEn));
+    final gastosTickets = gastosSnap.docs
+        .map((doc) => GastoTicketModel.fromMap(doc.id, doc.data()))
+        .toList()
+      ..sort((a, b) => b.fecha.compareTo(a.fecha));
 
-    return (obras: obras, empleados: empleados, asistencias: asistencias);
+    return (
+      obras: obras,
+      empleados: empleados,
+      asistencias: asistencias,
+      solicitudesCambio: solicitudesCambio,
+      solicitudesTiempoExtra: solicitudesTiempoExtra,
+      gastosTickets: gastosTickets,
+    );
   }
 
   Future<void> updateAsistenciaAudited({
@@ -414,7 +462,12 @@ class FirestoreService {
       estado: SolicitudCambioModel.estadoPendiente,
       fechaSolicitud: DateTime.now(),
     );
-    await _offlineSafeWrite(docRef.set(toSave.toFirestoreMap()));
+    try {
+      await _db.enableNetwork().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    await docRef
+        .set(toSave.toFirestoreMap())
+        .timeout(const Duration(seconds: 12));
     return toSave;
   }
 

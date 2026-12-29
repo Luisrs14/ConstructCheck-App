@@ -277,6 +277,7 @@ export interface Asistencia {
   requiereAuditoria?: boolean;
   estadoAuditoria?: string;
   motivoExcepcion?: string;
+  fotoEvidenciaBase64?: string;
   origenDispositivo?: 'PERSONAL' | 'KIOSCO';
   esTiempoExtra?: boolean;
 }
