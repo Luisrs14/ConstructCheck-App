@@ -582,3 +582,174 @@ class _MapMiniBtn extends StatelessWidget {
     );
   }
 }
+
+/// Read-only compact map thumbnail displaying the active check-in geofence
+/// center pin and radius circle without any editing controls.
+class GeofenceMapThumbnail extends StatelessWidget {
+  final double latitude;
+  final double longitude;
+  final double radiusMeters;
+  final double height;
+
+  const GeofenceMapThumbnail({
+    super.key,
+    required this.latitude,
+    required this.longitude,
+    required this.radiusMeters,
+    this.height = 170,
+  });
+
+  static const ColorFilter _duskMapFilter = ColorFilter.matrix(<double>[
+    -0.88, 0, 0, 0, 232,
+    0, -0.88, 0, 0, 232,
+    0, 0, -0.82, 0, 238,
+    0, 0, 0, 1, 0,
+  ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final center = LatLng(latitude, longitude);
+    final bool isDusk = AppTheme.isDusk;
+    final tileLayer = TileLayer(
+      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      userAgentPackageName: 'com.uvm.constructcheck',
+    );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          border: Border.all(color: AppTheme.borderSubtle),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Stack(
+          children: [
+            FlutterMap(
+              options: MapOptions(
+                initialCenter: center,
+                initialZoom: radiusMeters > 180 ? 15.2 : 16.0,
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.none,
+                ),
+              ),
+              children: [
+                if (isDusk)
+                  ColorFiltered(colorFilter: _duskMapFilter, child: tileLayer)
+                else
+                  tileLayer,
+                CircleLayer(
+                  circles: [
+                    CircleMarker(
+                      point: center,
+                      radius: radiusMeters,
+                      useRadiusInMeter: true,
+                      color: AppTheme.bsAccent.withValues(alpha: 0.18),
+                      borderColor: AppTheme.bsAccent,
+                      borderStrokeWidth: 2,
+                    ),
+                  ],
+                ),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: center,
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.topCenter,
+                      child: const Icon(
+                        Icons.location_on_rounded,
+                        color: Color(0xFFDC2626),
+                        size: 36,
+                        shadows: [
+                          Shadow(
+                            color: Color(0x55000000),
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            Positioned(
+              left: 10,
+              top: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppTheme.cardBg.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.radar_rounded, size: 13, color: AppTheme.bsAccent),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Check-In · ${radiusMeters.round()} m',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 10,
+              bottom: 10,
+              child: Material(
+                color: AppTheme.cardBg.withValues(alpha: 0.95),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final uri = Uri.parse(
+                      'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
+                    );
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.directions_outlined,
+                          size: 15,
+                          color: AppTheme.bsAccent,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Cómo llegar',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

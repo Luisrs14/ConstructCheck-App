@@ -547,17 +547,28 @@ export default function App() {
       (snap) => {
         const list: AvanceObra[] = snap.docs.map((d) => {
           const data = d.data();
+          const pct = Number(data.porcentajeReal ?? 0);
+          const rawEstado = typeof data.estado === 'string' ? data.estado : '';
+          const estado: AvanceObra['estado'] =
+            rawEstado === 'pendiente' || rawEstado === 'en_curso' || rawEstado === 'completado'
+              ? rawEstado
+              : pct >= 100
+                ? 'completado'
+                : pct > 0
+                  ? 'en_curso'
+                  : 'pendiente';
           return {
             id: d.id,
             obraId: String(data.obraId ?? 'obra_01'),
             titulo: String(data.titulo ?? 'Reporte de avance'),
             fasePlaneacion: String(data.fasePlaneacion ?? 'Estructura'),
             periodo: String(data.periodo ?? 'Diario'),
-            porcentajeReal: Number(data.porcentajeReal ?? 0),
+            porcentajeReal: pct,
             porcentajePlaneado: Number(data.porcentajePlaneado ?? 0),
             descripcion: String(data.descripcion ?? ''),
             reportadoPor: String(data.reportadoPor ?? 'Administración'),
             fotoBase64: typeof data.fotoBase64 === 'string' ? data.fotoBase64 : undefined,
+            estado,
             fecha: parseFirestoreDate(data.fecha),
           };
         });

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/avance_obra_model.dart';
 import '../models/empleado_model.dart';
 import '../models/gasto_ticket_model.dart';
+import '../models/mensaje_obra_model.dart';
 import '../models/obra_model.dart';
 import '../models/solicitud_cambio_model.dart';
 import '../providers/app_provider.dart';
@@ -34,8 +35,9 @@ import '../widgets/smooth_segmented_control.dart';
 ///   Solicitar cambio de geocerca/horario).
 /// - CC-21: Personal tab focuses on read-only RH info (Teléfono, WhatsApp,
 ///   IMSS, Turno asignado, contacto de emergencia) when tapping a worker.
-/// - CC-22: Obra tab removes direct geofence/shift modification CTAs and
-///   focuses on daily site execution: Subir avances + Solicitar presupuesto.
+/// - CC-22 + v3.4.0: Obra tab focuses on Sprint-style goals/progress, site
+///   photo carousel (Supervisor & Admin), Admin↔Supervisor live chat, budget
+///   requests, and a read-only check-in geofence map thumbnail at the bottom.
 class SupervisorScreen extends StatefulWidget {
   const SupervisorScreen({super.key});
 
@@ -47,6 +49,15 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
   int _activeSection = 0; // 0 = Personal, 1 = Obra, 2 = Asistencias
   int _sectionDirection = 1;
   DateTime _selectedAttendanceDate = DateTime.now();
+  int _obraMetaTab = 0; // 0 = En curso, 1 = Pendientes, 2 = Completadas
+  final TextEditingController _chatCtrl = TextEditingController();
+  bool _sendingChat = false;
+
+  @override
+  void dispose() {
+    _chatCtrl.dispose();
+    super.dispose();
+  }
 
   void _switchSection(int next) {
     if (next == _activeSection) return;
@@ -1177,6 +1188,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     final tituloCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     String fase = fases[1];
+    String estado = 'en_curso';
     double porcentaje = 50;
     String? fotoBase64;
     bool saving = false;
@@ -1203,12 +1215,12 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.construction_rounded,
+                          Icon(Icons.flag_outlined,
                               size: 20, color: AppTheme.bsAccent),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Subir avance de obra',
+                              'Nueva meta / avance de obra',
                               style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w800,
@@ -1227,7 +1239,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                         controller: tituloCtrl,
                         textCapitalization: TextCapitalization.sentences,
                         decoration: const InputDecoration(
-                          labelText: 'Título del avance',
+                          labelText: 'Meta o avance',
                           hintText: 'Ej. Colado de losa nivel 2',
                         ),
                         validator: (v) => (v == null || v.trim().length < 3)
@@ -1248,6 +1260,42 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
+                      Text(
+                        'Estado de la meta',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final opt in const [
+                            ('pendiente', 'Pendiente', 0.0),
+                            ('en_curso', 'En curso', 50.0),
+                            ('completado', 'Completada', 100.0),
+                          ])
+                            ChoiceChip(
+                              label: Text(opt.$2),
+                              selected: estado == opt.$1,
+                              onSelected: (_) => setSheetState(() {
+                                estado = opt.$1;
+                                if (opt.$1 == 'pendiente') {
+                                  porcentaje = 0;
+                                } else if (opt.$1 == 'completado') {
+                                  porcentaje = 100;
+                                } else if (porcentaje == 0 ||
+                                    porcentaje == 100) {
+                                  porcentaje = opt.$3;
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Text(
@@ -1261,7 +1309,11 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                           const Spacer(),
                           BsBadge(
                             text: '${porcentaje.round()}%',
-                            variant: BsVariant.success,
+                            variant: estado == 'completado'
+                                ? BsVariant.success
+                                : estado == 'en_curso'
+                                    ? BsVariant.info
+                                    : BsVariant.secondary,
                           ),
                         ],
                       ),
@@ -1270,8 +1322,19 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                         min: 0,
                         max: 100,
                         divisions: 20,
-                        activeColor: AppTheme.bsSuccess,
-                        onChanged: (v) => setSheetState(() => porcentaje = v),
+                        activeColor: estado == 'completado'
+                            ? AppTheme.bsSuccess
+                            : AppTheme.bsAccent,
+                        onChanged: (v) => setSheetState(() {
+                          porcentaje = v;
+                          if (v >= 100) {
+                            estado = 'completado';
+                          } else if (v <= 0) {
+                            estado = 'pendiente';
+                          } else {
+                            estado = 'en_curso';
+                          }
+                        }),
                       ),
                       TextFormField(
                         controller: descCtrl,
@@ -1343,6 +1406,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                                       ),
                                       reportadoPor: provider.currentIdentity,
                                       fotoBase64: fotoBase64,
+                                      estado: estado,
                                       fecha: DateTime.now(),
                                     ),
                                   );
@@ -1988,22 +2052,575 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     );
   }
 
-  // ==================== PESTANA 2: OBRA (CC-19, CC-22) ====================
+  // ==================== PESTANA 2: OBRA (SPRINTS, GALERÍA, CHAT, MAPA) ====================
+
+  Future<void> _quickMoveMetaEstado(
+    AvanceObraModel meta,
+    String nextEstado,
+  ) async {
+    final provider = context.read<AppProvider>();
+    final nextPct = switch (nextEstado) {
+      'completado' => 100.0,
+      'pendiente' => 0.0,
+      _ => meta.porcentajeReal <= 0 || meta.porcentajeReal >= 100
+          ? 50.0
+          : meta.porcentajeReal,
+    };
+    try {
+      await provider.actualizarAvanceObraProgress(
+        avance: meta,
+        estado: nextEstado,
+        porcentajeReal: nextPct,
+      );
+      HapticFeedback.lightImpact();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.bsDanger,
+          content: Text('No se pudo actualizar la meta: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openMetaDetailModal(AvanceObraModel meta) async {
+    final provider = context.read<AppProvider>();
+    String estado = meta.estado;
+    double pct = meta.porcentajeReal.clamp(0, 100);
+    String? foto = meta.fotoBase64;
+    final notesCtrl = TextEditingController(text: meta.descripcion);
+    bool saving = false;
+    final dateFmt = DateFormat('dd MMM yyyy · HH:mm');
+
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar',
+      barrierColor: Colors.black.withValues(alpha: 0.48),
+      transitionDuration: const Duration(milliseconds: 230),
+      pageBuilder: (_, _, _) => const SizedBox.shrink(),
+      transitionBuilder: (ctx, anim, _, _) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 7 * curved.value,
+            sigmaY: 7 * curved.value,
+          ),
+          child: FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    18,
+                    24,
+                    18,
+                    MediaQuery.viewInsetsOf(ctx).bottom + 24,
+                  ),
+                  child: Material(
+                    color: AppTheme.cardBg,
+                    elevation: 18,
+                    borderRadius: BorderRadius.circular(22),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: StatefulBuilder(
+                        builder: (modalCtx, setModalState) {
+                          return SingleChildScrollView(
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            meta.titulo,
+                                            style: TextStyle(
+                                              fontSize: 16.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${meta.fasePlaneacion} · ${dateFmt.format(meta.fecha)}',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () =>
+                                          Navigator.of(modalCtx).pop(),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (foto != null && foto!.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  GestureDetector(
+                                    onTap: () => _openPhotoLightbox(
+                                      base64: foto!,
+                                      title: meta.titulo,
+                                      author: meta.reportadoPor,
+                                      dateLabel: dateFmt.format(meta.fecha),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.memory(
+                                        base64Decode(foto!),
+                                        height: 150,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) =>
+                                            const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Estado de la meta',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final opt in const [
+                                      ('pendiente', 'Pendiente'),
+                                      ('en_curso', 'En curso'),
+                                      ('completado', 'Completada'),
+                                    ])
+                                      ChoiceChip(
+                                        label: Text(opt.$2),
+                                        selected: estado == opt.$1,
+                                        onSelected: (_) => setModalState(() {
+                                          estado = opt.$1;
+                                          if (opt.$1 == 'completado') {
+                                            pct = 100;
+                                          } else if (opt.$1 == 'pendiente') {
+                                            pct = 0;
+                                          } else if (pct == 0 || pct == 100) {
+                                            pct = 50;
+                                          }
+                                        }),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Text(
+                                      'Avance',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    BsBadge(
+                                      text: '${pct.round()}%',
+                                      variant: estado == 'completado'
+                                          ? BsVariant.success
+                                          : estado == 'en_curso'
+                                              ? BsVariant.info
+                                              : BsVariant.secondary,
+                                    ),
+                                  ],
+                                ),
+                                Slider(
+                                  value: pct,
+                                  min: 0,
+                                  max: 100,
+                                  divisions: 20,
+                                  activeColor: estado == 'completado'
+                                      ? AppTheme.bsSuccess
+                                      : AppTheme.bsAccent,
+                                  onChanged: (v) => setModalState(() {
+                                    pct = v;
+                                    if (v >= 100) {
+                                      estado = 'completado';
+                                    } else if (v <= 0) {
+                                      estado = 'pendiente';
+                                    } else {
+                                      estado = 'en_curso';
+                                    }
+                                  }),
+                                ),
+                                TextField(
+                                  controller: notesCtrl,
+                                  maxLines: 3,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Notas de campo',
+                                    hintText:
+                                        'Actualiza observaciones o bloqueos...',
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    FocusManager.instance.primaryFocus
+                                        ?.unfocus();
+                                    final captured =
+                                        await showModalBottomSheet<String>(
+                                      context: modalCtx,
+                                      isScrollControlled: true,
+                                      backgroundColor: AppTheme.cardBg,
+                                      shape: const RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.vertical(
+                                          top: Radius.circular(20),
+                                        ),
+                                      ),
+                                      builder: (_) => const QuickPhotoSheet(
+                                        title: 'Actualizar fotografía',
+                                        preferBackCamera: true,
+                                      ),
+                                    );
+                                    if (captured != null &&
+                                        captured.isNotEmpty) {
+                                      setModalState(() => foto = captured);
+                                    }
+                                  },
+                                  icon: Icon(
+                                    foto != null
+                                        ? Icons.photo_camera_back_outlined
+                                        : Icons.add_a_photo_outlined,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    foto != null
+                                        ? 'Cambiar fotografía'
+                                        : 'Adjuntar fotografía',
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.bsDark,
+                                    foregroundColor: AppTheme.inkOnDark,
+                                    minimumSize: const Size(0, 46),
+                                  ),
+                                  onPressed: saving
+                                      ? null
+                                      : () async {
+                                          setModalState(() => saving = true);
+                                          try {
+                                            await provider
+                                                .actualizarAvanceObraProgress(
+                                              avance: meta,
+                                              estado: estado,
+                                              porcentajeReal:
+                                                  pct.roundToDouble(),
+                                              descripcion:
+                                                  notesCtrl.text.trim(),
+                                              fotoBase64: foto,
+                                            );
+                                            HapticFeedback.mediumImpact();
+                                            if (modalCtx.mounted) {
+                                              Navigator.of(modalCtx).pop();
+                                            }
+                                          } catch (e) {
+                                            setModalState(() => saving = false);
+                                            if (mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(
+                                                SnackBar(
+                                                  backgroundColor:
+                                                      AppTheme.bsDanger,
+                                                  content: Text(
+                                                    'No se pudo guardar: $e',
+                                                  ),
+                                                ),
+                                              );
+                                            }
+                                          }
+                                        },
+                                  icon: const Icon(
+                                    Icons.check_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    saving ? 'Guardando…' : 'Guardar cambios',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    notesCtrl.dispose();
+  }
+
+  Future<void> _openPhotoLightbox({
+    required String base64,
+    required String title,
+    required String author,
+    required String dateLabel,
+  }) async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar',
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, _, _) => const SizedBox.shrink(),
+      transitionBuilder: (ctx, anim, _, _) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 10 * curved.value,
+            sigmaY: 10 * curved.value,
+          ),
+          child: FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Material(
+                    color: AppTheme.cardBg,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    elevation: 20,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 380),
+                            child: InteractiveViewer(
+                              minScale: 1.0,
+                              maxScale: 3.5,
+                              child: Image.memory(
+                                base64Decode(base64),
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Container(
+                                  height: 180,
+                                  color: AppTheme.wellBg,
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.broken_image_outlined,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '$author · $dateLabel',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _sendObraChatMessage(
+    ObraModel obra, {
+    String? fotoBase64,
+    String? overrideText,
+  }) async {
+    if (_sendingChat) return;
+    final text = (overrideText ?? _chatCtrl.text).trim();
+    if (text.isEmpty && (fotoBase64 == null || fotoBase64.isEmpty)) return;
+    setState(() => _sendingChat = true);
+    try {
+      await context.read<AppProvider>().enviarMensajeObra(
+            obraId: obra.id,
+            texto: text,
+            fotoBase64: fotoBase64,
+            autorRolOverride: 'SUPERVISOR',
+          );
+      if (overrideText == null) {
+        _chatCtrl.clear();
+      }
+      HapticFeedback.lightImpact();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.bsDanger,
+            content: Text('No se pudo enviar: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sendingChat = false);
+    }
+  }
+
+  Future<void> _captureAndSendSitePhoto(ObraModel obra) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final captured = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => const QuickPhotoSheet(
+        title: 'Fotografía de obra',
+        preferBackCamera: true,
+      ),
+    );
+    if (captured == null || captured.isEmpty || !mounted) return;
+    final caption = _chatCtrl.text.trim();
+    await _sendObraChatMessage(
+      obra,
+      fotoBase64: captured,
+      overrideText: caption.isNotEmpty ? caption : 'Foto de avance en sitio',
+    );
+    if (caption.isNotEmpty) {
+      _chatCtrl.clear();
+    }
+  }
 
   Widget _buildObraSection({
     required AppProvider provider,
     required ObraModel approvedObra,
   }) {
-    final avances = provider.avancesObra
+    final allMetas = provider.avancesObra
         .where((a) => a.obraId == approvedObra.id)
-        .take(6)
         .toList();
+    final enCursoMetas =
+        allMetas.where((a) => a.estado == 'en_curso').toList();
+    final pendientesMetas =
+        allMetas.where((a) => a.estado == 'pendiente').toList();
+    final completadasMetas =
+        allMetas.where((a) => a.estado == 'completado').toList();
+    final faltantesCount = enCursoMetas.length + pendientesMetas.length;
+    final avgProgress = allMetas.isEmpty
+        ? 0.0
+        : (allMetas.fold<double>(0, (acc, m) => acc + m.porcentajeReal) /
+                allMetas.length)
+            .clamp(0.0, 100.0);
+
+    final visibleMetas = switch (_obraMetaTab) {
+      0 => enCursoMetas,
+      1 => pendientesMetas,
+      _ => completadasMetas,
+    };
+
+    // Real-time chat messages for this site (chronological)
+    final mensajes = provider.mensajesObra
+        .where((m) => m.obraId == approvedObra.id)
+        .toList();
+
+    // Unified photo gallery combining site Avances + Admin/Supervisor chat photos
+    final galleryItems = <({
+      String id,
+      String base64,
+      String title,
+      String author,
+      bool isAdmin,
+      DateTime fecha,
+    })>[
+      for (final a in allMetas)
+        if (a.fotoBase64 != null && a.fotoBase64!.isNotEmpty)
+          (
+            id: 'av_${a.id}',
+            base64: a.fotoBase64!,
+            title: a.titulo,
+            author: a.reportadoPor.toLowerCase().contains('admin')
+                ? 'Admin'
+                : 'Supervisor',
+            isAdmin: a.reportadoPor.toLowerCase().contains('admin'),
+            fecha: a.fecha,
+          ),
+      for (final m in mensajes)
+        if (m.hasPhoto)
+          (
+            id: 'msg_${m.id}',
+            base64: m.fotoBase64!,
+            title: m.texto.isNotEmpty ? m.texto : 'Evidencia fotográfica',
+            author: m.isAdmin ? 'Admin' : 'Supervisor',
+            isAdmin: m.isAdmin,
+            fecha: m.fecha,
+          ),
+    ]..sort((a, b) => b.fecha.compareTo(a.fecha));
+
     final presupuestos = provider.gastosTickets
         .where(
           (g) =>
               g.obraId == approvedObra.id && g.tipoGasto == 'PETICION_DINERO',
         )
-        .take(6)
+        .take(5)
         .toList();
     final fmt = DateFormat('dd MMM · HH:mm');
     final moneyFmt = NumberFormat.currency(locale: 'es_MX', symbol: '\$');
@@ -2011,228 +2628,457 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
     return SingleChildScrollView(
       key: const ValueKey('supervisor_obra'),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Clean read-only Obra header (no direct geofence/shift editing CTAs)
+          // 1. SPRINT-STYLE HERO: METAS Y PROGRESO DE OBRA
           BsCard(
             bodyPadding: const EdgeInsets.all(16),
-            body: Row(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: AppTheme.bsAccentSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.location_city_rounded,
-                    color: AppTheme.bsAccent,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        approvedObra.nombre,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppTheme.bsAccentSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.flag_rounded,
+                        color: AppTheme.bsAccent,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            approvedObra.nombre,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Progreso de metas de obra',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: allMetas.isEmpty
+                            ? AppTheme.wellBg
+                            : faltantesCount == 0
+                                ? AppTheme.bsSuccess.withValues(alpha: 0.14)
+                                : AppTheme.bsWarning.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        allMetas.isEmpty
+                            ? 'SIN METAS'
+                            : faltantesCount == 0
+                                ? 'AL DÍA'
+                                : 'FALTAN $faltantesCount',
                         style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
+                          letterSpacing: 0.4,
+                          color: allMetas.isEmpty
+                              ? AppTheme.textSecondary
+                              : faltantesCount == 0
+                                  ? AppTheme.bsSuccess
+                                  : AppTheme.bsWarning,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Geocerca vigente: ${approvedObra.radioMetros.round()} m',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${avgProgress.round()}%',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        height: 1,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        '${completadasMetas.length} de ${allMetas.length} completadas',
                         style: TextStyle(
                           fontSize: 12,
+                          fontWeight: FontWeight.w600,
                           color: AppTheme.textSecondary,
                         ),
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: avgProgress / 100.0),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, val, _) => ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: val.clamp(0.0, 1.0),
+                      minHeight: 8,
+                      backgroundColor: AppTheme.wellBg,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        avgProgress >= 100
+                            ? AppTheme.bsSuccess
+                            : AppTheme.bsAccent,
+                      ),
+                    ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Cómo llegar en Maps',
-                  onPressed: () async {
-                    final uri = Uri.parse(
-                      'https://www.google.com/maps/search/?api=1&query=${approvedObra.latitud},${approvedObra.longitud}',
-                    );
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  },
-                  icon: Icon(
-                    Icons.directions_outlined,
-                    color: AppTheme.bsAccent,
-                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _miniSprintStat(
+                      'En curso',
+                      enCursoMetas.length,
+                      AppTheme.bsAccent,
+                    ),
+                    const SizedBox(width: 8),
+                    _miniSprintStat(
+                      'Pendientes',
+                      pendientesMetas.length,
+                      AppTheme.bsWarning,
+                    ),
+                    const SizedBox(width: 8),
+                    _miniSprintStat(
+                      'Completadas',
+                      completadasMetas.length,
+                      AppTheme.bsSuccess,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.bsDark,
+                          foregroundColor: AppTheme.inkOnDark,
+                          minimumSize: const Size(0, 42),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () => _openSubirAvanceSheet(approvedObra),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text(
+                          'Meta / Avance',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 42),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          side: BorderSide(color: AppTheme.bsAccent),
+                          foregroundColor: AppTheme.bsAccent,
+                        ),
+                        onPressed: () =>
+                            _openSolicitarPresupuestoSheet(approvedObra),
+                        icon: const Icon(Icons.request_quote_outlined, size: 17),
+                        label: const Text(
+                          'Presupuesto',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // CC-22: 2 primary operational actions for Supervisor on site
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.bsDark,
-                    foregroundColor: AppTheme.inkOnDark,
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  onPressed: () => _openSubirAvanceSheet(approvedObra),
-                  icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                  label: const Text(
-                    'Subir avance',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    side: BorderSide(color: AppTheme.bsAccent),
-                    foregroundColor: AppTheme.bsAccent,
-                  ),
-                  onPressed: () => _openSolicitarPresupuestoSheet(approvedObra),
-                  icon: const Icon(Icons.request_quote_outlined, size: 18),
-                  label: const Text(
-                    'Presupuesto',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // Recent Avances list
-          BsCard(
-            header: Row(
+          // 2. TABLERO DE METAS (ESTILO SPRINTS: EN CURSO / PENDIENTES / COMPLETADAS)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
-                Icon(Icons.construction_rounded,
-                    size: 16, color: AppTheme.bsSuccess),
-                const SizedBox(width: 8),
-                Text(
-                  'Avances recientes',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
+                _metaFilterChip(
+                  index: 0,
+                  label: 'En curso',
+                  count: enCursoMetas.length,
+                  accent: AppTheme.bsAccent,
                 ),
-                const Spacer(),
-                BsBadge(text: '${avances.length}', variant: BsVariant.secondary),
+                const SizedBox(width: 8),
+                _metaFilterChip(
+                  index: 1,
+                  label: 'Pendientes',
+                  count: pendientesMetas.length,
+                  accent: AppTheme.bsWarning,
+                ),
+                const SizedBox(width: 8),
+                _metaFilterChip(
+                  index: 2,
+                  label: 'Completadas',
+                  count: completadasMetas.length,
+                  accent: AppTheme.bsSuccess,
+                ),
               ],
             ),
-            bodyPadding: avances.isEmpty
-                ? const EdgeInsets.all(16)
-                : EdgeInsets.zero,
-            body: avances.isEmpty
-                ? Text(
-                    'Sin avances registrados aún. Usa "Subir avance" para documentar el progreso.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
+          ),
+          const SizedBox(height: 10),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            child: visibleMetas.isEmpty
+                ? BsCard(
+                    key: ValueKey('empty_meta_$_obraMetaTab'),
+                    bodyPadding: const EdgeInsets.all(16),
+                    body: Text(
+                      _obraMetaTab == 0
+                          ? 'No hay metas en curso ahora. Toca "Meta / Avance" para iniciar una o mueve una pendiente.'
+                          : _obraMetaTab == 1
+                              ? 'Sin metas pendientes en cola.'
+                              : 'Aún no hay metas completadas en esta obra.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                      ),
                     ),
                   )
                 : Column(
+                    key: ValueKey('list_meta_$_obraMetaTab'),
                     children: [
-                      for (int i = 0; i < avances.length; i++) ...[
-                        if (i > 0) const Divider(),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (avances[i].fotoBase64 != null &&
-                                  avances[i].fotoBase64!.isNotEmpty) ...[
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.memory(
-                                    base64Decode(avances[i].fotoBase64!),
-                                    width: 44,
-                                    height: 44,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) =>
-                                        const SizedBox.shrink(),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                              ],
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      avances[i].titulo,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${avances[i].fasePlaneacion} · ${fmt.format(avances[i].fecha)}',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                    if (avances[i].descripcion.isNotEmpty) ...[
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        avances[i].descripcion,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              BsBadge(
-                                text: '${avances[i].porcentajeReal.round()}%',
-                                variant: BsVariant.success,
-                              ),
-                            ],
-                          ),
-                        ),
+                      for (int i = 0; i < visibleMetas.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        _buildMetaSprintCard(visibleMetas[i], fmt),
                       ],
                     ],
                   ),
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
 
-          // Recent Budget Requests
+          // 3. CARRUSEL DE FOTOGRAFÍAS (SUPERVISOR + ADMIN)
+          Row(
+            children: [
+              Icon(Icons.photo_library_outlined,
+                  size: 17, color: AppTheme.bsAccent),
+              const SizedBox(width: 7),
+              Text(
+                'Galería de obra',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              BsBadge(
+                text: '${galleryItems.length}',
+                variant: BsVariant.secondary,
+              ),
+              const Spacer(),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                ),
+                onPressed: _sendingChat
+                    ? null
+                    : () => _captureAndSendSitePhoto(approvedObra),
+                icon: const Icon(Icons.add_a_photo_outlined, size: 16),
+                label: const Text(
+                  'Subir foto',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (galleryItems.isEmpty)
+            BsCard(
+              bodyPadding: const EdgeInsets.all(16),
+              body: Row(
+                children: [
+                  Icon(
+                    Icons.collections_outlined,
+                    size: 22,
+                    color: AppTheme.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Las fotos que subas o las que envíe el Administrador aparecerán aquí en carrusel.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            SizedBox(
+              height: 158,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: galleryItems.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (_, idx) {
+                  final item = galleryItems[idx];
+                  final dateLabel = fmt.format(item.fecha);
+                  return GestureDetector(
+                    onTap: () => _openPhotoLightbox(
+                      base64: item.base64,
+                      title: item.title,
+                      author: item.author,
+                      dateLabel: dateLabel,
+                    ),
+                    child: Container(
+                      width: 164,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                        color: AppTheme.cardBg,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.memory(
+                            base64Decode(item.base64),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: AppTheme.wellBg,
+                              alignment: Alignment.center,
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (item.isAdmin
+                                        ? AppTheme.bsAccent
+                                        : AppTheme.bsDark)
+                                    .withValues(alpha: 0.88),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                item.author,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(9, 18, 9, 8),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.78),
+                                  ],
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  Text(
+                                    dateLabel,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.82),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+          const SizedBox(height: 18),
+
+          // 4. CONVERSACIÓN ADMIN <-> SUPERVISOR
           BsCard(
             header: Row(
               children: [
-                Icon(Icons.request_quote_outlined,
-                    size: 16, color: AppTheme.bsWarning),
+                Icon(Icons.forum_outlined, size: 16, color: AppTheme.bsAccent),
                 const SizedBox(width: 8),
                 Text(
-                  'Solicitudes de presupuesto',
+                  'Chat con Administrador',
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
@@ -2241,76 +3087,575 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                 ),
                 const Spacer(),
                 BsBadge(
-                  text: '${presupuestos.length}',
+                  text: '${mensajes.length}',
                   variant: BsVariant.secondary,
                 ),
               ],
             ),
-            bodyPadding: presupuestos.isEmpty
-                ? const EdgeInsets.all(16)
-                : EdgeInsets.zero,
-            body: presupuestos.isEmpty
-                ? Text(
-                    'No hay solicitudes de presupuesto registradas en esta obra.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
+            bodyPadding: const EdgeInsets.all(12),
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (mensajes.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'Inicia una conversación con el Administrador sobre avances, instrucciones o dudas de esta obra.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                      ),
                     ),
                   )
-                : Column(
-                    children: [
-                      for (int i = 0; i < presupuestos.length; i++) ...[
-                        if (i > 0) const Divider(),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 270),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: mensajes.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final msg = mensajes[idx];
+                        return _buildObraChatBubble(msg, fmt);
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Adjuntar foto',
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppTheme.wellBg,
+                        foregroundColor: AppTheme.bsAccent,
+                      ),
+                      onPressed: _sendingChat
+                          ? null
+                          : () => _captureAndSendSitePhoto(approvedObra),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 19),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _chatCtrl,
+                        minLines: 1,
+                        maxLines: 3,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) =>
+                            _sendObraChatMessage(approvedObra),
+                        decoration: InputDecoration(
+                          hintText: 'Mensaje al Administrador...',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
                             vertical: 10,
                           ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      presupuestos[i].concepto,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${presupuestos[i].categoria} · ${moneyFmt.format(presupuestos[i].monto)}',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                  ],
+                          filled: true,
+                          fillColor: AppTheme.wellBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Enviar',
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppTheme.bsDark,
+                        foregroundColor: AppTheme.inkOnDark,
+                      ),
+                      onPressed: _sendingChat
+                          ? null
+                          : () => _sendObraChatMessage(approvedObra),
+                      icon: _sendingChat
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppTheme.inkOnDark,
+                              ),
+                            )
+                          : const Icon(Icons.send_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // 5. PRESUPUESTOS (SOLO SI HAY SOLICITUDES REGISTRADAS)
+          if (presupuestos.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            BsCard(
+              header: Row(
+                children: [
+                  Icon(Icons.request_quote_outlined,
+                      size: 16, color: AppTheme.bsWarning),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Solicitudes de presupuesto',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const Spacer(),
+                  BsBadge(
+                    text: '${presupuestos.length}',
+                    variant: BsVariant.secondary,
+                  ),
+                ],
+              ),
+              bodyPadding: EdgeInsets.zero,
+              body: Column(
+                children: [
+                  for (int i = 0; i < presupuestos.length; i++) ...[
+                    if (i > 0) const Divider(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  presupuestos[i].concepto,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              BsBadge(
-                                text: presupuestos[i].estado,
-                                variant: presupuestos[i].estado == 'Aprobado' ||
-                                        presupuestos[i].estado == 'Reembolsado'
-                                    ? BsVariant.success
-                                    : presupuestos[i].estado == 'Rechazado'
-                                        ? BsVariant.danger
-                                        : BsVariant.warning,
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${presupuestos[i].categoria} · ${moneyFmt.format(presupuestos[i].monto)}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          BsBadge(
+                            text: presupuestos[i].estado,
+                            variant: presupuestos[i].estado == 'Aprobado' ||
+                                    presupuestos[i].estado == 'Reembolsado'
+                                ? BsVariant.success
+                                : presupuestos[i].estado == 'Rechazado'
+                                    ? BsVariant.danger
+                                    : BsVariant.warning,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 16),
+
+          // 6. MINIATURA DE GEOCERCA PARA CHECK-IN AL FINAL (SOLO LECTURA)
+          BsCard(
+            header: Row(
+              children: [
+                Icon(Icons.location_on_outlined,
+                    size: 16, color: AppTheme.bsDanger),
+                const SizedBox(width: 8),
+                Text(
+                  'Geocerca de Check-In',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                BsBadge(
+                  text: '${approvedObra.radioMetros.round()} m',
+                  variant: BsVariant.info,
+                ),
+              ],
+            ),
+            bodyPadding: const EdgeInsets.all(12),
+            body: GeofenceMapThumbnail(
+              latitude: approvedObra.latitud,
+              longitude: approvedObra.longitud,
+              radiusMeters: approvedObra.radioMetros,
+              height: 165,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniSprintStat(String label, int count, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.wellBg,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 1),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metaFilterChip({
+    required int index,
+    required String label,
+    required int count,
+    required Color accent,
+  }) {
+    final selected = _obraMetaTab == index;
+    return GestureDetector(
+      onTap: () => setState(() => _obraMetaTab = index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? accent.withValues(alpha: 0.14) : AppTheme.cardBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? accent : AppTheme.borderSubtle,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                color: selected ? accent : AppTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: selected ? accent : AppTheme.wellBg,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? Colors.white : AppTheme.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetaSprintCard(AvanceObraModel meta, DateFormat fmt) {
+    final accentColor = meta.estado == 'completado'
+        ? AppTheme.bsSuccess
+        : meta.estado == 'en_curso'
+            ? AppTheme.bsAccent
+            : AppTheme.bsWarning;
+
+    return BsCard(
+      bodyPadding: EdgeInsets.zero,
+      body: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openMetaDetailModal(meta),
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (meta.fotoBase64 != null &&
+                      meta.fotoBase64!.isNotEmpty) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(
+                        base64Decode(meta.fotoBase64!),
+                        width: 48,
+                        height: 48,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          meta.titulo,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${meta.fasePlaneacion} · ${fmt.format(meta.fecha)}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                  BsBadge(
+                    text: '${meta.porcentajeReal.round()}%',
+                    variant: meta.estado == 'completado'
+                        ? BsVariant.success
+                        : meta.estado == 'en_curso'
+                            ? BsVariant.info
+                            : BsVariant.warning,
+                  ),
+                ],
+              ),
+              if (meta.descripcion.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  meta.descripcion,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: (meta.porcentajeReal / 100.0).clamp(0.0, 1.0),
+                  minHeight: 5,
+                  backgroundColor: AppTheme.wellBg,
+                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text(
+                    'Toca para editar',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (meta.estado == 'pendiente')
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
+                        ),
+                      ),
+                      onPressed: () => _quickMoveMetaEstado(meta, 'en_curso'),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: const Text(
+                        'Iniciar',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else if (meta.estado == 'en_curso')
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: AppTheme.bsSuccess,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
+                        ),
+                      ),
+                      onPressed: () =>
+                          _quickMoveMetaEstado(meta, 'completado'),
+                      icon: const Icon(Icons.check_circle_outline_rounded,
+                          size: 16),
+                      label: const Text(
+                        'Completar',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: AppTheme.textSecondary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
+                        ),
+                      ),
+                      onPressed: () => _quickMoveMetaEstado(meta, 'en_curso'),
+                      icon: const Icon(Icons.replay_rounded, size: 15),
+                      label: const Text(
+                        'Reabrir',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildObraChatBubble(MensajeObraModel msg, DateFormat fmt) {
+    final isMine = msg.isSupervisor;
+    final bubbleBg = isMine ? AppTheme.bsDark : AppTheme.wellBg;
+    final textColor = isMine ? AppTheme.inkOnDark : AppTheme.textPrimary;
+    final metaColor = isMine
+        ? AppTheme.inkOnDark.withValues(alpha: 0.72)
+        : AppTheme.textSecondary;
+
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: bubbleBg,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(14),
+              topRight: const Radius.circular(14),
+              bottomLeft: Radius.circular(isMine ? 14 : 4),
+              bottomRight: Radius.circular(isMine ? 4 : 14),
+            ),
+            border: isMine ? null : Border.all(color: AppTheme.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                msg.isAdmin ? 'Administrador' : 'Supervisor',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: isMine ? AppTheme.inkOnDark.withValues(alpha: 0.8) : AppTheme.bsAccent,
+                ),
+              ),
+              if (msg.hasPhoto) ...[
+                const SizedBox(height: 6),
+                GestureDetector(
+                  onTap: () => _openPhotoLightbox(
+                    base64: msg.fotoBase64!,
+                    title: msg.texto.isNotEmpty
+                        ? msg.texto
+                        : 'Fotografía compartida',
+                    author: msg.isAdmin ? 'Administrador' : 'Supervisor',
+                    dateLabel: fmt.format(msg.fecha),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      base64Decode(msg.fotoBase64!),
+                      width: 220,
+                      height: 125,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ],
+              if (msg.texto.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  msg.texto,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: textColor,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  fmt.format(msg.fecha),
+                  style: TextStyle(fontSize: 10, color: metaColor),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

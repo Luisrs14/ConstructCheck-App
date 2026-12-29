@@ -7,11 +7,13 @@ import 'package:constructcheck/data/demo_catalog_seed.dart';
 import 'package:constructcheck/data/test_scenario_seed.dart';
 import 'package:constructcheck/models/activo_model.dart';
 import 'package:constructcheck/models/asistencia_model.dart';
+import 'package:constructcheck/models/avance_obra_model.dart';
 import 'package:constructcheck/models/catalogos_operacion_model.dart';
 import 'package:constructcheck/models/company_license_model.dart';
 import 'package:constructcheck/models/config_notificaciones_model.dart';
 import 'package:constructcheck/models/empleado_model.dart';
 import 'package:constructcheck/models/eventualidad_nota_model.dart';
+import 'package:constructcheck/models/mensaje_obra_model.dart';
 import 'package:constructcheck/models/obra_model.dart';
 import 'package:constructcheck/models/solicitud_tiempo_extra_model.dart';
 import 'package:constructcheck/models/user_role.dart';
@@ -1034,6 +1036,58 @@ void main() {
 
       // Dispose cleanly before auto-return timer fires in unit test environment
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test(
+    'AvanceObraModel infers sprint estado cleanly and MensajeObraModel round-trips chat + photos',
+    () {
+      // Legacy doc without explicit estado -> inferred from porcentajeReal
+      final inferredDone = AvanceObraModel.fromMap('av_1', {
+        'obraId': 'obra_01',
+        'titulo': 'Colado losa nivel 1',
+        'fasePlaneacion': 'Estructura',
+        'periodo': 'Diario',
+        'porcentajeReal': 100,
+        'porcentajePlaneado': 100,
+        'descripcion': 'Terminado sin contratiempos',
+        'reportadoPor': 'Supervisor',
+        'fecha': DateTime(2026, 12, 29, 10, 0).toIso8601String(),
+      });
+      expect(inferredDone.estado, 'completado');
+
+      final inferredPending = AvanceObraModel.fromMap('av_2', {
+        'obraId': 'obra_01',
+        'titulo': 'Cimbra nivel 2',
+        'porcentajeReal': 0,
+        'fecha': DateTime(2026, 12, 29, 11, 0).toIso8601String(),
+      });
+      expect(inferredPending.estado, 'pendiente');
+
+      final started = inferredPending.copyWith(
+        estado: 'en_curso',
+        porcentajeReal: 45,
+        descripcion: 'Iniciado por cuadrilla estructural',
+      );
+      expect(started.estado, 'en_curso');
+      expect(started.porcentajeReal, 45);
+      expect(started.toMap()['estado'], 'en_curso');
+
+      // MensajeObraModel round-trip
+      final msg = MensajeObraModel(
+        id: 'msg_1',
+        obraId: 'obra_01',
+        autorRol: 'ADMIN',
+        autorNombre: 'Administrador',
+        texto: 'Favor de revisar nivelación del eje B',
+        fotoBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+        fecha: DateTime(2026, 12, 29, 12, 30),
+      );
+      final parsed = MensajeObraModel.fromMap('msg_1', msg.toMap());
+      expect(parsed.isAdmin, isTrue);
+      expect(parsed.isSupervisor, isFalse);
+      expect(parsed.hasPhoto, isTrue);
+      expect(parsed.texto, 'Favor de revisar nivelación del eje B');
     },
   );
 }

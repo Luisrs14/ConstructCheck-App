@@ -241,6 +241,8 @@ export interface GastoTicket {
   tipoGasto?: 'TICKET_COMPRA' | 'PETICION_DINERO';
 }
 
+export type EstadoMetaObra = 'pendiente' | 'en_curso' | 'completado';
+
 export interface AvanceObra {
   id: string;
   obraId: string;
@@ -251,6 +253,17 @@ export interface AvanceObra {
   porcentajePlaneado: number;
   descripcion: string;
   reportadoPor: string;
+  fotoBase64?: string;
+  estado?: EstadoMetaObra;
+  fecha: Date;
+}
+
+export interface MensajeObra {
+  id: string;
+  obraId: string;
+  autorRol: 'ADMIN' | 'SUPERVISOR';
+  autorNombre: string;
+  texto: string;
   fotoBase64?: string;
   fecha: Date;
 }

@@ -1,9 +1,12 @@
-import { Fragment, useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import {
   addDoc,
   collection,
   deleteDoc,
   doc,
+  onSnapshot,
+  orderBy,
+  query,
   setDoc,
   Timestamp,
   updateDoc,
@@ -24,10 +27,12 @@ import {
   FolderKanban,
   Fuel,
   MapPin,
+  MessageSquare,
   MoreHorizontal,
   Pencil,
   Plus,
   Receipt,
+  Send,
   Settings2,
   Smartphone,
   Sparkles,
@@ -38,7 +43,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, DEFAULT_COMPANY_ID } from '../firebase';
 import { DEMO_ACTIVOS_SEED, DEMO_GASTOS_SEED } from '../data/demoCatalogSeed';
 import { CatalogosOperacionPanel } from './CatalogosOperacionPanel';
 import { sanitizeText, validateImageFile } from '../utils/security';
@@ -52,8 +57,10 @@ import {
   type BitacoraActivoItem,
   type CatalogosOperacion,
   type Empleado,
+  type EstadoMetaObra,
   type GastoTicket,
   type MedicionCombustible,
+  type MensajeObra,
   type Obra,
   type WebUser,
 } from '../types';
@@ -3623,6 +3630,7 @@ export function AvancesModuleView({
   const [periodoFilter, setPeriodoFilter] = useState('ALL');
   const [obraFilter, setObraFilter] = useState('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(true);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -3630,12 +3638,61 @@ export function AvancesModuleView({
   const [titulo, setTitulo] = useState('');
   const [fase, setFase] = useState(FASES_OBRA[2]);
   const [periodo, setPeriodo] = useState(PERIODOS[0]);
+  const [estadoMeta, setEstadoMeta] = useState<EstadoMetaObra>('en_curso');
   const [pctReal, setPctReal] = useState(50);
   const [pctPlan, setPctPlan] = useState(50);
   const [descripcion, setDescripcion] = useState('');
   const [fotoBase64, setFotoBase64] = useState<string | undefined>(undefined);
 
+  // Live Admin <-> Supervisor site chat state
+  const [mensajesObra, setMensajesObra] = useState<MensajeObra[]>([]);
+  const [chatObraId, setChatObraId] = useState(obras[0]?.id ?? 'obra_01');
+  const [chatTexto, setChatTexto] = useState('');
+  const [chatFoto, setChatFoto] = useState<string | undefined>(undefined);
+  const [chatSending, setChatSending] = useState(false);
+
+  const activeChatObraId = obraFilter !== 'ALL' ? obraFilter : chatObraId;
+
+  useEffect(() => {
+    const q = query(collection(db, 'mensajes_obra'), orderBy('fecha', 'asc'));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: MensajeObra[] = snap.docs.map((d) => {
+          const data = d.data();
+          const rawFecha = data.fecha;
+          let fecha = new Date();
+          if (rawFecha instanceof Timestamp) {
+            fecha = rawFecha.toDate();
+          } else if (typeof rawFecha === 'string') {
+            const parsed = new Date(rawFecha);
+            if (!Number.isNaN(parsed.getTime())) fecha = parsed;
+          }
+          return {
+            id: d.id,
+            obraId: String(data.obraId ?? 'obra_01'),
+            autorRol: data.autorRol === 'ADMIN' ? 'ADMIN' : 'SUPERVISOR',
+            autorNombre: String(data.autorNombre ?? (data.autorRol === 'ADMIN' ? 'Administrador' : 'Supervisor')),
+            texto: String(data.texto ?? ''),
+            fotoBase64: typeof data.fotoBase64 === 'string' && data.fotoBase64.length > 0 ? data.fotoBase64 : undefined,
+            fecha,
+          };
+        });
+        setMensajesObra(list);
+      },
+      () => {
+        setMensajesObra([]);
+      },
+    );
+    return () => unsub();
+  }, []);
+
   const obraNames = useMemo(() => new Map(obras.map((o) => [o.id, o.nombre])), [obras]);
+
+  const chatMessagesForObra = useMemo(
+    () => mensajesObra.filter((m) => m.obraId === activeChatObraId),
+    [mensajesObra, activeChatObraId],
+  );
 
   const filtered = useMemo(
     () =>
@@ -3650,6 +3707,11 @@ export function AvancesModuleView({
   const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const validationErr = await validateImageFile(file);
+    if (validationErr) {
+      setFeedback(validationErr);
+      return;
+    }
     try {
       const b64 = await compressImageFileToBase64(file, 880, 0.68);
       setFotoBase64(b64);
@@ -3658,19 +3720,63 @@ export function AvancesModuleView({
     }
   };
 
+  const handleChatPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const validationErr = await validateImageFile(file);
+    if (validationErr) {
+      setFeedback(validationErr);
+      return;
+    }
+    try {
+      const b64 = await compressImageFileToBase64(file, 880, 0.68);
+      setChatFoto(b64);
+    } catch {
+      setFeedback('No se pudo procesar la fotografía para el chat.');
+    }
+  };
+
+  const handleSendChat = async (e: FormEvent) => {
+    e.preventDefault();
+    if (chatSending) return;
+    const cleanText = sanitizeText(chatTexto, 1500);
+    if (!cleanText && !chatFoto) return;
+    setChatSending(true);
+    try {
+      await addDoc(collection(db, 'mensajes_obra'), {
+        companyId: DEFAULT_COMPANY_ID,
+        obraId: activeChatObraId,
+        autorRol: 'ADMIN',
+        autorNombre: sanitizeText(user.displayName || 'Administrador', 120),
+        texto: cleanText || 'Fotografía enviada desde Administración',
+        ...(chatFoto ? { fotoBase64: chatFoto } : {}),
+        fecha: Timestamp.now(),
+      });
+      setChatTexto('');
+      setChatFoto(undefined);
+    } catch {
+      setFeedback('No se pudo enviar el mensaje al Supervisor. Verifica permisos de Firestore.');
+    } finally {
+      setChatSending(false);
+    }
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!titulo.trim()) return;
     try {
       await addDoc(collection(db, 'avances_obra'), {
+        companyId: DEFAULT_COMPANY_ID,
         obraId,
-        titulo: titulo.trim(),
+        titulo: sanitizeText(titulo, 200),
         fasePlaneacion: fase,
         periodo,
         porcentajeReal: pctReal,
         porcentajePlaneado: pctPlan,
-        descripcion: descripcion.trim(),
-        reportadoPor: user.displayName,
+        descripcion: sanitizeText(descripcion, 1500),
+        reportadoPor: sanitizeText(user.displayName || 'Administrador', 120),
+        estado: estadoMeta,
         ...(fotoBase64 ? { fotoBase64 } : {}),
         fecha: Timestamp.now(),
       });
@@ -3678,7 +3784,7 @@ export function AvancesModuleView({
       setDescripcion('');
       setFotoBase64(undefined);
       setDrawerOpen(false);
-      setFeedback('Reporte de avance registrado en Firestore.');
+      setFeedback('Meta / reporte de avance registrado en Firestore.');
     } catch {
       setFeedback('Error de permisos al guardar avance en Firestore.');
     }
@@ -3730,21 +3836,173 @@ export function AvancesModuleView({
             </select>
           </div>
 
-          <button type="button" className="btn btn-primary" onClick={() => setDrawerOpen(true)}>
-            <Plus size={15} aria-hidden="true" /> Registrar Avance
-          </button>
+          <div className="action-group">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setChatOpen((prev) => !prev)}
+            >
+              <MessageSquare size={15} aria-hidden="true" />
+              {chatOpen ? 'Ocultar Chat' : `Chat Supervisor (${chatMessagesForObra.length})`}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setDrawerOpen(true)}>
+              <Plus size={15} aria-hidden="true" /> Nueva Meta / Avance
+            </button>
+          </div>
         </div>
       </div>
 
+      {/* Live Admin <-> Supervisor Site Chat & Shared Photos */}
+      {chatOpen && (
+        <div className="card" style={{ marginBottom: 18, padding: 16 }}>
+          <div className="preset-row" style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <MessageSquare size={17} aria-hidden="true" />
+              <strong style={{ fontSize: 14 }}>Chat y Fotos con Supervisor</strong>
+              <span className="badge badge-slate">
+                {obraNames.get(activeChatObraId) ?? activeChatObraId}
+              </span>
+            </div>
+            {obraFilter === 'ALL' && obras.length > 1 && (
+              <select
+                className="input input-auto"
+                value={chatObraId}
+                onChange={(e) => setChatObraId(e.target.value)}
+                aria-label="Obra del chat"
+              >
+                {obras.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div
+            style={{
+              maxHeight: 260,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              padding: '8px 4px',
+              marginBottom: 12,
+              borderTop: '1px solid var(--border-subtle)',
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            {chatMessagesForObra.length === 0 ? (
+              <div className="cell-muted" style={{ padding: '14px 4px' }}>
+                Aún no hay mensajes en esta obra. Envía instrucciones o fotografías al Supervisor; aparecerán automáticamente en su chat y carrusel de obra.
+              </div>
+            ) : (
+              chatMessagesForObra.map((m) => {
+                const isAdmin = m.autorRol === 'ADMIN';
+                const imgSrc = toImgSrc(m.fotoBase64);
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      alignSelf: isAdmin ? 'flex-end' : 'flex-start',
+                      maxWidth: '78%',
+                      padding: '9px 12px',
+                      borderRadius: 12,
+                      background: isAdmin ? 'var(--accent-soft, rgba(37,99,235,0.12))' : 'var(--bg-muted, rgba(148,163,184,0.12))',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, opacity: 0.8 }}>
+                      {isAdmin ? 'Administrador' : 'Supervisor'} ·{' '}
+                      {m.fecha.toLocaleString('es-MX', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </div>
+                    {imgSrc && (
+                      <button
+                        type="button"
+                        className="photo-thumb-btn"
+                        style={{ marginBottom: 6, maxWidth: 220 }}
+                        onClick={() => setPhotoPreview(imgSrc)}
+                      >
+                        <img
+                          src={imgSrc}
+                          alt={m.texto || 'Foto compartida en obra'}
+                          style={{ width: '100%', maxHeight: 130, objectFit: 'cover', borderRadius: 8 }}
+                        />
+                      </button>
+                    )}
+                    {m.texto && <div style={{ fontSize: 13, lineHeight: 1.4 }}>{m.texto}</div>}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSendChat}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+          >
+            <label className="btn btn-outline file-upload-label" style={{ margin: 0 }}>
+              <Camera size={15} aria-hidden="true" />
+              {chatFoto ? 'Foto lista' : 'Foto'}
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                className="sr-only"
+                onChange={(e) => void handleChatPhotoUpload(e)}
+              />
+            </label>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 200 }}
+              placeholder="Escribe una instrucción o comentario para el Supervisor..."
+              value={chatTexto}
+              onChange={(e) => setChatTexto(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={chatSending || (!chatTexto.trim() && !chatFoto)}
+            >
+              <Send size={14} aria-hidden="true" />
+              {chatSending ? 'Enviando…' : 'Enviar'}
+            </button>
+          </form>
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <div className="card ticket-empty">
-          No hay reportes de avance registrados aún. Captura avances diarios, semanales o mensuales con evidencia fotográfica.
+          No hay reportes de avance registrados aún. Captura metas y avances diarios, semanales o mensuales con evidencia fotográfica.
         </div>
       ) : (
         <div className="proposals-grid">
           {filtered.map((a) => {
             const imgSrc = toImgSrc(a.fotoBase64);
             const onTrack = a.porcentajeReal >= a.porcentajePlaneado;
+            const estado =
+              a.estado ??
+              (a.porcentajeReal >= 100
+                ? 'completado'
+                : a.porcentajeReal > 0
+                  ? 'en_curso'
+                  : 'pendiente');
+            const estadoLabel =
+              estado === 'completado'
+                ? 'Completada'
+                : estado === 'en_curso'
+                  ? 'En curso'
+                  : 'Pendiente';
+            const estadoBadgeClass =
+              estado === 'completado'
+                ? 'badge-green'
+                : estado === 'en_curso'
+                  ? 'badge-blue'
+                  : 'badge-orange';
             return (
               <div key={a.id} className="card proposal-card">
                 <div className="ticket-head">
@@ -3761,6 +4019,7 @@ export function AvancesModuleView({
                 </div>
 
                 <div className="ticket-meta">
+                  <span className={`badge ${estadoBadgeClass}`}>{estadoLabel}</span>
                   <span className="badge badge-blue">{a.periodo}</span>
                   <span className="badge badge-slate">{a.fasePlaneacion}</span>
                   <span className="badge badge-slate">
@@ -3806,12 +4065,12 @@ export function AvancesModuleView({
             className="slide-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label="Registrar avance de obra"
+            aria-label="Registrar meta o avance de obra"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="slide-header">
               <div>
-                <h3>Nuevo Avance</h3>
+                <h3>Nueva Meta / Avance</h3>
               </div>
               <button
                 type="button"
@@ -3841,7 +4100,7 @@ export function AvancesModuleView({
               </div>
 
               <div className="form-group">
-                <label htmlFor="av-tit">Título del avance</label>
+                <label htmlFor="av-tit">Título de la meta / avance</label>
                 <input
                   id="av-tit"
                   className="input"
@@ -3850,6 +4109,26 @@ export function AvancesModuleView({
                   onChange={(e) => setTitulo(e.target.value)}
                   required
                 />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="av-est">Estado de la meta</label>
+                <select
+                  id="av-est"
+                  className="input"
+                  value={estadoMeta}
+                  onChange={(e) => {
+                    const next = e.target.value as EstadoMetaObra;
+                    setEstadoMeta(next);
+                    if (next === 'pendiente') setPctReal(0);
+                    else if (next === 'completado') setPctReal(100);
+                    else if (pctReal === 0 || pctReal === 100) setPctReal(50);
+                  }}
+                >
+                  <option value="pendiente">Pendiente</option>
+                  <option value="en_curso">En curso</option>
+                  <option value="completado">Completada</option>
+                </select>
               </div>
 
               <div className="form-row-2">
@@ -3894,7 +4173,11 @@ export function AvancesModuleView({
                     min={0}
                     max={100}
                     value={pctReal}
-                    onChange={(e) => setPctReal(Number(e.target.value))}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setPctReal(val);
+                      setEstadoMeta(val >= 100 ? 'completado' : val <= 0 ? 'pendiente' : 'en_curso');
+                    }}
                   />
                 </div>
                 <div className="form-group">
@@ -3933,7 +4216,7 @@ export function AvancesModuleView({
               </label>
 
               <button type="submit" className="btn btn-primary btn-full">
-                Guardar Avance
+                Guardar Meta / Avance
               </button>
             </form>
           </div>

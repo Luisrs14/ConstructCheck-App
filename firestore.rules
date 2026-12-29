@@ -153,6 +153,7 @@ rules_version = '2';
 //    - descripcion: string (optional, <= 2000)
 //    - reportadoPor: string (required, 1..150)
 //    - fotoBase64: string (optional, <= 750000)
+//    - estado: string (optional, 'pendiente' | 'en_curso' | 'completado')
 //    - fecha: timestamp | ISO string (required)
 //    - id: string (optional, <= 100)
 //
@@ -333,6 +334,16 @@ rules_version = '2';
 //    - createdAt / creadoEn: timestamp | ISO string (optional, immutable once set)
 //    - updatedAt / actualizadoEn: timestamp | ISO string (optional)
 //    - Capped at 1..40 total keys to prevent empty docs and schema-flooding DoS
+//
+// 20. Collection: mensajes_obra/{mensajeId} (Admin <-> Supervisor site chat + shared photos; immutable)
+//    - companyId: string (optional, immutable once set, 1..100)
+//    - obraId: string (required, 1..100)
+//    - autorRol: string (required, 'ADMIN' | 'SUPERVISOR'; non-admin create restricted to 'SUPERVISOR')
+//    - autorNombre: string (required, 1..150)
+//    - texto: string (optional, <= 1500; required non-empty if fotoBase64 is empty/absent)
+//    - fotoBase64: string (optional, <= 750000; required non-empty if texto is empty/absent)
+//    - fecha: timestamp | ISO string (required)
+//    - id: string (optional, <= 100)
 //
 // ===============================================================
 
@@ -712,7 +723,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
           'id', 'companyId', 'obraId', 'titulo', 'fasePlaneacion', 'periodo',
           'porcentajeReal', 'porcentajePlaneado', 'descripcion',
-          'reportadoPor', 'fotoBase64', 'fecha'
+          'reportadoPor', 'fotoBase64', 'estado', 'fecha'
         ])
         && hasRequiredFields(data, [
           'obraId', 'titulo', 'fasePlaneacion', 'periodo',
@@ -729,6 +740,9 @@ service cloud.firestore {
         && isOptionalString(data, 'descripcion', 2000)
         && isRequiredString(data, 'reportadoPor', 1, 150)
         && isOptionalString(data, 'fotoBase64', 750000)
+        && (isNullOrAbsent(data, 'estado')
+            || (data.estado is string
+                && data.estado in ['pendiente', 'en_curso', 'completado']))
         && isValidDateField(data, 'fecha');
     }
 
@@ -1044,6 +1058,27 @@ service cloud.firestore {
         && isOptionalDateField(data, 'actualizadoEn');
     }
 
+    function isValidMensajeObra(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'companyId', 'obraId', 'autorRol', 'autorNombre', 'texto',
+          'fotoBase64', 'fecha'
+        ])
+        && hasRequiredFields(data, ['obraId', 'autorRol', 'autorNombre', 'fecha'])
+        && isOptionalString(data, 'id', 100)
+        && isOptionalCompanyId(data)
+        && isRequiredString(data, 'obraId', 1, 100)
+        && data.autorRol is string
+        && data.autorRol in ['ADMIN', 'SUPERVISOR']
+        && isRequiredString(data, 'autorNombre', 1, 150)
+        && isOptionalString(data, 'texto', 1500)
+        && isOptionalString(data, 'fotoBase64', 750000)
+        && isValidDateField(data, 'fecha')
+        && (
+          ('texto' in data && data.texto is string && data.texto.trim().size() > 0)
+          || ('fotoBase64' in data && data.fotoBase64 is string && data.fotoBase64.trim().size() > 0)
+        );
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1166,17 +1201,24 @@ service cloud.firestore {
       allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
-    // 7. Avances de Obra - Tenant-isolated; signed-in (Supervisor/Kiosk/Admin/Dev) read & create; Admin/Dev update & delete
+    // 7. Avances de Obra - Tenant-isolated; signed-in read & create; Admin/Dev full update & delete;
+    //    non-admin signed-in Supervisor may only update progress fields
     match /avances_obra/{avanceId} {
       allow read: if isSignedIn() && belongsToUserCompany(resource.data);
       allow create: if isSignedIn()
         && belongsToUserCompany(request.resource.data)
         && isValidAvanceObra(request.resource.data);
-      allow update: if isAdminOrDev()
+      allow update: if isSignedIn()
         && belongsToUserCompany(resource.data)
         && belongsToUserCompany(request.resource.data)
         && isCompanyIdImmutable()
-        && isValidAvanceObra(request.resource.data);
+        && isValidAvanceObra(request.resource.data)
+        && (
+          isAdminOrDev()
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'estado', 'porcentajeReal', 'descripcion', 'fotoBase64'
+          ])
+        );
       allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
     }
 
@@ -1434,7 +1476,18 @@ service cloud.firestore {
       allow delete: if isDev() && belongsToUserCompany(resource.data);
     }
 
-    // 20. Default Deny Fallback
+    // 20. Mensajes de Obra (Admin <-> Supervisor site chat + shared photos; immutable)
+    match /mensajes_obra/{mensajeId} {
+      allow read: if isSignedIn() && belongsToUserCompany(resource.data);
+      allow create: if isSignedIn()
+        && belongsToUserCompany(request.resource.data)
+        && isValidMensajeObra(request.resource.data)
+        && (isAdminOrDev() || request.resource.data.autorRol == 'SUPERVISOR');
+      allow update: if false;
+      allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);
+    }
+
+    // 21. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

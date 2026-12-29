@@ -14,6 +14,7 @@ import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
 import '../models/eventualidad_nota_model.dart';
 import '../models/gasto_ticket_model.dart';
+import '../models/mensaje_obra_model.dart';
 import '../models/obra_model.dart';
 import '../models/solicitud_cambio_model.dart';
 import '../models/solicitud_tiempo_extra_model.dart';
@@ -65,6 +66,7 @@ class AppProvider extends ChangeNotifier {
   List<ActivoModel> _activos = [];
   List<GastoTicketModel> _gastosTickets = [];
   List<AvanceObraModel> _avancesObra = [];
+  List<MensajeObraModel> _mensajesObra = [];
   List<SolicitudCambioModel> _solicitudesCambio = [];
   List<AlertaAdminModel> _alertasAdmin = [];
   List<EventualidadNotaModel> _eventualidadesNotas = [];
@@ -84,6 +86,7 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<List<ActivoModel>>? _activosSub;
   StreamSubscription<List<GastoTicketModel>>? _gastosSub;
   StreamSubscription<List<AvanceObraModel>>? _avancesSub;
+  StreamSubscription<List<MensajeObraModel>>? _mensajesObraSub;
   StreamSubscription<List<SolicitudCambioModel>>? _solicitudesSub;
   StreamSubscription<List<AlertaAdminModel>>? _alertasSub;
   StreamSubscription<CatalogosOperacionModel>? _catalogosSub;
@@ -130,6 +133,7 @@ class AppProvider extends ChangeNotifier {
   List<ActivoModel> get activos => List.unmodifiable(_activos);
   List<GastoTicketModel> get gastosTickets => List.unmodifiable(_gastosTickets);
   List<AvanceObraModel> get avancesObra => List.unmodifiable(_avancesObra);
+  List<MensajeObraModel> get mensajesObra => List.unmodifiable(_mensajesObra);
   List<SolicitudCambioModel> get solicitudesCambio =>
       List.unmodifiable(_solicitudesCambio);
   List<AlertaAdminModel> get alertasAdmin => List.unmodifiable(_alertasAdmin);
@@ -411,6 +415,7 @@ class AppProvider extends ChangeNotifier {
     _activosSub?.cancel();
     _gastosSub?.cancel();
     _avancesSub?.cancel();
+    _mensajesObraSub?.cancel();
     _solicitudesSub?.cancel();
     _catalogosSub?.cancel();
     _alertasSub?.cancel();
@@ -523,6 +528,14 @@ class AppProvider extends ChangeNotifier {
     _avancesSub = firestoreService.watchAvancesObra().listen(
       (list) {
         _avancesObra = list;
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _mensajesObraSub = firestoreService.watchMensajesObra().listen(
+      (list) {
+        _mensajesObra = list;
         notifyListeners();
       },
       onError: (_) {},
@@ -1399,10 +1412,77 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> actualizarAvanceObraProgress({
+    required AvanceObraModel avance,
+    required String estado,
+    required double porcentajeReal,
+    String? descripcion,
+    String? fotoBase64,
+  }) async {
+    await authService.ensureSignedInForWrite();
+    final cleanDesc = descripcion != null
+        ? SecuritySanitizer.sanitizeText(descripcion, maxLength: 1500)
+        : null;
+    await firestoreService.updateAvanceObraProgress(
+      avanceId: avance.id,
+      estado: estado,
+      porcentajeReal: porcentajeReal,
+      descripcion: cleanDesc,
+      fotoBase64: fotoBase64,
+    );
+    _avancesObra = _avancesObra
+        .map(
+          (a) => a.id == avance.id
+              ? a.copyWith(
+                  estado: estado,
+                  porcentajeReal: porcentajeReal,
+                  descripcion: cleanDesc ?? a.descripcion,
+                  fotoBase64: fotoBase64 ?? a.fotoBase64,
+                )
+              : a,
+        )
+        .toList();
+    notifyListeners();
+  }
+
   Future<void> eliminarAvanceObra(String avanceId) async {
     await firestoreService.deleteAvanceObra(avanceId);
     _avancesObra = _avancesObra.where((a) => a.id != avanceId).toList();
     notifyListeners();
+  }
+
+  // -------------------- CHAT DE OBRA (ADMIN <-> SUPERVISOR) --------------------
+
+  Future<MensajeObraModel> enviarMensajeObra({
+    required String obraId,
+    required String texto,
+    String? fotoBase64,
+    String? autorRolOverride,
+  }) async {
+    await authService.ensureSignedInForWrite();
+    final cleanText = SecuritySanitizer.sanitizeText(texto, maxLength: 1500);
+    if (cleanText.isEmpty && (fotoBase64 == null || fotoBase64.isEmpty)) {
+      throw ArgumentError('Escribe un mensaje o adjunta una fotografía.');
+    }
+    final autorRol = autorRolOverride ??
+        (_currentRole == UserRole.admin ? 'ADMIN' : 'SUPERVISOR');
+    final autorNombre = autorRol == 'ADMIN' ? 'Administrador' : 'Supervisor';
+    final saved = await firestoreService.createMensajeObra(
+      MensajeObraModel(
+        id: '',
+        obraId: obraId,
+        autorRol: autorRol,
+        autorNombre: autorNombre,
+        texto: cleanText,
+        fotoBase64: fotoBase64,
+        fecha: DateTime.now(),
+      ),
+    );
+    if (!_mensajesObra.any((m) => m.id == saved.id)) {
+      _mensajesObra = [..._mensajesObra, saved];
+      notifyListeners();
+    }
+    return saved;
   }
 
   // -------------------- SOLICITUDES DE CAMBIO (SUPERVISOR -> ADMIN) --------------------
@@ -1870,6 +1950,7 @@ class AppProvider extends ChangeNotifier {
     _activosSub?.cancel();
     _gastosSub?.cancel();
     _avancesSub?.cancel();
+    _mensajesObraSub?.cancel();
     _solicitudesSub?.cancel();
     _alertasSub?.cancel();
     _catalogosSub?.cancel();

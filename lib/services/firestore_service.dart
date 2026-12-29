@@ -11,6 +11,7 @@ import '../models/config_notificaciones_model.dart';
 import '../models/empleado_model.dart';
 import '../models/eventualidad_nota_model.dart';
 import '../models/gasto_ticket_model.dart';
+import '../models/mensaje_obra_model.dart';
 import '../models/obra_model.dart';
 import '../models/solicitud_cambio_model.dart';
 import '../models/solicitud_tiempo_extra_model.dart';
@@ -31,6 +32,8 @@ class FirestoreService {
       _db.collection('gastos_tickets');
   CollectionReference<Map<String, dynamic>> get _avancesRef =>
       _db.collection('avances_obra');
+  CollectionReference<Map<String, dynamic>> get _mensajesObraRef =>
+      _db.collection('mensajes_obra');
   CollectionReference<Map<String, dynamic>> get _solicitudesRef =>
       _db.collection('solicitudes_cambio');
   CollectionReference<Map<String, dynamic>> get _catalogosRef =>
@@ -455,14 +458,58 @@ class FirestoreService {
       descripcion: avance.descripcion,
       reportadoPor: avance.reportadoPor,
       fotoBase64: avance.fotoBase64,
+      estado: avance.estado,
       fecha: avance.fecha,
     );
     await _offlineSafeWrite(docRef.set(saved.toMap()));
     return saved;
   }
 
+  Future<void> updateAvanceObraProgress({
+    required String avanceId,
+    required String estado,
+    required double porcentajeReal,
+    String? descripcion,
+    String? fotoBase64,
+  }) async {
+    final payload = <String, dynamic>{
+      'estado': estado,
+      'porcentajeReal': porcentajeReal,
+      'descripcion': ?descripcion,
+      'fotoBase64': ?fotoBase64,
+    };
+    await _offlineSafeWrite(_avancesRef.doc(avanceId).update(payload));
+  }
+
   Future<void> deleteAvanceObra(String avanceId) async {
     await _offlineSafeWrite(_avancesRef.doc(avanceId).delete());
+  }
+
+  // -------------------- CHAT DE OBRA (ADMIN <-> SUPERVISOR) --------------------
+
+  Stream<List<MensajeObraModel>> watchMensajesObra() {
+    return _mensajesObraRef.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => MensajeObraModel.fromMap(doc.id, doc.data()))
+          .toList();
+      list.sort((a, b) => a.fecha.compareTo(b.fecha));
+      return list;
+    });
+  }
+
+  Future<MensajeObraModel> createMensajeObra(MensajeObraModel mensaje) async {
+    final docRef = _mensajesObraRef.doc();
+    final saved = MensajeObraModel(
+      id: docRef.id,
+      obraId: mensaje.obraId,
+      autorRol: mensaje.autorRol,
+      autorNombre: mensaje.autorNombre,
+      texto: mensaje.texto,
+      fotoBase64: mensaje.fotoBase64,
+      fecha: mensaje.fecha,
+    );
+    await _offlineSafeWrite(docRef.set(saved.toMap()));
+    return saved;
   }
 
   // -------------------- SOLICITUDES DE CAMBIO (SUPERVISOR -> ADMIN) --------------------
