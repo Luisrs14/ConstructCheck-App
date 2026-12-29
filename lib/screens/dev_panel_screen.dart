@@ -15,13 +15,204 @@ import '../widgets/bootstrap_components.dart';
 import '../widgets/smooth_segmented_control.dart';
 
 /// Mobile Dev Panel (`/dev`, accessible ONLY when Test Mode is enabled).
-/// Mirrors the redesigned Web Dev Studio (Kanban 3 columns + MVP line + PRD +
-/// SDLC steps + Dev Tickets) cleanly WITHOUT the Android Emulator.
+/// Mirrors the redesigned Web Dev Studio (Kanban 3 columns + User/Tab grouping +
+/// 4000-char comments + MVP line + PRD + SDLC steps + Dev Tickets) WITHOUT
+/// the Android Emulator.
 class DevPanelScreen extends StatefulWidget {
   const DevPanelScreen({super.key});
 
   @override
   State<DevPanelScreen> createState() => _DevPanelScreenState();
+}
+
+const int _kMaxCommentChars = 4000;
+
+const List<String> _kTargetUsers = [
+  'Trabajador',
+  'Supervisor',
+  'Administrador',
+  'Dev',
+  'General',
+];
+
+const Map<String, List<String>> _kTabsByUser = {
+  'Trabajador': [
+    'General',
+    'Inicio / Login',
+    'Kiosco Check-In',
+    'Escáner Facial 3D',
+    'Comprobante',
+    'Gastos',
+    'Privacidad y Cuenta',
+  ],
+  'Supervisor': [
+    'General',
+    'Personal',
+    'Obra / Geocerca',
+    'Asistencias Semáforo',
+    'Tiempo Extra / Eventualidades',
+  ],
+  'Administrador': [
+    'General',
+    'Inicio / Hub',
+    'Aprobaciones',
+    'Obra / Geocerca',
+    'Asistencias / Reportes',
+    'Nóminas',
+    'Recursos Humanos',
+    'Activos y Maquinaria',
+    'Gastos y Tickets',
+    'Avances de Obra',
+    'Licencia B2B',
+  ],
+  'Dev': [
+    'General',
+    'Tablero Kanban',
+    'PRD',
+    'Sprints y SDLC',
+    'Canal Dev (Tickets)',
+    'Emulador Android',
+  ],
+  'General': [
+    'General',
+    'Seguridad y Reglas',
+    'Infraestructura / Firebase',
+    'Google Play / Despliegue',
+    'Tema y Navegación',
+  ],
+};
+
+({String targetUser, String targetTab}) _inferUserAndTab(
+  String title,
+  String module,
+  String notes,
+) {
+  final text = '$title $module $notes'.toLowerCase();
+  if (text.contains('trabajador') ||
+      text.contains('kiosco') ||
+      text.contains('escáner') ||
+      text.contains('escaner') ||
+      text.contains('facial') ||
+      text.contains('biometr') ||
+      text.contains('comprobante') ||
+      text.contains('lfpdppp') ||
+      text.contains('privacidad')) {
+    if (text.contains('facial') ||
+        text.contains('biometr') ||
+        text.contains('escáner') ||
+        text.contains('escaner')) {
+      return (targetUser: 'Trabajador', targetTab: 'Escáner Facial 3D');
+    }
+    if (text.contains('kiosco') ||
+        text.contains('check-in') ||
+        text.contains('check in')) {
+      return (targetUser: 'Trabajador', targetTab: 'Kiosco Check-In');
+    }
+    if (text.contains('comprobante')) {
+      return (targetUser: 'Trabajador', targetTab: 'Comprobante');
+    }
+    if (text.contains('privacidad') ||
+        text.contains('lfpdppp') ||
+        text.contains('cuenta')) {
+      return (targetUser: 'Trabajador', targetTab: 'Privacidad y Cuenta');
+    }
+    return (targetUser: 'Trabajador', targetTab: 'General');
+  }
+
+  if (text.contains('supervisor') &&
+      !text.contains('aprobaci') &&
+      !text.contains('admin')) {
+    if (text.contains('geocerca') ||
+        text.contains('mapa') ||
+        text.contains('obra')) {
+      return (targetUser: 'Supervisor', targetTab: 'Obra / Geocerca');
+    }
+    if (text.contains('personal') || text.contains('alta')) {
+      return (targetUser: 'Supervisor', targetTab: 'Personal');
+    }
+    return (targetUser: 'Supervisor', targetTab: 'General');
+  }
+
+  if (text.contains('geocerca') || text.contains('mapa interactivo')) {
+    return (targetUser: 'Supervisor', targetTab: 'Obra / Geocerca');
+  }
+
+  if (text.contains('dev') ||
+      text.contains('kanban') ||
+      text.contains('sprint') ||
+      text.contains('prd') ||
+      text.contains('sdlc') ||
+      text.contains('emulador')) {
+    if (text.contains('kanban') || text.contains('backlog')) {
+      return (targetUser: 'Dev', targetTab: 'Tablero Kanban');
+    }
+    if (text.contains('prd')) {
+      return (targetUser: 'Dev', targetTab: 'PRD');
+    }
+    return (targetUser: 'Dev', targetTab: 'Sprints y SDLC');
+  }
+
+  if (text.contains('admin') ||
+      text.contains('aprobaci') ||
+      text.contains('nómina') ||
+      text.contains('nomina') ||
+      text.contains('recursos humanos') ||
+      text.contains(' rh') ||
+      text.contains('activo') ||
+      text.contains('maquinaria') ||
+      text.contains('combustible') ||
+      text.contains('gasto') ||
+      text.contains('avance') ||
+      text.contains('licencia') ||
+      text.contains('cfdi') ||
+      text.contains('excel') ||
+      text.contains('reporte') ||
+      text.contains('asistencia') ||
+      text.contains('notificaci')) {
+    if (text.contains('aprobaci') || text.contains('notificaci')) {
+      return (targetUser: 'Administrador', targetTab: 'Aprobaciones');
+    }
+    if (text.contains('nómina') || text.contains('nomina')) {
+      return (targetUser: 'Administrador', targetTab: 'Nóminas');
+    }
+    if (text.contains('licencia') || text.contains('b2b') || text.contains('cfdi')) {
+      return (targetUser: 'Administrador', targetTab: 'Licencia B2B');
+    }
+    if (text.contains('activo') ||
+        text.contains('maquinaria') ||
+        text.contains('combustible')) {
+      return (targetUser: 'Administrador', targetTab: 'Activos y Maquinaria');
+    }
+    if (text.contains('gasto') || text.contains('ticket')) {
+      return (targetUser: 'Administrador', targetTab: 'Gastos y Tickets');
+    }
+    if (text.contains('avance')) {
+      return (targetUser: 'Administrador', targetTab: 'Avances de Obra');
+    }
+    if (text.contains('excel') ||
+        text.contains('reporte') ||
+        text.contains('asistencia') ||
+        text.contains('semáforo')) {
+      return (targetUser: 'Administrador', targetTab: 'Asistencias / Reportes');
+    }
+    return (targetUser: 'Administrador', targetTab: 'Recursos Humanos');
+  }
+
+  if (text.contains('play') || text.contains('aab') || text.contains('apk')) {
+    return (targetUser: 'General', targetTab: 'Google Play / Despliegue');
+  }
+  if (text.contains('firebase') || text.contains('uvm') || text.contains('infra')) {
+    return (targetUser: 'General', targetTab: 'Infraestructura / Firebase');
+  }
+  if (text.contains('regla') ||
+      text.contains('seguridad') ||
+      text.contains('rbac') ||
+      text.contains('owasp') ||
+      text.contains('app check')) {
+    return (targetUser: 'General', targetTab: 'Seguridad y Reglas');
+  }
+
+  return (targetUser: 'General', targetTab: 'General');
 }
 
 class _DevBacklogTask {
@@ -31,7 +222,9 @@ class _DevBacklogTask {
   final String column; // 'todo' | 'in_progress' | 'done'
   final bool isMvp;
   final String module;
-  final String testSteps;
+  final String targetUser;
+  final String targetTab;
+  final String comments;
   final int priorityOrder;
 
   const _DevBacklogTask({
@@ -41,23 +234,32 @@ class _DevBacklogTask {
     required this.column,
     required this.isMvp,
     required this.module,
-    required this.testSteps,
+    required this.targetUser,
+    required this.targetTab,
+    required this.comments,
     required this.priorityOrder,
   });
 
   _DevBacklogTask copyWith({
     String? column,
     bool? isMvp,
+    String? targetUser,
+    String? targetTab,
+    String? comments,
     int? priorityOrder,
   }) {
+    final nextUser = targetUser ?? this.targetUser;
+    final nextTab = targetTab ?? this.targetTab;
     return _DevBacklogTask(
       id: id,
       code: code,
       title: title,
       column: column ?? this.column,
       isMvp: isMvp ?? this.isMvp,
-      module: module,
-      testSteps: testSteps,
+      module: nextTab == 'General' ? nextUser : '$nextUser · $nextTab',
+      targetUser: nextUser,
+      targetTab: nextTab,
+      comments: comments ?? this.comments,
       priorityOrder: priorityOrder ?? this.priorityOrder,
     );
   }
@@ -67,8 +269,11 @@ class _DevBacklogTask {
         'title': title,
         'column': column,
         'isMvp': isMvp,
-        'module': module,
-        'testSteps': testSteps,
+        'module': targetTab == 'General' ? targetUser : '$targetUser · $targetTab',
+        'targetUser': targetUser,
+        'targetTab': targetTab,
+        'comments': comments,
+        'testSteps': comments,
         'priorityOrder': priorityOrder,
         'companyId': SecuritySanitizer.defaultCompanyId,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
@@ -77,14 +282,24 @@ class _DevBacklogTask {
   factory _DevBacklogTask.fromDoc(String id, Map<String, dynamic> map) {
     final rawCol = (map['column'] ?? 'todo').toString();
     final col = (rawCol == 'in_progress' || rawCol == 'done') ? rawCol : 'todo';
+    final title = (map['title'] ?? '').toString();
+    final module = (map['module'] ?? 'General').toString();
+    final notes = (map['comments'] ?? map['testSteps'] ?? map['description'] ?? '').toString();
+    final inferred = _inferUserAndTab(title, module, notes);
+    final rawUser = (map['targetUser'] ?? '').toString();
+    final targetUser = _kTargetUsers.contains(rawUser) ? rawUser : inferred.targetUser;
+    final rawTab = (map['targetTab'] ?? '').toString().trim();
+    final targetTab = rawTab.isNotEmpty ? rawTab : inferred.targetTab;
     return _DevBacklogTask(
       id: id,
       code: (map['code'] ?? id.toUpperCase()).toString(),
-      title: (map['title'] ?? '').toString(),
+      title: title,
       column: col,
       isMvp: map['isMvp'] as bool? ?? true,
-      module: (map['module'] ?? 'App + Web').toString(),
-      testSteps: (map['testSteps'] ?? '').toString(),
+      module: module,
+      targetUser: targetUser,
+      targetTab: targetTab,
+      comments: notes,
       priorityOrder: (map['priorityOrder'] as num?)?.toInt() ?? 99,
     );
   }
@@ -122,7 +337,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Biometría Facial',
-      testSteps: 'Completar Check-In en dispositivo físico y comprobar rechazo de foto plana.',
+      targetUser: 'Trabajador',
+      targetTab: 'Escáner Facial 3D',
+      comments: 'Completar Check-In en dispositivo físico y comprobar rechazo de foto plana.',
       priorityOrder: 1,
     ),
     _DevBacklogTask(
@@ -132,7 +349,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Geocerca GPS',
-      testSteps: 'Mover pin en mapa, guardar y comprobar distancia en Kiosco.',
+      targetUser: 'Supervisor',
+      targetTab: 'Obra / Geocerca',
+      comments: 'Mover pin en mapa, guardar y comprobar distancia en Kiosco.',
       priorityOrder: 2,
     ),
     _DevBacklogTask(
@@ -142,7 +361,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Seguridad / Auth',
-      testSteps: 'Intentar entrar con Admin en Supervisor y confirmar bloqueo.',
+      targetUser: 'General',
+      targetTab: 'Seguridad y Reglas',
+      comments: 'Intentar entrar con Admin en Supervisor y confirmar bloqueo.',
       priorityOrder: 3,
     ),
     _DevBacklogTask(
@@ -152,7 +373,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Aprobaciones',
-      testSteps: 'Enviar solicitud desde Supervisor y aprobar desde Admin.',
+      targetUser: 'Administrador',
+      targetTab: 'Aprobaciones',
+      comments: 'Enviar solicitud desde Supervisor y aprobar desde Admin.',
       priorityOrder: 4,
     ),
     _DevBacklogTask(
@@ -162,7 +385,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Asistencias',
-      testSteps: 'Filtrar asistencias y descargar Excel sin métricas biométricas.',
+      targetUser: 'Administrador',
+      targetTab: 'Asistencias / Reportes',
+      comments: 'Filtrar asistencias y descargar Excel sin métricas biométricas.',
       priorityOrder: 5,
     ),
     _DevBacklogTask(
@@ -172,7 +397,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Operación ERP',
-      testSteps: 'Registrar consumo anómalo de combustible y validar alerta.',
+      targetUser: 'Administrador',
+      targetTab: 'Recursos Humanos',
+      comments: 'Registrar consumo anómalo de combustible y validar alerta.',
       priorityOrder: 6,
     ),
     _DevBacklogTask(
@@ -182,7 +409,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Seguridad OWASP',
-      testSteps: 'Correr flutter test y build web verificando 0 mapas públicos.',
+      targetUser: 'General',
+      targetTab: 'Seguridad y Reglas',
+      comments: 'Correr flutter test y build web verificando 0 mapas públicos.',
       priorityOrder: 7,
     ),
     _DevBacklogTask(
@@ -192,17 +421,21 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'done',
       isMvp: true,
       module: 'Cumplimiento Legal',
-      testSteps: 'Abrir escáner sin aceptar aviso y confirmar bloqueo obligatorio.',
+      targetUser: 'Trabajador',
+      targetTab: 'Privacidad y Cuenta',
+      comments: 'Abrir escáner sin aceptar aviso y confirmar bloqueo obligatorio.',
       priorityOrder: 8,
     ),
     _DevBacklogTask(
       id: 'cc_09',
       code: 'CC-09',
-      title: 'Panel Dev Kanban (3 columnas) + PRD + SDLC en Web y App',
+      title: 'Panel Dev Kanban + comentarios 4000 caracteres + formulario Usuario/Pestaña',
       column: 'in_progress',
       isMvp: true,
       module: 'Panel Dev · Web + App',
-      testSteps: 'Activar Opciones de Prueba, entrar como Dev y mover tarjetas en vivo.',
+      targetUser: 'Dev',
+      targetTab: 'Tablero Kanban',
+      comments: 'Crear nueva idea con comentarios largos + elegir Usuario y Pestaña; agrupar en Kanban.',
       priorityOrder: 9,
     ),
     _DevBacklogTask(
@@ -212,7 +445,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'in_progress',
       isMvp: true,
       module: 'QA Campo',
-      testSteps: 'Instalar APK v3.1.0 en Android y probar todos los perfiles.',
+      targetUser: 'General',
+      targetTab: 'General',
+      comments: 'Instalar APK v3.2.0 en Android y probar todos los perfiles.',
       priorityOrder: 10,
     ),
     _DevBacklogTask(
@@ -222,7 +457,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'todo',
       isMvp: true,
       module: 'Infraestructura',
-      testSteps: 'Crear proyecto limpio y verificar applicationId y dominio propios.',
+      targetUser: 'General',
+      targetTab: 'Infraestructura / Firebase',
+      comments: 'Crear proyecto limpio y verificar applicationId y dominio propios.',
       priorityOrder: 11,
     ),
     _DevBacklogTask(
@@ -232,7 +469,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'todo',
       isMvp: true,
       module: 'Firebase y Seguridad',
-      testSteps: 'Validar tráfico en Monitor y activar Enforce en Firestore/Storage.',
+      targetUser: 'General',
+      targetTab: 'Seguridad y Reglas',
+      comments: 'Validar tráfico en Monitor y activar Enforce en Firestore/Storage.',
       priorityOrder: 12,
     ),
     _DevBacklogTask(
@@ -242,7 +481,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'todo',
       isMvp: true,
       module: 'Google Play',
-      testSteps: 'Subir AAB firmado a prueba interna y aprobar verificación.',
+      targetUser: 'General',
+      targetTab: 'Google Play / Despliegue',
+      comments: 'Subir AAB firmado a prueba interna y aprobar verificación.',
       priorityOrder: 13,
     ),
     _DevBacklogTask(
@@ -252,7 +493,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'todo',
       isMvp: false,
       module: 'Notificaciones',
-      testSteps: 'Enviar solicitud con app cerrada y recibir push en Admin.',
+      targetUser: 'Administrador',
+      targetTab: 'Aprobaciones',
+      comments: 'Enviar solicitud con app cerrada y recibir push en Admin.',
       priorityOrder: 14,
     ),
     _DevBacklogTask(
@@ -262,7 +505,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
       column: 'todo',
       isMvp: false,
       module: 'Licencias B2B',
-      testSteps: 'Crear empresa B2B de prueba y confirmar aislamiento de datos.',
+      targetUser: 'Administrador',
+      targetTab: 'Licencia B2B',
+      comments: 'Crear empresa B2B de prueba y confirmar aislamiento de datos.',
       priorityOrder: 15,
     ),
   ];
@@ -335,7 +580,9 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
 
   int _sectionIdx = 0; // 0 = Kanban, 1 = PRD, 2 = SDLC, 3 = Tickets
   int _sectionDir = 1;
-  int _kanbanColIdx = 1; // 0 = Por hacer, 1 = En curso, 2 = Terminado
+  int _kanbanColIdx = 0; // 0 = Por hacer, 1 = En curso, 2 = Terminado
+  String _userFilter = 'ALL'; // 'ALL' or one of _kTargetUsers
+  bool _groupByUser = true;
   List<_DevBacklogTask> _tasks = List.of(_seedTasks);
   Map<String, bool> _prdChecks = {};
   List<_DevTicketMini> _tickets = const [];
@@ -485,22 +732,59 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
     } catch (_) {}
   }
 
-  Future<void> _copyResumePrompt() async {
-    await Clipboard.setData(const ClipboardData(text: _resumePrompt));
+  Future<void> _copyFilteredOrPrompt() async {
+    final filtered = _userFilter == 'ALL'
+        ? _tasks.where((t) => t.column != 'done').toList()
+        : _tasks
+            .where((t) => t.targetUser == _userFilter && t.column != 'done')
+            .toList();
+
+    final text = filtered.isEmpty
+        ? _resumePrompt
+        : 'Implementa estas tareas${_userFilter == 'ALL' ? '' : ' de $_userFilter'} de mi Backlog:\n\n'
+            '${filtered.map((t) {
+              final col = t.column == 'todo' ? 'Por hacer' : 'En curso';
+              return '- [${t.code}] ($col · ${t.targetUser} › ${t.targetTab}${t.isMvp ? ' · MVP' : ''}) ${t.title}'
+                  '${t.comments.trim().isNotEmpty ? '\n  Comentarios: ${t.comments.trim()}' : ''}';
+            }).join('\n\n')}';
+
+    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     HapticFeedback.lightImpact();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Prompt de sesión copiado al portapapeles.'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        content: Text(
+          filtered.isEmpty
+              ? 'Prompt de sesión copiado.'
+              : _userFilter == 'ALL'
+                  ? 'Pendientes copiados para pegar en Antigravity.'
+                  : 'Tareas de $_userFilter copiadas al portapapeles.',
+        ),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
 
+  Color _userAccent(String user) {
+    switch (user) {
+      case 'Trabajador':
+        return AppTheme.bsSuccess;
+      case 'Supervisor':
+        return AppTheme.bsWarning;
+      case 'Administrador':
+        return AppTheme.bsAccent;
+      case 'Dev':
+        return const Color(0xFF9333EA);
+      default:
+        return AppTheme.textSecondary;
+    }
+  }
+
   Future<void> _showAddIdeaModal() async {
     final titleCtrl = TextEditingController();
-    final testCtrl = TextEditingController();
-    String module = 'App + Web';
+    final commentCtrl = TextEditingController();
+    String targetUser = _userFilter == 'ALL' ? 'Trabajador' : _userFilter;
+    String targetTab = (_kTabsByUser[targetUser] ?? const ['General']).first;
     String column = 'todo';
     bool isMvp = false;
 
@@ -523,115 +807,204 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
               child: StatefulBuilder(
-                builder: (dialogCtx, setModalState) => Center(
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Container(
-                      width: MediaQuery.sizeOf(dialogCtx).width * 0.9,
-                      constraints: const BoxConstraints(maxWidth: 440),
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: AppTheme.cardBg,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                        boxShadow: AppTheme.bsShadowHero,
-                      ),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.add_task_rounded, color: AppTheme.bsAccent),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Anotar idea al Backlog',
-                                    style: TextStyle(
-                                      fontSize: 16.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.textPrimary,
+                builder: (dialogCtx, setModalState) {
+                  final tabOptions = _kTabsByUser[targetUser] ?? const ['General'];
+                  return Center(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Container(
+                        width: MediaQuery.sizeOf(dialogCtx).width * 0.92,
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardBg,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                          boxShadow: AppTheme.bsShadowHero,
+                        ),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.add_task_rounded, color: AppTheme.bsAccent),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Anotar idea al Backlog',
+                                      style: TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.textPrimary,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: titleCtrl,
-                              maxLength: 160,
-                              decoration: const InputDecoration(
-                                labelText: 'Tarea concreta',
-                                hintText: 'Ej. Exportar nómina semanal en PDF',
+                                ],
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: testCtrl,
-                              maxLength: 240,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Cómo probarla al terminar',
-                                hintText: 'Pasos breves de verificación',
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            DropdownButtonFormField<String>(
-                              initialValue: column,
-                              decoration: const InputDecoration(labelText: 'Columna inicial'),
-                              items: const [
-                                DropdownMenuItem(value: 'todo', child: Text('Por hacer (Backlog)')),
-                                DropdownMenuItem(value: 'in_progress', child: Text('En curso (Sprint)')),
-                              ],
-                              onChanged: (v) => setModalState(() => column = v ?? 'todo'),
-                            ),
-                            const SizedBox(height: 10),
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              value: isMvp,
-                              title: Text(
-                                'Indispensable para el MVP',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textPrimary,
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: titleCtrl,
+                                maxLength: 180,
+                                decoration: const InputDecoration(
+                                  labelText: 'Título de la idea o tarea',
+                                  hintText: 'Ej. Mostrar aviso si ya hizo Check-In',
                                 ),
                               ),
-                              subtitle: Text(
-                                'Déjalo desmarcado si puede ir después del piloto.',
-                                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-                              ),
-                              onChanged: (v) => setModalState(() => isMvp = v ?? false),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(dialogCtx).pop(false),
-                                  child: const Text('Cancelar'),
+                              const SizedBox(height: 8),
+                              // Mini formulario: Usuario afectado + Pestaña afectada
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.surfaceBg,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppTheme.borderSubtle),
                                 ),
-                                const SizedBox(width: 8),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(110, 42),
-                                    backgroundColor: AppTheme.bsDark,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      'ALCANCE DE LA MEJORA',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.6,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    DropdownButtonFormField<String>(
+                                      initialValue: targetUser,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Usuario afectado',
+                                      ),
+                                      items: _kTargetUsers
+                                          .map(
+                                            (u) => DropdownMenuItem(
+                                              value: u,
+                                              child: Text(u),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v == null) return;
+                                        setModalState(() {
+                                          targetUser = v;
+                                          targetTab =
+                                              (_kTabsByUser[v] ?? const ['General']).first;
+                                        });
+                                      },
+                                    ),
+                                    const SizedBox(height: 10),
+                                    DropdownButtonFormField<String>(
+                                      key: ValueKey('add_tab_$targetUser'),
+                                      initialValue: tabOptions.contains(targetTab)
+                                          ? targetTab
+                                          : tabOptions.first,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Pestaña / Pantalla afectada',
+                                      ),
+                                      items: tabOptions
+                                          .map(
+                                            (tab) => DropdownMenuItem(
+                                              value: tab,
+                                              child: Text(tab),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setModalState(() => targetTab = v);
+                                        }
+                                      },
+                                    ),
+                                    const SizedBox(height: 10),
+                                    DropdownButtonFormField<String>(
+                                      initialValue: column,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Columna inicial',
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 'todo',
+                                          child: Text('Por hacer (Backlog)'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'in_progress',
+                                          child: Text('En curso (Sprint activo)'),
+                                        ),
+                                      ],
+                                      onChanged: (v) =>
+                                          setModalState(() => column = v ?? 'todo'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: commentCtrl,
+                                maxLength: _kMaxCommentChars,
+                                minLines: 4,
+                                maxLines: 8,
+                                keyboardType: TextInputType.multiline,
+                                decoration: const InputDecoration(
+                                  labelText: 'Comentarios, detalles y cómo probarla',
+                                  hintText:
+                                      'Explica con todo detalle qué quieres cambiar, casos especiales y cómo verificarlo...',
+                                  alignLabelWithHint: true,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                value: isMvp,
+                                title: Text(
+                                  'Indispensable para el MVP',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.textPrimary,
                                   ),
-                                  onPressed: () {
-                                    if (titleCtrl.text.trim().isEmpty) return;
-                                    Navigator.of(dialogCtx).pop(true);
-                                  },
-                                  child: const Text('Guardar'),
                                 ),
-                              ],
-                            ),
-                          ],
+                                subtitle: Text(
+                                  'Déjalo desmarcado si puede ir después del piloto.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                                onChanged: (v) => setModalState(() => isMvp = v ?? false),
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(dialogCtx).pop(false),
+                                    child: const Text('Cancelar'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(110, 42),
+                                      backgroundColor: AppTheme.bsDark,
+                                    ),
+                                    onPressed: () {
+                                      if (titleCtrl.text.trim().isEmpty) return;
+                                      Navigator.of(dialogCtx).pop(true);
+                                    },
+                                    child: const Text('Guardar'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
@@ -640,9 +1013,15 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
     );
 
     if (created == true) {
-      final cleanTitle = SecuritySanitizer.sanitizeText(titleCtrl.text, maxLength: 160);
-      final cleanTest = SecuritySanitizer.sanitizeText(testCtrl.text, maxLength: 240);
-      final maxOrder = _tasks.fold<int>(0, (acc, t) => t.priorityOrder > acc ? t.priorityOrder : acc);
+      final cleanTitle = SecuritySanitizer.sanitizeText(titleCtrl.text, maxLength: 180);
+      final cleanComments = SecuritySanitizer.sanitizeText(
+        commentCtrl.text,
+        maxLength: _kMaxCommentChars,
+      );
+      final maxOrder = _tasks.fold<int>(
+        0,
+        (acc, t) => t.priorityOrder > acc ? t.priorityOrder : acc,
+      );
       final nextNum = _tasks.length + 1;
       final code = 'CC-${nextNum.toString().padLeft(2, '0')}';
       await _saveTask(
@@ -652,19 +1031,25 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
           title: cleanTitle,
           column: column,
           isMvp: isMvp,
-          module: module,
-          testSteps: cleanTest.isEmpty
+          module: targetTab == 'General' ? targetUser : '$targetUser · $targetTab',
+          targetUser: targetUser,
+          targetTab: targetTab,
+          comments: cleanComments.isEmpty
               ? 'Probar la función en App y Web antes de cerrar el sprint.'
-              : cleanTest,
+              : cleanComments,
           priorityOrder: maxOrder + 1,
         ),
       );
     }
     titleCtrl.dispose();
-    testCtrl.dispose();
+    commentCtrl.dispose();
   }
 
   Future<void> _showTaskDetailModal(_DevBacklogTask task) async {
+    String editUser = task.targetUser;
+    String editTab = task.targetTab;
+    final commentCtrl = TextEditingController(text: task.comments);
+
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -683,155 +1068,198 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
             opacity: curved,
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-              child: Center(
-                child: Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    width: MediaQuery.sizeOf(ctx).width * 0.9,
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardBg,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                      boxShadow: AppTheme.bsShadowHero,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            BsBadge(text: task.code, variant: BsVariant.primary),
-                            const SizedBox(width: 6),
-                            BsBadge(
-                              text: task.isMvp ? 'MVP' : 'Post-MVP',
-                              variant: task.isMvp ? BsVariant.warning : BsVariant.secondary,
-                            ),
-                            const Spacer(),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close_rounded, size: 19),
-                              onPressed: () => Navigator.of(ctx).pop(),
-                            ),
-                          ],
+              child: StatefulBuilder(
+                builder: (dialogCtx, setModalState) {
+                  final tabOptions = _kTabsByUser[editUser] ?? const ['General'];
+                  return Center(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Container(
+                        width: MediaQuery.sizeOf(dialogCtx).width * 0.92,
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardBg,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                          boxShadow: AppTheme.bsShadowHero,
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          task.title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          task.module,
-                          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceBg,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppTheme.borderSubtle),
-                          ),
+                        child: SingleChildScrollView(
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              Row(
+                                children: [
+                                  BsBadge(text: task.code, variant: BsVariant.primary),
+                                  const SizedBox(width: 6),
+                                  BsBadge(
+                                    text: task.isMvp ? 'MVP' : 'Post-MVP',
+                                    variant: task.isMvp
+                                        ? BsVariant.warning
+                                        : BsVariant.secondary,
+                                  ),
+                                  const Spacer(),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.close_rounded, size: 19),
+                                    onPressed: () => Navigator.of(dialogCtx).pop(),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
                               Text(
-                                'Cómo probar paso a paso',
+                                task.title,
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
                                   color: AppTheme.textPrimary,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                task.testSteps,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppTheme.textSecondary,
-                                  height: 1.4,
+                              const SizedBox(height: 12),
+                              DropdownButtonFormField<String>(
+                                initialValue: editUser,
+                                decoration: const InputDecoration(
+                                  labelText: 'Usuario afectado',
                                 ),
+                                items: _kTargetUsers
+                                    .map(
+                                      (u) => DropdownMenuItem(value: u, child: Text(u)),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v == null) return;
+                                  setModalState(() {
+                                    editUser = v;
+                                    editTab = (_kTabsByUser[v] ?? const ['General']).first;
+                                  });
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                key: ValueKey('edit_tab_$editUser'),
+                                initialValue: tabOptions.contains(editTab)
+                                    ? editTab
+                                    : tabOptions.first,
+                                decoration: const InputDecoration(
+                                  labelText: 'Pestaña / Pantalla afectada',
+                                ),
+                                items: tabOptions
+                                    .map(
+                                      (tab) => DropdownMenuItem(
+                                        value: tab,
+                                        child: Text(tab),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) setModalState(() => editTab = v);
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: commentCtrl,
+                                maxLength: _kMaxCommentChars,
+                                minLines: 4,
+                                maxLines: 8,
+                                keyboardType: TextInputType.multiline,
+                                decoration: const InputDecoration(
+                                  labelText: 'Comentarios y pasos de prueba',
+                                  alignLabelWithHint: true,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (task.column != 'todo')
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        Navigator.of(dialogCtx).pop();
+                                        _saveTask(task.copyWith(column: 'todo'));
+                                      },
+                                      icon: const Icon(Icons.inbox_outlined, size: 15),
+                                      label: const Text('Por hacer'),
+                                    ),
+                                  if (task.column != 'in_progress')
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        Navigator.of(dialogCtx).pop();
+                                        _saveTask(task.copyWith(column: 'in_progress'));
+                                      },
+                                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                                      label: const Text('En curso'),
+                                    ),
+                                  if (task.column != 'done')
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size(0, 38),
+                                        backgroundColor: AppTheme.bsSuccess,
+                                      ),
+                                      onPressed: () {
+                                        Navigator.of(dialogCtx).pop();
+                                        _saveTask(task.copyWith(column: 'done'));
+                                      },
+                                      icon: const Icon(Icons.check_rounded, size: 16),
+                                      label: const Text('Terminar'),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppTheme.bsDanger,
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(dialogCtx).pop();
+                                      _deleteTask(task.id);
+                                    },
+                                    icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                                    label: const Text('Eliminar'),
+                                  ),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 40),
+                                      backgroundColor: AppTheme.bsDark,
+                                    ),
+                                    onPressed: () {
+                                      final cleanComments = SecuritySanitizer.sanitizeText(
+                                        commentCtrl.text,
+                                        maxLength: _kMaxCommentChars,
+                                      );
+                                      Navigator.of(dialogCtx).pop();
+                                      _saveTask(
+                                        task.copyWith(
+                                          targetUser: editUser,
+                                          targetTab: editTab,
+                                          comments: cleanComments,
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.save_outlined, size: 16),
+                                    label: const Text('Guardar'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (task.column != 'todo')
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  Navigator.of(ctx).pop();
-                                  _saveTask(task.copyWith(column: 'todo'));
-                                },
-                                icon: const Icon(Icons.inbox_outlined, size: 15),
-                                label: const Text('Por hacer'),
-                              ),
-                            if (task.column != 'in_progress')
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  Navigator.of(ctx).pop();
-                                  _saveTask(task.copyWith(column: 'in_progress'));
-                                },
-                                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                                label: const Text('En curso'),
-                              ),
-                            if (task.column != 'done')
-                              FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size(0, 38),
-                                  backgroundColor: AppTheme.bsSuccess,
-                                ),
-                                onPressed: () {
-                                  Navigator.of(ctx).pop();
-                                  _saveTask(task.copyWith(column: 'done'));
-                                },
-                                icon: const Icon(Icons.check_rounded, size: 16),
-                                label: const Text('Terminar'),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            TextButton.icon(
-                              onPressed: () {
-                                Navigator.of(ctx).pop();
-                                _saveTask(task.copyWith(isMvp: !task.isMvp));
-                              },
-                              icon: const Icon(Icons.flag_outlined, size: 15),
-                              label: Text(task.isMvp ? 'Mover a Post-MVP' : 'Marcar MVP'),
-                            ),
-                            TextButton.icon(
-                              style: TextButton.styleFrom(foregroundColor: AppTheme.bsDanger),
-                              onPressed: () {
-                                Navigator.of(ctx).pop();
-                                _deleteTask(task.id);
-                              },
-                              icon: const Icon(Icons.delete_outline_rounded, size: 15),
-                              label: const Text('Eliminar'),
-                            ),
-                          ],
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
         );
       },
     );
+
+    commentCtrl.dispose();
   }
 
   @override
@@ -872,9 +1300,11 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Copiar prompt de sesión',
+            tooltip: _userFilter == 'ALL'
+                ? 'Copiar tareas pendientes'
+                : 'Copiar tareas de $_userFilter',
             icon: Icon(Icons.copy_rounded, size: 20, color: AppTheme.textPrimary),
-            onPressed: _copyResumePrompt,
+            onPressed: _copyFilteredOrPrompt,
           ),
           IconButton(
             tooltip: 'Anotar idea al Backlog',
@@ -993,11 +1423,16 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
   Widget _buildKanbanView() {
     const colKeys = ['todo', 'in_progress', 'done'];
     final activeKey = colKeys[_kanbanColIdx];
-    final todoCount = _tasks.where((t) => t.column == 'todo').length;
-    final progCount = _tasks.where((t) => t.column == 'in_progress').length;
-    final doneCount = _tasks.where((t) => t.column == 'done').length;
 
-    final colTasks = _tasks.where((t) => t.column == activeKey).toList()
+    final visibleByUser = _userFilter == 'ALL'
+        ? _tasks
+        : _tasks.where((t) => t.targetUser == _userFilter).toList();
+
+    final todoCount = visibleByUser.where((t) => t.column == 'todo').length;
+    final progCount = visibleByUser.where((t) => t.column == 'in_progress').length;
+    final doneCount = visibleByUser.where((t) => t.column == 'done').length;
+
+    final colTasks = visibleByUser.where((t) => t.column == activeKey).toList()
       ..sort((a, b) {
         if (activeKey == 'todo' && a.isMvp != b.isMvp) return a.isMvp ? -1 : 1;
         return a.priorityOrder.compareTo(b.priorityOrder);
@@ -1010,8 +1445,86 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
         ? colTasks.where((t) => !t.isMvp).toList()
         : <_DevBacklogTask>[];
 
+    List<Widget> buildGroupedCards(List<_DevBacklogTask> list) {
+      if (!_groupByUser || _userFilter != 'ALL') {
+        return [for (final task in list) _buildTaskCard(task)];
+      }
+      final widgets = <Widget>[];
+      for (final u in _kTargetUsers) {
+        final group = list.where((t) => t.targetUser == u).toList();
+        if (group.isEmpty) continue;
+        final accent = _userAccent(u);
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppTheme.cardBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border(left: BorderSide(color: accent, width: 3.5)),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    u.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${group.length}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        for (final task in group) {
+          widgets.add(_buildTaskCard(task));
+        }
+      }
+      return widgets;
+    }
+
     return Column(
       children: [
+        // User filter strip + Group toggle
+        SizedBox(
+          height: 36,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _userFilterPill('ALL', 'Todos (${_tasks.length})'),
+              for (final u in _kTargetUsers)
+                _userFilterPill(
+                  u,
+                  '$u (${_tasks.where((t) => t.targetUser == u).length})',
+                ),
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: ActionChip(
+                  label: Text(
+                    _groupByUser ? 'Agrupado ✓' : 'Agrupar',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => setState(() => _groupByUser = !_groupByUser),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
@@ -1039,7 +1552,7 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
                     ),
                   ),
                 ),
-              for (final task in mvpInTodo) _buildTaskCard(task),
+              ...buildGroupedCards(mvpInTodo),
               if (postInTodo.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1062,12 +1575,36 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
                     ],
                   ),
                 ),
-                for (final task in postInTodo) _buildTaskCard(task),
+                ...buildGroupedCards(postInTodo),
               ],
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _userFilterPill(String value, String label) {
+    final active = _userFilter == value;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: active ? AppTheme.inkOnDark : AppTheme.textPrimary,
+          ),
+        ),
+        selected: active,
+        selectedColor: AppTheme.bsDark,
+        backgroundColor: AppTheme.cardBg,
+        onSelected: (_) {
+          HapticFeedback.selectionClick();
+          setState(() => _userFilter = value);
+        },
+      ),
     );
   }
 
@@ -1107,6 +1644,7 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
   }
 
   Widget _buildTaskCard(_DevBacklogTask task) {
+    final accent = _userAccent(task.targetUser);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TactileScale(
@@ -1126,11 +1664,22 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
                   ),
                   const Spacer(),
                   Flexible(
-                    child: Text(
-                      task.module,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        '${task.targetUser} › ${task.targetTab}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1145,11 +1694,11 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
                   height: 1.32,
                 ),
               ),
-              if (task.testSteps.isNotEmpty) ...[
+              if (task.comments.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Prueba: ${task.testSteps}',
-                  maxLines: 2,
+                  task.comments,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
                 ),

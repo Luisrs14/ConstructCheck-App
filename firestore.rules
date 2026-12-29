@@ -301,21 +301,23 @@ rules_version = '2';
 //    - column: string (required, 'todo' | 'in_progress' | 'done')
 //    - id: string (optional, <= 100)
 //    - code: string (optional, <= 32)
-//    - description: string (optional, <= 2000)
-//    - testStep / prueba: string (optional, <= 1000)
+//    - description / comments / testSteps / testStep / prueba: string (optional, <= 4000)
+//    - targetUser: string (optional, 'Trabajador' | 'Supervisor' | 'Administrador' | 'Dev' | 'General')
+//    - targetTab: string (optional, <= 100)
 //    - category / module / area: string (optional, <= 100)
 //    - tag: string (optional, <= 60)
 //    - tags: list (optional, <= 20)
 //    - isMvp / mvp: bool (optional)
 //    - scope: string (optional, <= 40)
 //    - priority: string (<= 40) | number (0..100) (optional)
-//    - order / position: number (optional, -100000..100000)
+//    - order / position / priorityOrder: number (optional, -100000..100000)
 //    - sprintId: string (optional, <= 100)
+//    - sprintTag: string (optional, <= 80)
 //    - sdlcPhase: string (optional, <= 80)
 //    - assignee / createdBy / updatedBy: string (optional, <= 150)
 //    - createdAt / creadoEn: timestamp | ISO string (optional, immutable once set)
 //    - updatedAt / actualizadoEn: timestamp | ISO string (optional)
-//    - Capped at <= 30 total keys to prevent schema-flooding DoS
+//    - Capped at <= 35 total keys to prevent schema-flooding DoS
 //
 // 19. Collection: dev_prd/{docId} (Dev Product Requirements Document - Tenant-isolated; Admin/Dev read, Dev-only write)
 //    - companyId: string (optional, immutable once set, 1..100)
@@ -964,39 +966,50 @@ service cloud.firestore {
     }
 
     function isValidDevBacklogTask(data) {
-      return data.keys().size() <= 30
-        && hasRequiredFields(data, ['title', 'column'])
-        && isOptionalCompanyId(data)
-        && isRequiredString(data, 'title', 1, 200)
-        && data.column is string
-        && data.column in ['todo', 'in_progress', 'done']
-        && isOptionalString(data, 'id', 100)
-        && isOptionalString(data, 'code', 32)
-        && isOptionalString(data, 'description', 2000)
-        && isOptionalString(data, 'testStep', 1000)
-        && isOptionalString(data, 'prueba', 1000)
-        && isOptionalString(data, 'category', 100)
-        && isOptionalString(data, 'module', 100)
-        && isOptionalString(data, 'area', 100)
-        && isOptionalString(data, 'tag', 60)
-        && isOptionalList(data, 'tags', 20)
-        && isOptionalBool(data, 'isMvp')
-        && isOptionalBool(data, 'mvp')
-        && isOptionalString(data, 'scope', 40)
-        && (isNullOrAbsent(data, 'priority')
-            || (data.priority is string && data.priority.size() <= 40)
-            || (data.priority is number && data.priority >= 0 && data.priority <= 100))
-        && isOptionalNumberInRange(data, 'order', -100000, 100000)
-        && isOptionalNumberInRange(data, 'position', -100000, 100000)
-        && isOptionalString(data, 'sprintId', 100)
-        && isOptionalString(data, 'sdlcPhase', 80)
-        && isOptionalString(data, 'assignee', 150)
-        && isOptionalString(data, 'createdBy', 150)
-        && isOptionalString(data, 'updatedBy', 150)
-        && isOptionalDateField(data, 'createdAt')
-        && isOptionalDateField(data, 'updatedAt')
-        && isOptionalDateField(data, 'creadoEn')
-        && isOptionalDateField(data, 'actualizadoEn');
+      let pr = data.get('priority', null);
+      let ord = data.get('order', null);
+      let pos = data.get('position', null);
+      let pord = data.get('priorityOrder', null);
+      let tu = data.get('targetUser', null);
+      let ca = data.get('createdAt', null);
+      let ua = data.get('updatedAt', null);
+      let ce = data.get('creadoEn', null);
+      let ae = data.get('actualizadoEn', null);
+      return data.keys().size() <= 35
+        && 'title' in data && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && 'column' in data && data.column is string && data.column in ['todo', 'in_progress', 'done']
+        && (!('companyId' in data) || (data.companyId is string && data.companyId.size() >= 1 && data.companyId.size() <= 100))
+        && (data.get('id', null) == null || (data.id is string && data.id.size() <= 100))
+        && (data.get('code', null) == null || (data.code is string && data.code.size() <= 32))
+        && (data.get('description', null) == null || (data.description is string && data.description.size() <= 4000))
+        && (data.get('comments', null) == null || (data.comments is string && data.comments.size() <= 4000))
+        && (data.get('testSteps', null) == null || (data.testSteps is string && data.testSteps.size() <= 4000))
+        && (data.get('testStep', null) == null || (data.testStep is string && data.testStep.size() <= 4000))
+        && (data.get('prueba', null) == null || (data.prueba is string && data.prueba.size() <= 4000))
+        && (tu == null || (tu is string && tu in ['Trabajador', 'Supervisor', 'Administrador', 'Dev', 'General']))
+        && (data.get('targetTab', null) == null || (data.targetTab is string && data.targetTab.size() <= 100))
+        && (data.get('category', null) == null || (data.category is string && data.category.size() <= 100))
+        && (data.get('module', null) == null || (data.module is string && data.module.size() <= 100))
+        && (data.get('area', null) == null || (data.area is string && data.area.size() <= 100))
+        && (data.get('tag', null) == null || (data.tag is string && data.tag.size() <= 60))
+        && (data.get('tags', null) == null || (data.tags is list && data.tags.size() <= 20))
+        && (data.get('isMvp', null) == null || data.isMvp is bool)
+        && (data.get('mvp', null) == null || data.mvp is bool)
+        && (data.get('scope', null) == null || (data.scope is string && data.scope.size() <= 40))
+        && (pr == null || (pr is string && pr.size() <= 40) || (pr is number && pr >= 0 && pr <= 100))
+        && (ord == null || (ord is number && ord >= -100000 && ord <= 100000))
+        && (pos == null || (pos is number && pos >= -100000 && pos <= 100000))
+        && (pord == null || (pord is number && pord >= -100000 && pord <= 100000))
+        && (data.get('sprintId', null) == null || (data.sprintId is string && data.sprintId.size() <= 100))
+        && (data.get('sprintTag', null) == null || (data.sprintTag is string && data.sprintTag.size() <= 80))
+        && (data.get('sdlcPhase', null) == null || (data.sdlcPhase is string && data.sdlcPhase.size() <= 80))
+        && (data.get('assignee', null) == null || (data.assignee is string && data.assignee.size() <= 150))
+        && (data.get('createdBy', null) == null || (data.createdBy is string && data.createdBy.size() <= 150))
+        && (data.get('updatedBy', null) == null || (data.updatedBy is string && data.updatedBy.size() <= 150))
+        && (ca == null || ca is timestamp || (ca is string && ca.size() <= 64))
+        && (ua == null || ua is timestamp || (ua is string && ua.size() <= 64))
+        && (ce == null || ce is timestamp || (ce is string && ce.size() <= 64))
+        && (ae == null || ae is timestamp || (ae is string && ae.size() <= 64));
     }
 
     function isValidDevPrdDoc(data) {

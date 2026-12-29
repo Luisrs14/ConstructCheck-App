@@ -83,12 +83,14 @@ function parseBacklogMarkdown(md) {
       continue;
     }
     const m = line.match(
-      /^- \[(x| )\]\s+\*\*([A-Z]+-\d+)\*\*\s+`\[(MVP|POST-MVP)\]`\s+\*\(([^)]+)\)\*\s+(.+)$/i,
+      /^- \[(x| )\]\s+\*\*([A-Z]+-\d+)\*\*\s+`\[(MVP|POST-MVP)\]`(?:\s+`\[([^\]>]+)>\s*([^\]]+)\]`)?\s+\*\(([^)]+)\)\*\s+(.+)$/i,
     );
     if (!m) continue;
-    const [, checked, code, scopeTag, moduleName, rest] = m;
+    const [, checked, code, scopeTag, rawUser, rawTab, moduleName, rest] = m;
     const [titlePart, testPart] = rest.split('| Prueba:').map((s) => s.trim());
     const col = checked.toLowerCase() === 'x' ? 'done' : currentColumn;
+    const targetUser = (rawUser || 'General').trim();
+    const targetTab = (rawTab || 'General').trim();
     tasks.push({
       id: code.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
       code: code.toUpperCase(),
@@ -96,6 +98,9 @@ function parseBacklogMarkdown(md) {
       column: col,
       isMvp: scopeTag.toUpperCase() === 'MVP',
       module: moduleName,
+      targetUser,
+      targetTab,
+      comments: testPart || '',
       testSteps: testPart || 'Verificar el comportamiento en App y Web antes de aprobar el sprint.',
       priorityOrder: order++,
       sprintTag: col === 'in_progress' ? 'Sprint Activo' : col === 'done' ? 'Completado' : 'Backlog',

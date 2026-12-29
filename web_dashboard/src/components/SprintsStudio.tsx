@@ -24,13 +24,16 @@ import {
   Plus,
   RefreshCw,
   Rocket,
+  Save,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { db, DEFAULT_COMPANY_ID } from '../firebase';
 import type {
   BacklogColumn,
+  BacklogTargetUser,
   BacklogTask,
   DevSprint,
   PrdDocument,
@@ -38,7 +41,7 @@ import type {
   StageStatus,
   WebUser,
 } from '../types';
-import { computeItemProgress, computeSprintProgress, DEV_MODULES, INITIAL_SPRINTS } from '../data/sdlcSeed';
+import { computeItemProgress, computeSprintProgress, INITIAL_SPRINTS } from '../data/sdlcSeed';
 import { sanitizeText } from '../utils/security';
 
 interface SprintsStudioProps {
@@ -85,9 +88,195 @@ interface SprintSyncManifest {
   autoSprints: DevSprint[];
 }
 
-const LOCAL_BACKLOG_KEY = 'cc_dev_backlog_v3';
+const LOCAL_BACKLOG_KEY = 'cc_dev_backlog_v4';
 const LOCAL_SPRINTS_KEY = 'cc_dev_sprints_v3';
 const LOCAL_PRD_CHECKS_KEY = 'cc_dev_prd_checks_v3';
+const MAX_COMMENT_LENGTH = 4000;
+
+const TARGET_USERS: BacklogTargetUser[] = [
+  'Trabajador',
+  'Supervisor',
+  'Administrador',
+  'Dev',
+  'General',
+];
+
+const TABS_BY_USER: Record<BacklogTargetUser, string[]> = {
+  Trabajador: [
+    'General',
+    'Inicio / Login',
+    'Kiosco Check-In',
+    'Escáner Facial 3D',
+    'Comprobante',
+    'Gastos',
+    'Privacidad y Cuenta',
+  ],
+  Supervisor: [
+    'General',
+    'Personal',
+    'Obra / Geocerca',
+    'Asistencias Semáforo',
+    'Tiempo Extra / Eventualidades',
+  ],
+  Administrador: [
+    'General',
+    'Inicio / Hub',
+    'Aprobaciones',
+    'Obra / Geocerca',
+    'Asistencias / Reportes',
+    'Nóminas',
+    'Recursos Humanos',
+    'Activos y Maquinaria',
+    'Gastos y Tickets',
+    'Avances de Obra',
+    'Licencia B2B',
+  ],
+  Dev: [
+    'General',
+    'Tablero Kanban',
+    'PRD',
+    'Sprints y SDLC',
+    'Canal Dev (Tickets)',
+    'Emulador Android',
+  ],
+  General: [
+    'General',
+    'Seguridad y Reglas',
+    'Infraestructura / Firebase',
+    'Google Play / Despliegue',
+    'Tema y Navegación',
+  ],
+};
+
+function isValidTargetUser(raw: unknown): raw is BacklogTargetUser {
+  return typeof raw === 'string' && (TARGET_USERS as string[]).includes(raw);
+}
+
+function inferUserAndTab(
+  title: string,
+  moduleName: string,
+  notes: string,
+): { targetUser: BacklogTargetUser; targetTab: string } {
+  const text = `${title} ${moduleName} ${notes}`.toLowerCase();
+
+  if (
+    text.includes('trabajador') ||
+    text.includes('kiosco') ||
+    text.includes('escáner') ||
+    text.includes('escaner') ||
+    text.includes('facial') ||
+    text.includes('biometr') ||
+    text.includes('comprobante') ||
+    text.includes('lfpdppp') ||
+    text.includes('privacidad')
+  ) {
+    if (text.includes('facial') || text.includes('biometr') || text.includes('escáner') || text.includes('escaner')) {
+      return { targetUser: 'Trabajador', targetTab: 'Escáner Facial 3D' };
+    }
+    if (text.includes('kiosco') || text.includes('check-in') || text.includes('check in')) {
+      return { targetUser: 'Trabajador', targetTab: 'Kiosco Check-In' };
+    }
+    if (text.includes('comprobante')) {
+      return { targetUser: 'Trabajador', targetTab: 'Comprobante' };
+    }
+    if (text.includes('privacidad') || text.includes('lfpdppp') || text.includes('cuenta')) {
+      return { targetUser: 'Trabajador', targetTab: 'Privacidad y Cuenta' };
+    }
+    return { targetUser: 'Trabajador', targetTab: 'General' };
+  }
+
+  if (text.includes('supervisor') && !text.includes('aprobaci') && !text.includes('admin')) {
+    if (text.includes('geocerca') || text.includes('mapa') || text.includes('obra')) {
+      return { targetUser: 'Supervisor', targetTab: 'Obra / Geocerca' };
+    }
+    if (text.includes('personal') || text.includes('alta')) {
+      return { targetUser: 'Supervisor', targetTab: 'Personal' };
+    }
+    return { targetUser: 'Supervisor', targetTab: 'General' };
+  }
+
+  if (
+    text.includes('geocerca') ||
+    text.includes('mapa interactivo')
+  ) {
+    return { targetUser: 'Supervisor', targetTab: 'Obra / Geocerca' };
+  }
+
+  if (
+    text.includes('dev') ||
+    text.includes('kanban') ||
+    text.includes('sprint') ||
+    text.includes('prd') ||
+    text.includes('sdlc') ||
+    text.includes('emulador')
+  ) {
+    if (text.includes('kanban') || text.includes('backlog')) {
+      return { targetUser: 'Dev', targetTab: 'Tablero Kanban' };
+    }
+    if (text.includes('prd')) {
+      return { targetUser: 'Dev', targetTab: 'PRD' };
+    }
+    if (text.includes('emulador')) {
+      return { targetUser: 'Dev', targetTab: 'Emulador Android' };
+    }
+    return { targetUser: 'Dev', targetTab: 'Sprints y SDLC' };
+  }
+
+  if (
+    text.includes('admin') ||
+    text.includes('aprobaci') ||
+    text.includes('nómina') ||
+    text.includes('nomina') ||
+    text.includes('recursos humanos') ||
+    text.includes(' rh') ||
+    text.includes('activo') ||
+    text.includes('maquinaria') ||
+    text.includes('combustible') ||
+    text.includes('gasto') ||
+    text.includes('avance') ||
+    text.includes('licencia') ||
+    text.includes('cfdi') ||
+    text.includes('excel') ||
+    text.includes('reporte') ||
+    text.includes('asistencia') ||
+    text.includes('notificaci')
+  ) {
+    if (text.includes('aprobaci') || text.includes('notificaci')) {
+      return { targetUser: 'Administrador', targetTab: 'Aprobaciones' };
+    }
+    if (text.includes('nómina') || text.includes('nomina')) {
+      return { targetUser: 'Administrador', targetTab: 'Nóminas' };
+    }
+    if (text.includes('licencia') || text.includes('b2b') || text.includes('cfdi')) {
+      return { targetUser: 'Administrador', targetTab: 'Licencia B2B' };
+    }
+    if (text.includes('activo') || text.includes('maquinaria') || text.includes('combustible')) {
+      return { targetUser: 'Administrador', targetTab: 'Activos y Maquinaria' };
+    }
+    if (text.includes('gasto') || text.includes('ticket')) {
+      return { targetUser: 'Administrador', targetTab: 'Gastos y Tickets' };
+    }
+    if (text.includes('avance')) {
+      return { targetUser: 'Administrador', targetTab: 'Avances de Obra' };
+    }
+    if (text.includes('excel') || text.includes('reporte') || text.includes('asistencia') || text.includes('semáforo')) {
+      return { targetUser: 'Administrador', targetTab: 'Asistencias / Reportes' };
+    }
+    return { targetUser: 'Administrador', targetTab: 'Recursos Humanos' };
+  }
+
+  if (text.includes('play') || text.includes('aab') || text.includes('apk')) {
+    return { targetUser: 'General', targetTab: 'Google Play / Despliegue' };
+  }
+  if (text.includes('firebase') || text.includes('uvm') || text.includes('infra')) {
+    return { targetUser: 'General', targetTab: 'Infraestructura / Firebase' };
+  }
+  if (text.includes('regla') || text.includes('seguridad') || text.includes('rbac') || text.includes('owasp') || text.includes('app check')) {
+    return { targetUser: 'General', targetTab: 'Seguridad y Reglas' };
+  }
+
+  return { targetUser: 'General', targetTab: 'General' };
+}
 
 const RESUME_SESSION_PROMPT =
   'Lee PRD.md y BACKLOG.md. Dime en qué quedamos, cuántas tareas faltan para el MVP y propón el siguiente sprint. No programes hasta que yo lo apruebe.';
@@ -107,6 +296,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Biometría Facial',
+    targetUser: 'Trabajador',
+    targetTab: 'Escáner Facial 3D',
+    comments: 'Completar Check-In en dispositivo físico y comprobar rechazo de foto plana.',
     testSteps: 'Completar Check-In en dispositivo físico y comprobar rechazo de foto plana.',
     priorityOrder: 1,
     sprintTag: 'Completado',
@@ -118,6 +310,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Geocerca GPS',
+    targetUser: 'Supervisor',
+    targetTab: 'Obra / Geocerca',
+    comments: 'Mover pin en mapa, guardar y comprobar cálculo de distancia en Kiosco.',
     testSteps: 'Mover pin en mapa, guardar y comprobar cálculo de distancia en Kiosco.',
     priorityOrder: 2,
     sprintTag: 'Completado',
@@ -125,10 +320,13 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
   {
     id: 'cc_03',
     code: 'CC-03',
-    title: 'RBAC estricto 1:1 (Trabajador, Supervisor, Admin) + cierre automático de sesión',
+    title: 'RBAC estricto 1:1 (Trabajador, Supervisor, Admin, Dev) + cierre automático de sesión',
     column: 'done',
     isMvp: true,
     module: 'Seguridad / Auth',
+    targetUser: 'General',
+    targetTab: 'Seguridad y Reglas',
+    comments: 'Intentar entrar con Admin en Supervisor y confirmar bloqueo automático.',
     testSteps: 'Intentar entrar con Admin en Supervisor y confirmar bloqueo automático.',
     priorityOrder: 3,
     sprintTag: 'Completado',
@@ -140,6 +338,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Aprobaciones',
+    targetUser: 'Administrador',
+    targetTab: 'Aprobaciones',
+    comments: 'Enviar cambio desde Supervisor y aprobar desde Admin verificando aplicación.',
     testSteps: 'Enviar cambio desde Supervisor y aprobar desde Admin verificando aplicación.',
     priorityOrder: 4,
     sprintTag: 'Completado',
@@ -151,6 +352,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Asistencias',
+    targetUser: 'Administrador',
+    targetTab: 'Asistencias / Reportes',
+    comments: 'Filtrar asistencias y descargar archivo .xlsx sin métricas biométricas técnicas.',
     testSteps: 'Filtrar asistencias y descargar archivo .xlsx sin métricas biométricas técnicas.',
     priorityOrder: 5,
     sprintTag: 'Completado',
@@ -162,6 +366,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Operación ERP',
+    targetUser: 'Administrador',
+    targetTab: 'Recursos Humanos',
+    comments: 'Registrar medición de combustible anómala y comprobar alerta en Admin.',
     testSteps: 'Registrar medición de combustible anómala y comprobar alerta en Admin.',
     priorityOrder: 6,
     sprintTag: 'Completado',
@@ -173,6 +380,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Seguridad OWASP',
+    targetUser: 'General',
+    targetTab: 'Seguridad y Reglas',
+    comments: 'Ejecutar pruebas unitarias y confirmar 0 source maps y 0 fuentes externas.',
     testSteps: 'Ejecutar pruebas unitarias y confirmar 0 source maps y 0 fuentes externas.',
     priorityOrder: 7,
     sprintTag: 'Completado',
@@ -184,6 +394,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'done',
     isMvp: true,
     module: 'Cumplimiento Legal',
+    targetUser: 'Trabajador',
+    targetTab: 'Privacidad y Cuenta',
+    comments: 'Abrir escáner sin aceptar aviso, confirmar bloqueo y probar Licencia B2B.',
     testSteps: 'Abrir escáner sin aceptar aviso, confirmar bloqueo y probar Licencia B2B.',
     priorityOrder: 8,
     sprintTag: 'Completado',
@@ -191,11 +404,14 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
   {
     id: 'cc_09',
     code: 'CC-09',
-    title: 'Panel Dev Kanban (3 columnas) + PRD + SDLC en Web y App (Modo Prueba)',
+    title: 'Panel Dev Kanban (3 columnas) + comentarios 4000 caracteres + formulario Usuario/Pestaña',
     column: 'in_progress',
     isMvp: true,
     module: 'Panel Dev · Web + App',
-    testSteps: 'Activar Opciones de Prueba en App, entrar como Dev y mover tarjetas en vivo.',
+    targetUser: 'Dev',
+    targetTab: 'Tablero Kanban',
+    comments: 'Crear nueva idea con comentarios largos y elegir Usuario + Pestaña; verificar agrupación.',
+    testSteps: 'Crear nueva idea con comentarios largos y elegir Usuario + Pestaña; verificar agrupación.',
     priorityOrder: 9,
     sprintTag: 'Sprint Activo',
   },
@@ -206,6 +422,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'in_progress',
     isMvp: true,
     module: 'QA Campo',
+    targetUser: 'General',
+    targetTab: 'General',
+    comments: 'Instalar APK release en Android y recorrer los 4 perfiles antes del siguiente sprint.',
     testSteps: 'Instalar APK release en Android y recorrer los 4 perfiles antes del siguiente sprint.',
     priorityOrder: 10,
     sprintTag: 'Sprint Activo',
@@ -217,6 +436,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'todo',
     isMvp: true,
     module: 'Infraestructura',
+    targetUser: 'General',
+    targetTab: 'Infraestructura / Firebase',
+    comments: 'Verificar applicationId definitivo, dominio propio y cero referencias legadas.',
     testSteps: 'Verificar applicationId definitivo, dominio propio y cero referencias legadas.',
     priorityOrder: 11,
     sprintTag: 'Backlog',
@@ -228,6 +450,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'todo',
     isMvp: true,
     module: 'Firebase y Seguridad',
+    targetUser: 'General',
+    targetTab: 'Seguridad y Reglas',
+    comments: 'Validar tráfico en modo Monitor y activar Enforce en Firestore/Storage.',
     testSteps: 'Validar tráfico en modo Monitor y activar Enforce en Firestore/Storage.',
     priorityOrder: 12,
     sprintTag: 'Backlog',
@@ -239,6 +464,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'todo',
     isMvp: true,
     module: 'Google Play',
+    targetUser: 'General',
+    targetTab: 'Google Play / Despliegue',
+    comments: 'Subir AAB firmado a prueba interna y aprobar verificación de Play Console.',
     testSteps: 'Subir AAB firmado a prueba interna y aprobar verificación de Play Console.',
     priorityOrder: 13,
     sprintTag: 'Backlog',
@@ -250,6 +478,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'todo',
     isMvp: false,
     module: 'Notificaciones',
+    targetUser: 'Administrador',
+    targetTab: 'Aprobaciones',
+    comments: 'Enviar solicitud desde Supervisor con app cerrada y recibir push en Admin.',
     testSteps: 'Enviar solicitud desde Supervisor con app cerrada y recibir push en Admin.',
     priorityOrder: 14,
     sprintTag: 'Backlog',
@@ -261,6 +492,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'todo',
     isMvp: false,
     module: 'Licencias B2B',
+    targetUser: 'Administrador',
+    targetTab: 'Licencia B2B',
+    comments: 'Dar de alta empresa de prueba y comprobar aislamiento estricto multi-empresa.',
     testSteps: 'Dar de alta empresa de prueba y comprobar aislamiento estricto multi-empresa.',
     priorityOrder: 15,
     sprintTag: 'Backlog',
@@ -272,6 +506,9 @@ const DEFAULT_BACKLOG_SEED: BacklogTask[] = [
     column: 'todo',
     isMvp: false,
     module: 'Finanzas B2B',
+    targetUser: 'Administrador',
+    targetTab: 'Licencia B2B',
+    comments: 'Generar factura de prueba en sandbox con desglose Base + IVA 16%.',
     testSteps: 'Generar factura de prueba en sandbox con desglose Base + IVA 16%.',
     priorityOrder: 16,
     sprintTag: 'Backlog',
@@ -401,15 +638,22 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
 
   // Focused modals (smooth centered blur)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [editUser, setEditUser] = useState<BacklogTargetUser>('General');
+  const [editTab, setEditTab] = useState<string>('General');
+  const [editComments, setEditComments] = useState<string>('');
+
   const [showAddModal, setShowAddModal] = useState(false);
   const [showTestGuide, setShowTestGuide] = useState(false);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'mvp' | 'post'>('all');
+  const [userFilter, setUserFilter] = useState<'ALL' | BacklogTargetUser>('ALL');
+  const [groupByUser, setGroupByUser] = useState(true);
 
-  // New backlog task form
+  // New backlog task form (4000 chars + User/Tab mini-form)
   const [newTitle, setNewTitle] = useState('');
-  const [newModule, setNewModule] = useState(DEV_MODULES[0]);
+  const [newTargetUser, setNewTargetUser] = useState<BacklogTargetUser>('Trabajador');
+  const [newTargetTab, setNewTargetTab] = useState<string>('General');
   const [newIsMvp, setNewIsMvp] = useState(false);
-  const [newTestSteps, setNewTestSteps] = useState('');
+  const [newComments, setNewComments] = useState('');
   const [newColumn, setNewColumn] = useState<BacklogColumn>('todo');
 
   // Toast / clipboard
@@ -421,7 +665,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     setFeedback(msg);
     window.setTimeout(() => {
       setFeedback((curr) => (curr === msg ? null : curr));
-    }, 3500);
+    }, 3800);
   }, []);
 
   const copyText = useCallback(
@@ -506,14 +750,28 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             const rawCol = String(data.column ?? 'todo');
             const column: BacklogColumn =
               rawCol === 'in_progress' || rawCol === 'done' ? rawCol : 'todo';
+            const title = String(data.title ?? '');
+            const moduleName = String(data.module ?? 'General');
+            const notes = String(data.comments ?? data.testSteps ?? data.description ?? '');
+            const inferred = inferUserAndTab(title, moduleName, notes);
+            const targetUser: BacklogTargetUser = isValidTargetUser(data.targetUser)
+              ? data.targetUser
+              : inferred.targetUser;
+            const targetTab =
+              typeof data.targetTab === 'string' && data.targetTab.trim()
+                ? data.targetTab.trim()
+                : inferred.targetTab;
             return {
               id: d.id,
               code: String(data.code ?? d.id.toUpperCase()),
-              title: String(data.title ?? ''),
+              title,
               column,
               isMvp: Boolean(data.isMvp ?? true),
-              module: String(data.module ?? 'General'),
-              testSteps: String(data.testSteps ?? ''),
+              module: moduleName,
+              targetUser,
+              targetTab,
+              comments: notes,
+              testSteps: notes,
               priorityOrder: Number(data.priorityOrder ?? 99),
               sprintTag: typeof data.sprintTag === 'string' ? data.sprintTag : undefined,
               companyId: String(data.companyId ?? DEFAULT_COMPANY_ID),
@@ -566,6 +824,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     async (task: BacklogTask) => {
       const updatedTask: BacklogTask = {
         ...task,
+        module: task.targetTab === 'General' ? task.targetUser : `${task.targetUser} · ${task.targetTab}`,
         companyId: DEFAULT_COMPANY_ID,
         updatedAt: new Date().toISOString(),
       };
@@ -643,10 +902,31 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     [saveTask, tasks],
   );
 
+  const handleOpenTaskModal = (task: BacklogTask) => {
+    setSelectedTaskId(task.id);
+    setEditUser(task.targetUser);
+    setEditTab(task.targetTab);
+    setEditComments(task.comments ?? task.testSteps ?? '');
+  };
+
+  const handleSaveTaskEdits = async () => {
+    if (!selectedTask) return;
+    const cleanComments = sanitizeText(editComments, MAX_COMMENT_LENGTH);
+    await saveTask({
+      ...selectedTask,
+      targetUser: editUser,
+      targetTab: editTab,
+      comments: cleanComments,
+      testSteps: cleanComments,
+    });
+    notify(`Cambios de ${selectedTask.code} guardados.`);
+  };
+
   const handleAddBacklogTask = async (e: FormEvent) => {
     e.preventDefault();
     const cleanTitle = sanitizeText(newTitle, 180);
     if (!cleanTitle) return;
+    const cleanComments = sanitizeText(newComments, MAX_COMMENT_LENGTH);
     const maxNum = tasks.reduce((acc, t) => {
       const m = t.code.match(/(\d+)$/);
       return Math.max(acc, m ? Number(m[1]) : 0);
@@ -660,10 +940,12 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       title: cleanTitle,
       column: newColumn,
       isMvp: newIsMvp,
-      module: sanitizeText(newModule, 60) || 'App + Web',
+      module: newTargetTab === 'General' ? newTargetUser : `${newTargetUser} · ${newTargetTab}`,
+      targetUser: newTargetUser,
+      targetTab: newTargetTab,
+      comments: cleanComments,
       testSteps:
-        sanitizeText(newTestSteps, 280) ||
-        'Probar el flujo en App y Web y verificar que no haya errores.',
+        cleanComments || 'Probar el flujo en App y Web y verificar que no haya errores.',
       priorityOrder: newIsMvp ? Math.max(1, minOrder) : maxOrder + 1,
       sprintTag:
         newColumn === 'in_progress'
@@ -674,11 +956,16 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     };
     await saveTask(created);
     setNewTitle('');
-    setNewTestSteps('');
+    setNewComments('');
     setNewIsMvp(false);
     setNewColumn('todo');
     setShowAddModal(false);
-    notify(`Idea ${nextCode} anotada en el Backlog.`);
+    notify(`Idea ${nextCode} guardada en ${newTargetUser} › ${newTargetTab}.`);
+  };
+
+  const handlePersistAllCategories = async () => {
+    await Promise.all(tasks.map((t) => saveTask(t)));
+    notify(`Todas las tareas (${tasks.length}) fueron agrupadas y guardadas por Usuario y Pestaña.`);
   };
 
   const handleSyncFromBacklogFile = async () => {
@@ -690,7 +977,12 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     const existingIds = new Set(tasks.map((t) => t.id));
     const missing = manifest.backlog.filter((t) => !existingIds.has(t.id));
     for (const item of missing) {
-      await saveTask(item);
+      const inferred = inferUserAndTab(item.title, item.module, item.testSteps);
+      await saveTask({
+        ...item,
+        targetUser: isValidTargetUser(item.targetUser) ? item.targetUser : inferred.targetUser,
+        targetTab: item.targetTab || inferred.targetTab,
+      });
     }
     notify(
       missing.length > 0
@@ -764,7 +1056,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     }
   };
 
-  // Live MVP counters (just like the video!)
+  // Live MVP counters
   const mvpStats = useMemo(() => {
     const mvpList = tasks.filter((t) => t.isMvp);
     const doneMvp = mvpList.filter((t) => t.column === 'done').length;
@@ -782,15 +1074,35 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     };
   }, [tasks]);
 
+  const countByUser = useMemo(() => {
+    const counts: Record<BacklogTargetUser, number> = {
+      Trabajador: 0,
+      Supervisor: 0,
+      Administrador: 0,
+      Dev: 0,
+      General: 0,
+    };
+    tasks.forEach((t) => {
+      counts[t.targetUser] = (counts[t.targetUser] ?? 0) + 1;
+    });
+    return counts;
+  }, [tasks]);
+
   const filteredTasks = useMemo(() => {
-    if (scopeFilter === 'mvp') return tasks.filter((t) => t.isMvp);
-    if (scopeFilter === 'post') return tasks.filter((t) => !t.isMvp);
-    return tasks;
-  }, [scopeFilter, tasks]);
+    return tasks.filter((t) => {
+      if (scopeFilter === 'mvp' && !t.isMvp) return false;
+      if (scopeFilter === 'post' && t.isMvp) return false;
+      if (userFilter !== 'ALL' && t.targetUser !== userFilter) return false;
+      return true;
+    });
+  }, [scopeFilter, tasks, userFilter]);
 
   const inProgressTasks = useMemo(
-    () => tasks.filter((t) => t.column === 'in_progress').sort((a, b) => a.priorityOrder - b.priorityOrder),
-    [tasks],
+    () =>
+      filteredTasks
+        .filter((t) => t.column === 'in_progress')
+        .sort((a, b) => a.priorityOrder - b.priorityOrder),
+    [filteredTasks],
   );
 
   const selectedTask = useMemo(
@@ -798,14 +1110,29 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
     [selectedTaskId, tasks],
   );
 
-  const activePrd = syncManifest?.prd && syncManifest.prd.sections.length > 0
-    ? syncManifest.prd
-    : DEFAULT_PRD_FALLBACK;
+  const activePrd =
+    syncManifest?.prd && syncManifest.prd.sections.length > 0
+      ? syncManifest.prd
+      : DEFAULT_PRD_FALLBACK;
 
   const selectedSprint = useMemo(
     () => sprints.find((s) => s.id === selectedSprintId) ?? sprints[0] ?? null,
     [selectedSprintId, sprints],
   );
+
+  const handleCopyFilteredTasks = () => {
+    const label = userFilter === 'ALL' ? 'todas las tareas' : `tareas de ${userFilter}`;
+    const list = filteredTasks.filter((t) => t.column !== 'done');
+    const source = list.length > 0 ? list : filteredTasks;
+    const lines = source.map((t) => {
+      const colLabel =
+        t.column === 'todo' ? 'Por hacer' : t.column === 'in_progress' ? 'En curso' : 'Terminado';
+      const detail = (t.comments || t.testSteps || '').trim();
+      return `- [${t.code}] (${colLabel} · ${t.targetUser} › ${t.targetTab}${t.isMvp ? ' · MVP' : ''}) ${t.title}${detail ? `\n  Comentarios: ${detail}` : ''}`;
+    });
+    const text = `Implementa estas ${label} de mi Backlog:\n\n${lines.join('\n\n')}`;
+    void copyText('export_tasks', text, `Lista de ${label}`);
+  };
 
   return (
     <section className="dev-agile-studio">
@@ -858,6 +1185,19 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             <button
               type="button"
               className="btn btn-outline"
+              onClick={handleCopyFilteredTasks}
+              title="Copia las tareas visibles (o solo de Trabajador) listas para pegarlas en Antigravity"
+            >
+              {copiedKey === 'export_tasks' ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <ClipboardCopy size={15} aria-hidden="true" />
+              )}
+              {userFilter === 'ALL' ? 'Copiar pendientes' : `Copiar ${userFilter}`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
               onClick={() => void copyText('resume', RESUME_SESSION_PROMPT, 'Prompt de sesión')}
             >
               {copiedKey === 'resume' ? (
@@ -890,7 +1230,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
           </div>
           <div className="dev-mvp-bar-legend">
             <span>Por hacer: {tasks.filter((t) => t.column === 'todo').length}</span>
-            <span>En curso (Sprint activo): {inProgressTasks.length}</span>
+            <span>En curso (Sprint activo): {tasks.filter((t) => t.column === 'in_progress').length}</span>
             <span>Terminado: {tasks.filter((t) => t.column === 'done').length}</span>
           </div>
         </div>
@@ -932,27 +1272,42 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
 
       {feedback && <div className="dev-inline-toast">{feedback}</div>}
 
-      {/* ==================== TAB 1: KANBAN 3 COLUMNAS + SPRINT ACTIVO ==================== */}
+      {/* ==================== TAB 1: KANBAN 3 COLUMNAS + AGRUPACIÓN POR USUARIO ==================== */}
       {activeTab === 'kanban' && (
         <div className="dev-kanban-shell">
-          {/* Active Sprint Focus Banner ("1 sprint a la vez") */}
+          {/* Active Sprint + User/Tab Filter & Grouping Bar */}
           <div className="card dev-sprint-focus-strip">
             <div className="dev-sprint-focus-head">
               <div>
                 <div className="dev-focus-badge">
-                  <Rocket size={13} aria-hidden="true" /> UN SPRINT A LA VEZ
+                  <Rocket size={13} aria-hidden="true" /> UN SPRINT A LA VEZ · AGRUPADO POR USUARIO Y PESTAÑA
                 </div>
                 <h3 style={{ margin: '4px 0 2px', fontSize: 15.5 }}>
-                  Foco actual: {inProgressTasks.length}{' '}
-                  {inProgressTasks.length === 1 ? 'tarea en curso' : 'tareas en curso'}
+                  {userFilter === 'ALL'
+                    ? `Foco actual: ${inProgressTasks.length} ${inProgressTasks.length === 1 ? 'tarea en curso' : 'tareas en curso'}`
+                    : `Mostrando solo: ${userFilter} (${filteredTasks.length} tareas)`}
                 </h3>
                 <p className="muted-sm" style={{ margin: 0 }}>
-                  {inProgressTasks.length === 0
-                    ? 'No hay tareas en curso. Mueve 2 o 3 tareas prioritarias de "Por hacer" para iniciar el siguiente sprint.'
-                    : 'Trabaja solo en estas tarjetas y pruébalas antes de abrir el siguiente sprint. Las ideas nuevas van a "Por hacer".'}
+                  Filtra por usuario afectado o agrupa el tablero automáticamente por perfil y pestaña.
                 </p>
               </div>
               <div className="dev-focus-controls">
+                <button
+                  type="button"
+                  className={`btn ${groupByUser ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setGroupByUser((v) => !v)}
+                >
+                  <Users size={14} aria-hidden="true" />{' '}
+                  {groupByUser ? 'Agrupado por usuario' : 'Agrupar por usuario'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => void handlePersistAllCategories()}
+                  title="Guarda en Firestore la clasificación de Usuario y Pestaña para todas las tarjetas"
+                >
+                  <Save size={14} aria-hidden="true" /> Guardar categorías
+                </button>
                 <div className="preset-group" aria-label="Filtrar alcance">
                   <button
                     type="button"
@@ -983,10 +1338,31 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                     onClick={() => setShowTestGuide((v) => !v)}
                   >
                     <CheckCircle2 size={14} aria-hidden="true" />{' '}
-                    {showTestGuide ? 'Ocultar pruebas' : 'Cómo probar este sprint'}
+                    {showTestGuide ? 'Ocultar pruebas' : 'Cómo probar'}
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* User Filter Pills */}
+            <div className="dev-user-filter-bar" role="group" aria-label="Filtrar por usuario afectado">
+              <button
+                type="button"
+                className={`dev-user-pill ${userFilter === 'ALL' ? 'active' : ''}`}
+                onClick={() => setUserFilter('ALL')}
+              >
+                Todos ({tasks.length})
+              </button>
+              {TARGET_USERS.map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  className={`dev-user-pill tone-${u.toLowerCase()} ${userFilter === u ? 'active' : ''}`}
+                  onClick={() => setUserFilter(u)}
+                >
+                  {u} ({countByUser[u]})
+                </button>
+              ))}
             </div>
 
             {showTestGuide && inProgressTasks.length > 0 && (
@@ -994,9 +1370,9 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                 {inProgressTasks.map((t) => (
                   <div key={t.id} className="dev-test-guide-item">
                     <strong>
-                      {t.code} · {t.title}
+                      {t.code} · {t.targetUser} › {t.targetTab}
                     </strong>
-                    <span>Prueba: {t.testSteps}</span>
+                    <span>{t.comments || t.testSteps}</span>
                   </div>
                 ))}
               </div>
@@ -1016,78 +1392,102 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
               const mvpInTodo = col.key === 'todo' ? colTasks.filter((t) => t.isMvp) : colTasks;
               const postInTodo = col.key === 'todo' ? colTasks.filter((t) => !t.isMvp) : [];
 
-              const renderCard = (task: BacklogTask) => (
-                <article
-                  key={task.id}
-                  className={`kanban-card ${task.isMvp ? 'is-mvp' : 'is-post'}`}
-                  onClick={() => setSelectedTaskId(task.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedTaskId(task.id);
-                    }
-                  }}
-                >
-                  <div className="kanban-card-top">
-                    <span className="kanban-code">{task.code}</span>
-                    <span className={`kanban-scope-tag ${task.isMvp ? 'tag-mvp' : 'tag-post'}`}>
-                      {task.isMvp ? 'MVP' : 'Después'}
-                    </span>
-                    <span className="kanban-module-tag">{task.module}</span>
-                  </div>
-
-                  <h4 className="kanban-card-title">{task.title}</h4>
-
-                  {task.testSteps && (
-                    <p className="kanban-card-hint" title={task.testSteps}>
-                      Prueba: {task.testSteps}
-                    </p>
-                  )}
-
-                  <div
-                    className="kanban-card-actions"
-                    onClick={(e) => e.stopPropagation()}
+              const renderCard = (task: BacklogTask) => {
+                const detail = task.comments || task.testSteps || '';
+                return (
+                  <article
+                    key={task.id}
+                    className={`kanban-card ${task.isMvp ? 'is-mvp' : 'is-post'}`}
+                    onClick={() => handleOpenTaskModal(task)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenTaskModal(task);
+                      }
+                    }}
                   >
-                    {col.key !== 'todo' && (
-                      <button
-                        type="button"
-                        className="kanban-move-btn"
-                        title="Mover a Por hacer"
-                        onClick={() =>
-                          void moveTaskColumn(
-                            task,
-                            col.key === 'done' ? 'in_progress' : 'todo',
-                          )
-                        }
-                      >
-                        <ArrowLeft size={13} aria-hidden="true" />
-                        {col.key === 'done' ? 'En curso' : 'Por hacer'}
-                      </button>
+                    <div className="kanban-card-top">
+                      <span className="kanban-code">{task.code}</span>
+                      <span className={`kanban-scope-tag ${task.isMvp ? 'tag-mvp' : 'tag-post'}`}>
+                        {task.isMvp ? 'MVP' : 'Después'}
+                      </span>
+                      <span className={`kanban-user-badge u-${task.targetUser.toLowerCase()}`}>
+                        {task.targetUser} › {task.targetTab}
+                      </span>
+                    </div>
+
+                    <h4 className="kanban-card-title">{task.title}</h4>
+
+                    {detail && (
+                      <p className="kanban-card-hint" title={detail}>
+                        {detail}
+                      </p>
                     )}
 
-                    {col.key !== 'done' && (
-                      <button
-                        type="button"
-                        className="kanban-move-btn primary"
-                        title={
-                          col.key === 'todo' ? 'Iniciar en Sprint (En curso)' : 'Marcar Terminado'
-                        }
-                        onClick={() =>
-                          void moveTaskColumn(
-                            task,
-                            col.key === 'todo' ? 'in_progress' : 'done',
-                          )
-                        }
-                      >
-                        {col.key === 'todo' ? 'En curso' : 'Terminar'}
-                        <ArrowRight size={13} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
+                    <div
+                      className="kanban-card-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {col.key !== 'todo' && (
+                        <button
+                          type="button"
+                          className="kanban-move-btn"
+                          title="Mover atrás"
+                          onClick={() =>
+                            void moveTaskColumn(
+                              task,
+                              col.key === 'done' ? 'in_progress' : 'todo',
+                            )
+                          }
+                        >
+                          <ArrowLeft size={13} aria-hidden="true" />
+                          {col.key === 'done' ? 'En curso' : 'Por hacer'}
+                        </button>
+                      )}
+
+                      {col.key !== 'done' && (
+                        <button
+                          type="button"
+                          className="kanban-move-btn primary"
+                          title={
+                            col.key === 'todo' ? 'Iniciar en Sprint (En curso)' : 'Marcar Terminado'
+                          }
+                          onClick={() =>
+                            void moveTaskColumn(
+                              task,
+                              col.key === 'todo' ? 'in_progress' : 'done',
+                            )
+                          }
+                        >
+                          {col.key === 'todo' ? 'En curso' : 'Terminar'}
+                          <ArrowRight size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              };
+
+              const renderGroupedList = (list: BacklogTask[]) => {
+                if (!groupByUser || userFilter !== 'ALL') {
+                  return list.map(renderCard);
+                }
+                return TARGET_USERS.map((u) => {
+                  const items = list.filter((t) => t.targetUser === u);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={u} className="kanban-user-group">
+                      <div className={`kanban-group-heading u-${u.toLowerCase()}`}>
+                        <span>{u}</span>
+                        <small>{items.length}</small>
+                      </div>
+                      {items.map(renderCard)}
+                    </div>
+                  );
+                });
+              };
 
               return (
                 <div key={col.key} className={`kanban-column tone-${col.tone}`}>
@@ -1119,16 +1519,16 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                       <div className="kanban-empty">Sin tarjetas en esta columna.</div>
                     ) : col.key === 'todo' ? (
                       <>
-                        {mvpInTodo.map(renderCard)}
+                        {renderGroupedList(mvpInTodo)}
                         {postInTodo.length > 0 && (
                           <div className="kanban-mvp-divider" role="separator">
                             <span>LÍNEA DEL MVP · Liberar piloto al terminar arriba</span>
                           </div>
                         )}
-                        {postInTodo.map(renderCard)}
+                        {renderGroupedList(postInTodo)}
                       </>
                     ) : (
-                      colTasks.map(renderCard)
+                      renderGroupedList(colTasks)
                     )}
                   </div>
                 </div>
@@ -1182,7 +1582,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             </div>
           </div>
 
-          {/* Checklist: Cómo sé que está lista */}
           <div className="card" style={{ padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
               <div>
@@ -1217,7 +1616,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             </div>
           </div>
 
-          {/* PRD.md Structured Sections */}
           <div className="prd-sections-grid">
             {activePrd.sections.map((sec) => {
               const isOutOfScope = sec.title.toLowerCase().includes('por ahora no');
@@ -1242,7 +1640,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
       {/* ==================== TAB 3: SPRINTS Y PASOS SDLC ==================== */}
       {activeTab === 'sdlc' && (
         <div className="dev-sdlc-wrap">
-          {/* 6-Step Software Development Lifecycle */}
           <div className="card" style={{ padding: 20 }}>
             <div style={{ marginBottom: 14 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>Pasos del desarrollo de software (SDLC Ágil)</h3>
@@ -1261,7 +1658,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             </div>
           </div>
 
-          {/* AI Digest + Health */}
           {syncManifest?.aiDigest && (
             <div className="card dev-ai-digest-card">
               <div className="dev-ai-digest-head">
@@ -1280,7 +1676,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             </div>
           )}
 
-          {/* Sprint Selector & Per-Item 6 SDLC Stages */}
           <div className="card" style={{ padding: 20 }}>
             <div className="dev-sprint-tabs-row">
               {sprints.map((sp) => {
@@ -1354,7 +1749,6 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
             )}
           </div>
 
-          {/* Recent Commits (Auto-Sync Radar) */}
           {syncManifest && syncManifest.recentCommits.length > 0 && (
             <div className="card" style={{ padding: 18 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
@@ -1375,7 +1769,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
         </div>
       )}
 
-      {/* ==================== MODAL: DETALLE DE TARJETA KANBAN ==================== */}
+      {/* ==================== MODAL: DETALLE Y EDICIÓN DE TARJETA KANBAN ==================== */}
       {selectedTask &&
         createPortal(
           <div
@@ -1387,7 +1781,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
           >
             <div
               className="test-confirm-modal ot-detail-modal"
-              style={{ maxWidth: 540 }}
+              style={{ maxWidth: 600 }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="test-confirm-head">
@@ -1396,7 +1790,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                   <div>
                     <h3 style={{ margin: 0 }}>{selectedTask.title}</h3>
                     <div className="cell-muted" style={{ fontSize: 12 }}>
-                      {selectedTask.module} ·{' '}
+                      {editUser} › {editTab} ·{' '}
                       {selectedTask.isMvp ? 'Incluida en el MVP' : 'Post-MVP (Después del piloto)'}
                     </div>
                   </div>
@@ -1412,10 +1806,60 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
               </div>
 
               <div className="test-confirm-body">
-                <div className="kanban-modal-box">
-                  <strong>Cómo probar esta tarea paso a paso</strong>
-                  <p style={{ margin: '4px 0 0' }}>{selectedTask.testSteps}</p>
+                {/* Mini-form: Usuario afectado y Pestaña afectada */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label className="field">
+                    <span>Usuario afectado</span>
+                    <select
+                      className="input"
+                      value={editUser}
+                      onChange={(e) => {
+                        const nextUser = e.target.value as BacklogTargetUser;
+                        setEditUser(nextUser);
+                        setEditTab(TABS_BY_USER[nextUser][0]);
+                      }}
+                    >
+                      {TARGET_USERS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span>Pestaña / Pantalla afectada</span>
+                    <select
+                      className="input"
+                      value={editTab}
+                      onChange={(e) => setEditTab(e.target.value)}
+                    >
+                      {TABS_BY_USER[editUser].map((tab) => (
+                        <option key={tab} value={tab}>
+                          {tab}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
+
+                {/* Comentarios amplios hasta 4,000 caracteres */}
+                <label className="field">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Comentarios, detalles y pasos de prueba</span>
+                    <small className="muted-sm">
+                      {editComments.length} / {MAX_COMMENT_LENGTH}
+                    </small>
+                  </div>
+                  <textarea
+                    className="input"
+                    rows={5}
+                    maxLength={MAX_COMMENT_LENGTH}
+                    placeholder="Escribe todos los detalles de la idea, reglas, comportamiento esperado y cómo probarla..."
+                    value={editComments}
+                    onChange={(e) => setEditComments(e.target.value)}
+                  />
+                </label>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <span className="muted-sm" style={{ fontWeight: 700 }}>
@@ -1472,20 +1916,29 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                 >
                   <Trash2 size={14} /> Eliminar
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setSelectedTaskId(null)}
-                >
-                  Listo
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setSelectedTaskId(null)}
+                  >
+                    Cerrar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void handleSaveTaskEdits().then(() => setSelectedTaskId(null))}
+                  >
+                    <Save size={14} /> Guardar cambios
+                  </button>
+                </div>
               </div>
             </div>
           </div>,
           document.body,
         )}
 
-      {/* ==================== MODAL: ANOTAR IDEA AL BACKLOG ==================== */}
+      {/* ==================== MODAL: ANOTAR IDEA AL BACKLOG (4000 CHARS + USUARIO/PESTAÑA) ==================== */}
       {showAddModal &&
         createPortal(
           <div
@@ -1497,7 +1950,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
           >
             <div
               className="test-confirm-modal ot-detail-modal"
-              style={{ maxWidth: 500 }}
+              style={{ maxWidth: 580 }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="test-confirm-head">
@@ -1508,7 +1961,7 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                   <div>
                     <h3 style={{ margin: 0 }}>Anotar idea al Backlog</h3>
                     <div className="cell-muted" style={{ fontSize: 12 }}>
-                      Sin interrumpir el sprint activo — prioriza para la siguiente vuelta.
+                      Define a qué usuario y pestaña afecta, más todos los comentarios necesarios.
                     </div>
                   </div>
                 </div>
@@ -1525,33 +1978,57 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
               <form onSubmit={(e) => void handleAddBacklogTask(e)}>
                 <div className="test-confirm-body">
                   <label className="field">
-                    <span>Tarea concreta (chica y verificable)</span>
+                    <span>Título de la idea o tarea</span>
                     <input
                       className="input"
                       required
                       maxLength={180}
-                      placeholder="Ej. Exportar resumen semanal de nómina en PDF"
+                      placeholder="Ej. Mostrar aviso claro si el trabajador ya hizo Check-In hoy"
                       value={newTitle}
                       onChange={(e) => setNewTitle(e.target.value)}
                     />
                   </label>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <label className="field">
-                      <span>Módulo</span>
-                      <select
-                        className="input"
-                        value={newModule}
-                        onChange={(e) => setNewModule(e.target.value)}
-                      >
-                        {DEV_MODULES.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field">
+                  {/* Mini formulario: Usuario afectado + Pestaña afectada + Columna */}
+                  <div className="kanban-miniform-box">
+                    <div className="kanban-miniform-title">Alcance de la mejora</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <label className="field">
+                        <span>Usuario afectado</span>
+                        <select
+                          className="input"
+                          value={newTargetUser}
+                          onChange={(e) => {
+                            const nextUser = e.target.value as BacklogTargetUser;
+                            setNewTargetUser(nextUser);
+                            setNewTargetTab(TABS_BY_USER[nextUser][0]);
+                          }}
+                        >
+                          {TARGET_USERS.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="field">
+                        <span>Pestaña / Pantalla</span>
+                        <select
+                          className="input"
+                          value={newTargetTab}
+                          onChange={(e) => setNewTargetTab(e.target.value)}
+                        >
+                          {TABS_BY_USER[newTargetUser].map((tab) => (
+                            <option key={tab} value={tab}>
+                              {tab}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="field" style={{ marginTop: 8 }}>
                       <span>Columna inicial</span>
                       <select
                         className="input"
@@ -1565,14 +2042,19 @@ export function SprintsStudio({ user }: SprintsStudioProps) {
                   </div>
 
                   <label className="field">
-                    <span>Cómo probarla al terminar</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Comentarios, detalles y cómo probarla</span>
+                      <small className="muted-sm">
+                        {newComments.length} / {MAX_COMMENT_LENGTH}
+                      </small>
+                    </div>
                     <textarea
                       className="input"
-                      rows={2}
-                      maxLength={280}
-                      placeholder="Ej. Abrir Nóminas, elegir obra y verificar descarga del resumen."
-                      value={newTestSteps}
-                      onChange={(e) => setNewTestSteps(e.target.value)}
+                      rows={5}
+                      maxLength={MAX_COMMENT_LENGTH}
+                      placeholder="Explica con calma qué quieres cambiar, qué problema resuelve, casos especiales y cómo verificar que funciona..."
+                      value={newComments}
+                      onChange={(e) => setNewComments(e.target.value)}
                     />
                   </label>
 

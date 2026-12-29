@@ -453,6 +453,13 @@ export interface AgentProposal {
 
 export type BacklogColumn = 'todo' | 'in_progress' | 'done';
 
+export type BacklogTargetUser =
+  | 'Trabajador'
+  | 'Supervisor'
+  | 'Administrador'
+  | 'Dev'
+  | 'General';
+
 export interface BacklogTask {
   id: string;
   code: string;
@@ -460,6 +467,9 @@ export interface BacklogTask {
   column: BacklogColumn;
   isMvp: boolean;
   module: string;
+  targetUser: BacklogTargetUser;
+  targetTab: string;
+  comments?: string;
   testSteps: string;
   priorityOrder: number;
   sprintTag?: string;
