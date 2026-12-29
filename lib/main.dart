@@ -61,7 +61,15 @@ Future<void> main() async {
     connectivityService: connectivityService,
   );
 
-  await appProvider.initialize();
+  try {
+    if (kIsWeb) {
+      await appProvider.initialize().timeout(const Duration(seconds: 6));
+    } else {
+      await appProvider.initialize();
+    }
+  } catch (_) {
+    // Guarantee UI always mounts even if browser iframe restricts localStorage/network
+  }
 
   runApp(ConstructCheckApp(appProvider: appProvider));
 }

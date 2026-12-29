@@ -10,6 +10,7 @@ import {
   BatteryFull,
   Signal,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
 
 interface DevicePreset {
@@ -47,6 +48,7 @@ const QUICK_ROUTES: { label: string; route: string }[] = [
   { label: 'Quiosco', route: '/kiosco' },
   { label: 'Supervisor', route: '/supervisor' },
   { label: 'Admin Hub', route: '/admin' },
+  { label: 'Panel Dev', route: '/dev' },
   { label: 'Gasto', route: '/gastos/nuevo' },
 ];
 
@@ -59,7 +61,10 @@ const KEYBOARD_ROWS = [
 export function AndroidEmulatorView() {
   const [presetId, setPresetId] = useState<string>('pixel8');
   const [landscape, setLandscape] = useState(false);
-  const [scale, setScale] = useState<number>(0.82);
+  const [scale, setScale] = useState<number>(1);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 640 : false,
+  );
   const [simulateKeyboard, setSimulateKeyboard] = useState(false);
   const [activeRoute, setActiveRoute] = useState<string>('/');
   const [reloadNonce, setReloadNonce] = useState<number>(() => Date.now());
@@ -67,12 +72,20 @@ export function AndroidEmulatorView() {
     new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
   );
   const [meta, setMeta] = useState<PreviewMeta | null>(null);
+  const [metaReady, setMetaReady] = useState(false);
   const [previewMissing, setPreviewMissing] = useState(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
 
   const preset = useMemo(
     () => DEVICE_PRESETS.find((d) => d.id === presetId) ?? DEVICE_PRESETS[0],
     [presetId],
   );
+
+  useEffect(() => {
+    const onResize = () => setIsCompactViewport(window.innerWidth <= 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -83,9 +96,15 @@ export function AndroidEmulatorView() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Resolve preview metadata ONCE before mounting the iframe so CanvasKit
+  // WebGL is NEVER torn down & remounted mid-boot.
   useEffect(() => {
     let cancelled = false;
-    fetch(`/app-preview/preview-meta.json?t=${Date.now()}`, { cache: 'no-store' })
+    const fallbackTimer = window.setTimeout(() => {
+      if (!cancelled) setMetaReady(true);
+    }, 1500);
+
+    fetch(`/app-preview/preview-meta.json?t=${reloadNonce}`, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error('missing');
         const contentType = res.headers.get('content-type') ?? '';
@@ -96,39 +115,67 @@ export function AndroidEmulatorView() {
         if (!cancelled) {
           setMeta(data);
           setPreviewMissing(false);
+          setMetaReady(true);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setMeta(null);
-          // Also check if index.html exists directly
           fetch('/app-preview/flutter_bootstrap.js', { method: 'HEAD' })
             .then((r) => {
-              if (!cancelled) setPreviewMissing(!r.ok);
+              if (!cancelled) {
+                setPreviewMissing(!r.ok);
+                setMetaReady(true);
+              }
             })
             .catch(() => {
-              if (!cancelled) setPreviewMissing(true);
+              if (!cancelled) {
+                setPreviewMissing(true);
+                setMetaReady(true);
+              }
             });
         }
+      })
+      .finally(() => {
+        window.clearTimeout(fallbackTimer);
       });
+
     return () => {
       cancelled = true;
+      window.clearTimeout(fallbackTimer);
     };
   }, [reloadNonce]);
 
-  const frameWidth = landscape ? preset.height : preset.width;
-  const frameHeight = landscape ? preset.width : preset.height;
+  // Size iframe directly in real CSS pixels (NO CSS transform: scale on parent!)
+  // to prevent blank WebGL/CanvasKit rendering on mobile Chrome & Safari.
+  const baseWidth = landscape ? preset.height : preset.width;
+  const baseHeight = landscape ? preset.width : preset.height;
+  const effectiveScale = isCompactViewport ? 1 : scale;
+  const frameWidth = Math.round(baseWidth * effectiveScale);
+  const frameHeight = isCompactViewport
+    ? Math.min(720, Math.max(540, Math.round((typeof window !== 'undefined' ? window.innerHeight : 760) * 0.72)))
+    : Math.round(baseHeight * effectiveScale);
   const keyboardHeight = simulateKeyboard ? Math.round(frameHeight * 0.34) : 0;
   const viewportHeight = Math.max(240, frameHeight - keyboardHeight);
 
-  const iframeSrc = `/app-preview/index.html?v=${meta?.commit ?? 'live'}&t=${reloadNonce}#${activeRoute}`;
+  const stableCommit = meta?.commit ?? 'live';
+  const iframeSrc = `/app-preview/index.html?v=${stableCommit}&t=${reloadNonce}#${activeRoute}`;
+
+  // Clear loading mask cleanly even if browser fires onLoad before Flutter paints
+  useEffect(() => {
+    setIframeLoaded(false);
+    const guard = window.setTimeout(() => setIframeLoaded(true), 4500);
+    return () => window.clearTimeout(guard);
+  }, [iframeSrc]);
 
   const handleReload = () => {
+    setIframeLoaded(false);
     setReloadNonce(Date.now());
   };
 
   const handleRouteJump = (route: string) => {
     setActiveRoute(route);
+    setIframeLoaded(false);
     setReloadNonce(Date.now());
   };
 
@@ -153,29 +200,33 @@ export function AndroidEmulatorView() {
             <span className="emu-live-dot" aria-hidden="true" />
             <strong>{preset.label}</strong>
             <span className="emu-dim-text">
-              {frameWidth} × {frameHeight}px · Android
+              {meta ? `v${meta.version}` : `${frameWidth} × ${frameHeight}px`} · Android
             </span>
           </div>
 
           <div className="emu-toolbar-actions">
-            <button
-              type="button"
-              className={`emu-tool-btn ${simulateKeyboard ? 'active' : ''}`}
-              onClick={() => setSimulateKeyboard((v) => !v)}
-              title="Simular teclado Android desplegado"
-            >
-              <Keyboard size={15} aria-hidden="true" />
-              <span>Teclado</span>
-            </button>
-            <button
-              type="button"
-              className={`emu-tool-btn ${landscape ? 'active' : ''}`}
-              onClick={() => setLandscape((v) => !v)}
-              title="Rotar pantalla"
-            >
-              <RotateCw size={15} aria-hidden="true" />
-              <span>Rotar</span>
-            </button>
+            {!isCompactViewport && (
+              <>
+                <button
+                  type="button"
+                  className={`emu-tool-btn ${simulateKeyboard ? 'active' : ''}`}
+                  onClick={() => setSimulateKeyboard((v) => !v)}
+                  title="Simular teclado Android desplegado"
+                >
+                  <Keyboard size={15} aria-hidden="true" />
+                  <span>Teclado</span>
+                </button>
+                <button
+                  type="button"
+                  className={`emu-tool-btn ${landscape ? 'active' : ''}`}
+                  onClick={() => setLandscape((v) => !v)}
+                  title="Rotar pantalla"
+                >
+                  <RotateCw size={15} aria-hidden="true" />
+                  <span>Rotar</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="emu-tool-btn"
@@ -186,14 +237,14 @@ export function AndroidEmulatorView() {
               <span>Recargar</span>
             </button>
             <a
-              className="emu-tool-btn"
+              className="emu-tool-btn emu-tool-primary"
               href={iframeSrc}
               target="_blank"
               rel="noreferrer"
-              title="Abrir vista previa en pestaña nueva"
+              title="Abrir vista previa en pantalla completa"
             >
               <ExternalLink size={15} aria-hidden="true" />
-              <span>Abrir</span>
+              <span>Pantalla completa</span>
             </a>
           </div>
         </div>
@@ -211,91 +262,100 @@ export function AndroidEmulatorView() {
             </div>
           ) : (
             <div
-              className="emu-scale-holder"
-              style={{
-                width: Math.round((frameWidth + 24) * scale),
-                height: Math.round((frameHeight + 68) * scale),
-              }}
+              className={`emu-phone-shell ${preset.isTablet ? 'is-tablet' : ''} ${
+                isCompactViewport ? 'is-compact-mobile' : ''
+              }`}
+              style={isCompactViewport ? undefined : { width: frameWidth + 24 }}
             >
+              {/* Android Status Bar + Punch-hole Camera */}
+              <div className="emu-status-bar">
+                <span className="emu-status-clock">{clock}</span>
+                <span className="emu-punch-hole" aria-hidden="true" />
+                <span className="emu-status-icons" aria-hidden="true">
+                  <Signal size={12} />
+                  <Wifi size={12} />
+                  <BatteryFull size={13} />
+                </span>
+              </div>
+
+              {/* Real Flutter Web App Viewport (Native 1:1 DPI, no CSS transform) */}
               <div
-                className={`emu-phone-shell ${preset.isTablet ? 'is-tablet' : ''}`}
+                className="emu-screen"
                 style={{
-                  width: frameWidth + 24,
-                  transform: `scale(${scale})`,
-                  transformOrigin: 'top left',
+                  width: isCompactViewport ? '100%' : frameWidth,
+                  height: frameHeight,
                 }}
               >
-                {/* Android Status Bar + Punch-hole Camera */}
-                <div className="emu-status-bar">
-                  <span className="emu-status-clock">{clock}</span>
-                  <span className="emu-punch-hole" aria-hidden="true" />
-                  <span className="emu-status-icons" aria-hidden="true">
-                    <Signal size={12} />
-                    <Wifi size={12} />
-                    <BatteryFull size={13} />
-                  </span>
-                </div>
-
-                {/* Real Flutter Web App Viewport */}
-                <div
-                  className="emu-screen"
-                  style={{ width: frameWidth, height: frameHeight }}
-                >
+                {metaReady ? (
                   <iframe
-                    key={iframeSrc}
+                    key={`${reloadNonce}_${activeRoute}`}
                     src={iframeSrc}
                     title="Emulador Android ConstructCheck"
                     className="emu-iframe"
-                    style={{ width: frameWidth, height: viewportHeight }}
+                    style={{
+                      width: '100%',
+                      height: viewportHeight,
+                    }}
                     allow="geolocation; camera"
+                    onLoad={() => {
+                      window.setTimeout(() => setIframeLoaded(true), 500);
+                    }}
                   />
+                ) : null}
 
-                  {simulateKeyboard && (
-                    <div
-                      className="emu-soft-keyboard"
-                      style={{ height: keyboardHeight }}
-                      aria-label="Teclado Android simulado"
-                    >
-                      <div className="emu-kb-header">
-                        <span>Teclado Android simulado</span>
-                        <button
-                          type="button"
-                          className="emu-kb-hide"
-                          onClick={() => setSimulateKeyboard(false)}
-                        >
-                          Ocultar
-                        </button>
-                      </div>
-                      <div className="emu-kb-rows">
-                        {KEYBOARD_ROWS.map((row, idx) => (
-                          <div key={idx} className="emu-kb-row">
-                            {row.map((key) => (
-                              <span key={key} className="emu-kb-key">
-                                {key}
-                              </span>
-                            ))}
-                          </div>
-                        ))}
-                        <div className="emu-kb-row">
-                          <span className="emu-kb-key emu-kb-wide">?123</span>
-                          <span className="emu-kb-key emu-kb-space">espacio</span>
-                          <span className="emu-kb-key emu-kb-wide">↵</span>
+                {(!metaReady || !iframeLoaded) && (
+                  <div className="emu-loading-overlay" aria-live="polite">
+                    <Loader2 size={24} className="spin-icon" aria-hidden="true" />
+                    <strong>Iniciando ConstructCheck{meta ? ` v${meta.version}` : ''}…</strong>
+                    <span>Cargando motor móvil en vivo</span>
+                  </div>
+                )}
+
+                {simulateKeyboard && !isCompactViewport && (
+                  <div
+                    className="emu-soft-keyboard"
+                    style={{ height: keyboardHeight }}
+                    aria-label="Teclado Android simulado"
+                  >
+                    <div className="emu-kb-header">
+                      <span>Teclado Android simulado</span>
+                      <button
+                        type="button"
+                        className="emu-kb-hide"
+                        onClick={() => setSimulateKeyboard(false)}
+                      >
+                        Ocultar
+                      </button>
+                    </div>
+                    <div className="emu-kb-rows">
+                      {KEYBOARD_ROWS.map((row, idx) => (
+                        <div key={idx} className="emu-kb-row">
+                          {row.map((key) => (
+                            <span key={key} className="emu-kb-key">
+                              {key}
+                            </span>
+                          ))}
                         </div>
+                      ))}
+                      <div className="emu-kb-row">
+                        <span className="emu-kb-key emu-kb-wide">?123</span>
+                        <span className="emu-kb-key emu-kb-space">espacio</span>
+                        <span className="emu-kb-key emu-kb-wide">↵</span>
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
+              </div>
 
-                {/* Android Gesture Navigation Pill */}
-                <div className="emu-nav-bar">
-                  <button
-                    type="button"
-                    className="emu-gesture-pill"
-                    onClick={() => handleRouteJump('/')}
-                    title="Ir al Inicio de la app"
-                    aria-label="Ir al Inicio de la app"
-                  />
-                </div>
+              {/* Android Gesture Navigation Pill */}
+              <div className="emu-nav-bar">
+                <button
+                  type="button"
+                  className="emu-gesture-pill"
+                  onClick={() => handleRouteJump('/')}
+                  title="Ir al Inicio de la app"
+                  aria-label="Ir al Inicio de la app"
+                />
               </div>
             </div>
           )}
@@ -333,48 +393,6 @@ export function AndroidEmulatorView() {
         </div>
 
         <div className="emu-panel-card">
-          <div className="emu-panel-title">Dispositivo</div>
-          <div className="emu-preset-grid">
-            {DEVICE_PRESETS.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                className={`emu-preset-btn ${presetId === d.id ? 'active' : ''}`}
-                onClick={() => {
-                  setPresetId(d.id);
-                  if (d.isTablet) setScale(0.62);
-                  else setScale(0.82);
-                }}
-              >
-                {d.isTablet ? (
-                  <Tablet size={15} aria-hidden="true" />
-                ) : (
-                  <Smartphone size={15} aria-hidden="true" />
-                )}
-                <span>{d.label}</span>
-                <small>{d.shortLabel}</small>
-              </button>
-            ))}
-          </div>
-
-          <div className="emu-scale-row">
-            <span>Zoom</span>
-            <div className="emu-scale-pills">
-              {[0.65, 0.82, 1].map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`emu-pill-btn ${Math.abs(scale - s) < 0.02 ? 'active' : ''}`}
-                  onClick={() => setScale(s)}
-                >
-                  {Math.round(s * 100)}%
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="emu-panel-card">
           <div className="emu-panel-title">Ir a pantalla</div>
           <div className="emu-route-grid">
             {QUICK_ROUTES.map((item) => (
@@ -390,12 +408,56 @@ export function AndroidEmulatorView() {
           </div>
         </div>
 
+        {!isCompactViewport && (
+          <div className="emu-panel-card">
+            <div className="emu-panel-title">Dispositivo</div>
+            <div className="emu-preset-grid">
+              {DEVICE_PRESETS.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  className={`emu-preset-btn ${presetId === d.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setPresetId(d.id);
+                    if (d.isTablet) setScale(0.75);
+                    else setScale(1);
+                  }}
+                >
+                  {d.isTablet ? (
+                    <Tablet size={15} aria-hidden="true" />
+                  ) : (
+                    <Smartphone size={15} aria-hidden="true" />
+                  )}
+                  <span>{d.label}</span>
+                  <small>{d.shortLabel}</small>
+                </button>
+              ))}
+            </div>
+
+            <div className="emu-scale-row">
+              <span>Tamaño</span>
+              <div className="emu-scale-pills">
+                {[0.8, 0.9, 1].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`emu-pill-btn ${Math.abs(scale - s) < 0.02 ? 'active' : ''}`}
+                    onClick={() => setScale(s)}
+                  >
+                    {Math.round(s * 100)}%
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="emu-panel-card">
           <div className="emu-panel-title">Qué puedes probar aquí</div>
           <p className="emu-panel-note">
-            Esta vista ejecuta tu app Flutter real con acceso en 1 toque a Trabajador,
-            Supervisor y Admin sin tocar tu sesión de Firebase del Dashboard Web. El escáner
-            biométrico 3D (cámara ML Kit) sigue requiriendo un Android físico.
+            Ejecuta tu app Flutter real con acceso en 1 toque a Trabajador, Supervisor, Admin y
+            Panel Dev sin cerrar tu sesión del Dashboard Web. Si estás desde celular, usa{' '}
+            <strong>Pantalla completa</strong> para probar a tamaño nativo.
           </p>
         </div>
       </aside>

@@ -2095,10 +2095,29 @@ tbody tr:hover {
   gap: 5px;
 }
 
+.emu-phone-shell.is-compact-mobile {
+  width: 100%;
+  max-width: 420px;
+  border-radius: 26px;
+  padding: 8px;
+}
+
+.emu-tool-primary {
+  background: var(--surface-cta);
+  color: var(--ink-cta);
+  border-color: var(--surface-cta);
+}
+
+.emu-tool-primary:hover {
+  opacity: 0.92;
+  background: var(--surface-cta);
+}
+
 .emu-screen {
+  position: relative;
   border-radius: 22px;
   overflow: hidden;
-  background: #0e1319;
+  background: #f8fafc;
   display: flex;
   flex-direction: column;
 }
@@ -2106,8 +2125,30 @@ tbody tr:hover {
 .emu-iframe {
   border: 0;
   display: block;
-  background: #ffffff;
+  width: 100%;
+  background: #f8fafc;
   transition: height 180ms var(--ease-out);
+}
+
+.emu-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  text-align: center;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.emu-loading-overlay span {
+  font-size: 12px;
+  color: var(--color-muted);
 }
 
 .emu-soft-keyboard {
