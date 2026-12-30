@@ -11,6 +11,7 @@
     "sync:preview": "node scripts/sync-flutter-preview.mjs && npm run sync:sprints",
     "build:preview": "node scripts/sync-flutter-preview.mjs --build && npm run sync:sprints",
     "build:with-preview": "npm run build:preview && npm run build",
+    "screenshots": "node scripts/capture-screenshots.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
   }

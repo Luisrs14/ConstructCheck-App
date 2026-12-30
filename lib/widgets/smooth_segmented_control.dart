@@ -102,6 +102,7 @@ class SmoothSegmentedControl extends StatelessWidget {
                                     duration: const Duration(milliseconds: 200),
                                     curve: Curves.easeOutCubic,
                                     style: TextStyle(
+                                      fontFamily: 'Epilogue',
                                       fontSize: 13,
                                       fontWeight: i == safeIndex
                                           ? FontWeight.w600

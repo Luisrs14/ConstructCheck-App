@@ -599,7 +599,13 @@ class _DevPanelScreenState extends State<DevPanelScreen> {
   }
 
   void _subscribeStreams() {
-    final db = FirebaseFirestore.instance;
+    final FirebaseFirestore db;
+    try {
+      db = FirebaseFirestore.instance;
+    } catch (_) {
+      _firestoreConnected = false;
+      return;
+    }
 
     _backlogSub = db.collection('dev_backlog').snapshots().listen(
       (snap) {

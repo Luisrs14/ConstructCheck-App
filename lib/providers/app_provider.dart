@@ -2160,6 +2160,51 @@ class AppProvider extends ChangeNotifier {
     await cacheService.saveIsDuskTheme(_isDuskTheme);
   }
 
+  /// Populates realistic in-memory state for automated UI screenshot capture
+  /// (`tool/ui_screenshots_test.dart`) without touching live Firebase.
+  void seedForPreview({
+    required AppThemeMode themeMode,
+    required UserRole role,
+    required List<ObraModel> obras,
+    required List<EmpleadoModel> empleados,
+    required List<AsistenciaModel> asistencias,
+    required List<ActivoModel> activos,
+    required List<GastoTicketModel> gastosTickets,
+    required List<AvanceObraModel> avancesObra,
+    List<SolicitudCambioModel> solicitudesCambio = const [],
+  }) {
+    _isInitialized = true;
+    _isOnline = true;
+    _isSyncing = false;
+    _isTestMode = false;
+    _themeMode = themeMode;
+    AppTheme.setMode(themeMode);
+    _currentRole = role;
+    _currentIdentity = switch (role) {
+      UserRole.admin => 'admin@constructcheck.mx',
+      UserRole.supervisor => 'supervisor@constructcheck.mx',
+      UserRole.dev => 'dev@constructcheck.mx',
+      UserRole.kiosco => 'Trabajador',
+    };
+    _acceptedLegalVersion = LegalTextsMx.currentPolicyVersion;
+    _obras = List<ObraModel>.from(obras);
+    _activeObraId = _obras.isNotEmpty ? _obras.first.id : 'obra_01';
+    _empleados = List<EmpleadoModel>.from(empleados);
+    _asistencias = List<AsistenciaModel>.from(asistencias);
+    _activos = List<ActivoModel>.from(activos);
+    _gastosTickets = List<GastoTicketModel>.from(gastosTickets);
+    _avancesObra = List<AvanceObraModel>.from(avancesObra);
+    _solicitudesCambio = List<SolicitudCambioModel>.from(solicitudesCambio);
+    if (_obras.isNotEmpty) {
+      _location = LocationSnapshot(
+        latitud: _obras.first.latitud,
+        longitud: _obras.first.longitud,
+        precisionMetros: 6.0,
+      );
+    }
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _connectivitySub?.cancel();
