@@ -8,8 +8,35 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WEB_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(WEB_ROOT, '..');
-const DEFAULT_OUT_DIR = path.join(REPO_ROOT, 'docs', 'screenshots', 'web');
 const DEFAULT_URL = 'https://constructcheck-uvm.web.app';
+
+function readAppVersionTag() {
+  try {
+    const pubspec = fs.readFileSync(path.join(REPO_ROOT, 'pubspec.yaml'), 'utf8');
+    const match = pubspec.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+)/m);
+    if (match) return `v${match[1]}`;
+  } catch {
+    // fallback
+  }
+  return 'v0.0.0';
+}
+
+function todayLocalIso() {
+  const now = new Date();
+  const y = String(now.getFullYear()).padStart(4, '0');
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const DEFAULT_OUT_DIR = path.join(
+  REPO_ROOT,
+  'docs',
+  'screenshots',
+  todayLocalIso(),
+  readAppVersionTag(),
+  'web',
+);
 
 const VIEWPORT_MAP = {
   desktop: { width: 1440, height: 900 },
@@ -20,7 +47,7 @@ function parseArgs(argv) {
   const opts = {
     url: DEFAULT_URL,
     local: false,
-    themes: ['light', 'closewise'],
+    themes: ['light', 'dark'],
     viewports: ['desktop', 'mobile'],
     random: 0,
     outDir: DEFAULT_OUT_DIR,
@@ -37,7 +64,7 @@ function parseArgs(argv) {
       const raw = arg.slice(9).trim().toLowerCase();
       opts.themes =
         raw === 'all'
-          ? ['light', 'dark', 'closewise']
+          ? ['light', 'dark']
           : raw.split(',').map((s) => s.trim()).filter(Boolean);
     } else if (arg.startsWith('--viewports=')) {
       opts.viewports = arg
@@ -105,7 +132,7 @@ async function waitForServer(url, timeoutMs = 15000) {
 }
 
 async function applyTheme(page, theme) {
-  const labelMap = { light: 'Light', dark: 'Dusk', closewise: 'Closewise' };
+  const labelMap = { light: 'Cosmic Light', dark: 'Dusk' };
   const btn = page
     .locator('.theme-segmented-btn, .theme-toggle-btn')
     .filter({ hasText: labelMap[theme] || theme })

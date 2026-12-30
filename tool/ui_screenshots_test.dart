@@ -232,37 +232,66 @@ List<_ScreenSpec> _allScreens() => [
       ),
     ];
 
-List<AppThemeMode> _resolveThemes() {
-  const raw = String.fromEnvironment('THEMES', defaultValue: 'cosmicLight,closewise');
+class _ThemeSpec {
+  final String folder;
+  final bool isDusk;
+
+  const _ThemeSpec(this.folder, this.isDusk);
+}
+
+List<_ThemeSpec> _resolveThemes() {
+  const raw = String.fromEnvironment('THEMES', defaultValue: 'cosmicLight,dusk');
   if (raw.trim().toLowerCase() == 'all') {
-    return AppThemeMode.values;
+    return const [
+      _ThemeSpec('light', false),
+      _ThemeSpec('dark', true),
+    ];
   }
-  final parsed = <AppThemeMode>[];
+  final parsed = <_ThemeSpec>[];
   for (final token in raw.split(',')) {
     switch (token.trim().toLowerCase()) {
       case 'light':
       case 'cosmic':
       case 'cosmiclight':
-        parsed.add(AppThemeMode.cosmicLight);
+        if (!parsed.any((t) => !t.isDusk)) {
+          parsed.add(const _ThemeSpec('light', false));
+        }
       case 'dark':
       case 'dusk':
-        parsed.add(AppThemeMode.dusk);
-      case 'closewise':
-      case 'hallmark':
-        parsed.add(AppThemeMode.closewise);
+        if (!parsed.any((t) => t.isDusk)) {
+          parsed.add(const _ThemeSpec('dark', true));
+        }
     }
   }
-  return parsed.isEmpty ? [AppThemeMode.cosmicLight] : parsed;
+  return parsed.isEmpty ? const [_ThemeSpec('light', false)] : parsed;
+}
+
+String _readAppVersionTag() {
+  try {
+    final content = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)', multiLine: true)
+        .firstMatch(content);
+    if (match != null) return 'v${match.group(1)}';
+  } catch (_) {}
+  return 'v0.0.0';
+}
+
+String _todayIsoLocal() {
+  final now = DateTime.now();
+  final y = now.year.toString().padLeft(4, '0');
+  final m = now.month.toString().padLeft(2, '0');
+  final d = now.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const randomCount = int.fromEnvironment('RANDOM', defaultValue: 0);
-  const outRoot = String.fromEnvironment(
-    'OUT_DIR',
-    defaultValue: 'docs/screenshots/mobile',
-  );
+  const customOutDir = String.fromEnvironment('OUT_DIR', defaultValue: '');
+  final outRoot = customOutDir.isNotEmpty
+      ? customOutDir
+      : 'docs/screenshots/${_todayIsoLocal()}/${_readAppVersionTag()}/mobile';
 
   final themes = _resolveThemes();
   final baseScreens = _allScreens();
@@ -347,15 +376,15 @@ void main() {
     final boundaryKey = GlobalKey();
     int captured = 0;
 
-    for (final themeMode in themes) {
-      final dir = Directory('$outRoot/${themeMode.storageKey}');
+    for (final themeSpec in themes) {
+      final dir = Directory('$outRoot/${themeSpec.folder}');
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }
 
-      // On secondary themes (after first), capture key overview screens unless ALL themes requested explicitly
+      // On secondary theme (after first), capture key overview screens unless THEMES=all
       final themeScreens = (themes.length > 1 &&
-              themeMode != themes.first &&
+              themeSpec != themes.first &&
               randomCount == 0 &&
               const String.fromEnvironment('THEMES', defaultValue: '') != 'all')
           ? screens
@@ -376,7 +405,7 @@ void main() {
           connectivityService: _FakeConnectivityService(),
         );
         provider.seedForPreview(
-          themeMode: themeMode,
+          isDusk: themeSpec.isDusk,
           role: spec.role,
           obras: obras,
           empleados: empleados,
@@ -387,11 +416,9 @@ void main() {
           solicitudesCambio: solicitudes,
         );
 
-        final baseTheme = switch (themeMode) {
-          AppThemeMode.cosmicLight => AppTheme.cosmicLightTheme,
-          AppThemeMode.dusk => AppTheme.duskTheme,
-          AppThemeMode.closewise => AppTheme.closewiseTheme,
-        };
+        final baseTheme = themeSpec.isDusk
+            ? AppTheme.duskTheme
+            : AppTheme.cosmicLightTheme;
         final themeData = baseTheme.copyWith(
           appBarTheme: baseTheme.appBarTheme.copyWith(
             titleTextStyle: baseTheme.appBarTheme.titleTextStyle?.copyWith(

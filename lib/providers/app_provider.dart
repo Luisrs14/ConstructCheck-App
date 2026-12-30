@@ -2163,7 +2163,7 @@ class AppProvider extends ChangeNotifier {
   /// Populates realistic in-memory state for automated UI screenshot capture
   /// (`tool/ui_screenshots_test.dart`) without touching live Firebase.
   void seedForPreview({
-    required AppThemeMode themeMode,
+    required bool isDusk,
     required UserRole role,
     required List<ObraModel> obras,
     required List<EmpleadoModel> empleados,
@@ -2177,8 +2177,8 @@ class AppProvider extends ChangeNotifier {
     _isOnline = true;
     _isSyncing = false;
     _isTestMode = false;
-    _themeMode = themeMode;
-    AppTheme.setMode(themeMode);
+    _isDuskTheme = isDusk;
+    AppTheme.setDusk(isDusk);
     _currentRole = role;
     _currentIdentity = switch (role) {
       UserRole.admin => 'admin@constructcheck.mx',

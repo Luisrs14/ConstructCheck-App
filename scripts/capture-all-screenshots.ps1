@@ -1,7 +1,8 @@
 ﻿<#
 .SYNOPSIS
-  Genera capturas PNG automáticas de la App Móvil (Flutter) y el Dashboard Web (Playwright)
-  en docs\screenshots\ para revisión visual instantánea.
+  Genera capturas PNG locales (nunca subidas a GitHub) de la App Móvil (Flutter)
+  y el Dashboard Web (Playwright), agrupadas automáticamente por día y versión:
+  docs\screenshots\<YYYY-MM-DD>\<vX.Y.Z>\mobile\ y ...\web\
 
 .EXAMPLE
   .\scripts\capture-all-screenshots.ps1
@@ -10,7 +11,7 @@
   $env:CC_WEB_EMAIL="admin@constructcheck.mx"; $env:CC_WEB_PASSWORD="***"; .\scripts\capture-all-screenshots.ps1
 #>
 param(
-  [string]$Themes = "cosmicLight,closewise",
+  [string]$Themes = "cosmicLight,dusk",
   [int]$Random = 0,
   [switch]$SkipWeb,
   [switch]$SkipMobile,
@@ -19,9 +20,24 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Resolver día local (YYYY-MM-DD) y versión desde pubspec.yaml (vX.Y.Z)
+$today = Get-Date -Format "yyyy-MM-dd"
+$pubspecLine = Select-String -Path "pubspec.yaml" -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
+$versionTag = if ($pubspecLine) { "v" + $pubspecLine.Matches[0].Groups[1].Value } else { "v0.0.0" }
+$sessionDir = Join-Path "docs\screenshots" (Join-Path $today $versionTag)
+$mobileOut = ($sessionDir + "\mobile") -replace "\\", "/"
+$webOut = (Resolve-Path ".").Path + "\" + $sessionDir + "\web"
+
+Write-Host "Carpeta local de capturas: $sessionDir" -ForegroundColor Yellow
+
 if (-not $SkipMobile) {
   Write-Host "`n[1/2] Capturando pantallas móviles (Flutter)..." -ForegroundColor Cyan
-  $flutterArgs = @("test", "tool/ui_screenshots_test.dart", "--dart-define=THEMES=$Themes")
+  $flutterArgs = @(
+    "test",
+    "tool/ui_screenshots_test.dart",
+    "--dart-define=THEMES=$Themes",
+    "--dart-define=OUT_DIR=$mobileOut"
+  )
   if ($Random -gt 0) {
     $flutterArgs += "--dart-define=RANDOM=$Random"
   }
@@ -34,7 +50,11 @@ if (-not $SkipWeb) {
   $webThemes = $Themes -replace "cosmicLight", "light" -replace "dusk", "dark"
   Push-Location "web_dashboard"
   try {
-    $webArgs = @("scripts/capture-screenshots.mjs", "--themes=$webThemes")
+    $webArgs = @(
+      "scripts/capture-screenshots.mjs",
+      "--themes=$webThemes",
+      "--out=$webOut"
+    )
     if ($Random -gt 0) { $webArgs += "--random=$Random" }
     if ($LocalWeb) { $webArgs += "--local" }
     & node @webArgs
@@ -44,7 +64,7 @@ if (-not $SkipWeb) {
   }
 }
 
-Write-Host "`nCapturas guardadas en docs\screenshots\" -ForegroundColor Green
-Get-ChildItem -Path "docs\screenshots" -Recurse -Filter "*.png" |
+Write-Host "`nCapturas guardadas localmente en $sessionDir" -ForegroundColor Green
+Get-ChildItem -Path $sessionDir -Recurse -Filter "*.png" |
   Select-Object @{Name="Archivo";Expression={$_.FullName.Replace((Get-Location).Path + "\", "")}}, @{Name="KB";Expression={[math]::Round($_.Length / 1KB, 1)}} |
   Format-Table -AutoSize
