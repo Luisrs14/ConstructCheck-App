@@ -674,8 +674,16 @@ void main() {
       obraId: 'obra_01',
       targetId: 'obra_01',
       resumen: 'Ampliar radio de geocerca de 100 m a 140 m por zona de carga norte',
-      datosAnteriores: const {'radioMetros': 100.0},
-      datosPropuestos: const {'radioMetros': 140.0},
+      datosAnteriores: const {
+        'latitud': 20.5881,
+        'longitud': -100.3899,
+        'radioMetros': 100.0,
+      },
+      datosPropuestos: const {
+        'latitud': 20.5886,
+        'longitud': -100.3893,
+        'radioMetros': 140.0,
+      },
       solicitadoPor: 'supervisor@constructcheck.mx',
       fechaSolicitud: today.subtract(const Duration(hours: 2)),
     ),

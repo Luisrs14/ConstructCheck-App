@@ -6941,4 +6941,124 @@ html[data-mode="dark"] .kanban-user-badge.u-dev {
   .hub-groups-grid {
     grid-template-columns: 1fr;
   }
+  .geofence-diff-grid {
+    grid-template-columns: 1fr;
+  }
+  .geofence-diff-arrow-col {
+    transform: rotate(90deg);
+    padding: 2px 0;
+  }
+}
+
+/* ==================== V3.9.0: GEOFENCE BEFORE / AFTER MAP THUMBNAILS ==================== */
+
+.geofence-diff-shell {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--color-paper-2);
+  border: 1px solid var(--color-rule);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.geofence-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.geofence-diff-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.geofence-diff-summary {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.geofence-diff-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.geofence-diff-arrow-col {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+}
+
+.geofence-diff-card {
+  background: var(--color-paper);
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.geofence-diff-card.is-after {
+  border-color: #ea580c;
+}
+
+.geofence-diff-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--color-ink);
+  border-bottom: 1px solid var(--color-rule-2);
+}
+
+.geofence-diff-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.geofence-diff-tag.is-before {
+  background: var(--color-paper-3);
+  color: var(--color-muted);
+}
+
+.geofence-diff-tag.is-after {
+  background: rgba(234, 88, 12, 0.14);
+  color: #ea580c;
+}
+
+.geofence-diff-map-canvas {
+  width: 100%;
+  height: 136px;
+  background: var(--color-paper-3);
+  pointer-events: none;
+}
+
+[data-mode='dark'] .geofence-diff-map-canvas .leaflet-tile-pane {
+  filter: invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(0.92);
+}
+
+.geofence-diff-coords {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--color-muted);
+  border-top: 1px solid var(--color-rule-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

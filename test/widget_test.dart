@@ -27,6 +27,7 @@ import 'package:constructcheck/theme/app_theme.dart';
 import 'package:constructcheck/utils/security_sanitizer.dart';
 import 'package:constructcheck/widgets/attendance_status_board.dart';
 import 'package:constructcheck/widgets/aviso_cambio_dialog.dart';
+import 'package:constructcheck/widgets/geofence_diff_preview.dart';
 import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
 
 void main() {
@@ -1310,6 +1311,32 @@ void main() {
       expect(find.text('ENTRADA · 08:02'), findsOneWidget);
       expect(find.byTooltip('Editar'), findsNothing);
       expect(find.byTooltip('Eliminar'), findsNothing);
+    },
+  );
+
+  test(
+    'GeofenceDiffPreview computes center shift meters and zoom scale accurately',
+    () {
+      final zeroShift = GeofenceDiffPreview.centerShiftMeters(
+        20.5881,
+        -100.3899,
+        20.5881,
+        -100.3899,
+      );
+      expect(zeroShift, lessThan(0.5));
+
+      final realShift = GeofenceDiffPreview.centerShiftMeters(
+        20.5881,
+        -100.3899,
+        20.5890,
+        -100.3899,
+      );
+      // ~0.0009 deg latitude ≈ 100 m
+      expect(realShift, inInclusiveRange(90, 110));
+
+      final smallZoom = GeofenceDiffPreview.zoomForRadius(60);
+      final bigZoom = GeofenceDiffPreview.zoomForRadius(400);
+      expect(smallZoom, greaterThan(bigZoom));
     },
   );
 }

@@ -33,6 +33,7 @@ import type {
   SolicitudTiempoExtra,
   WebUser,
 } from '../types';
+import { GeofenceDiffPreview } from './GeofenceDiffPreview';
 import { OvertimeDetailModal } from './OvertimeDetailModal';
 
 interface AprobacionesViewProps {
@@ -78,10 +79,24 @@ function toImgSrc(raw?: unknown): string | null {
   return raw.startsWith('data:image') ? raw : `data:image/jpeg;base64,${raw}`;
 }
 
+interface GeofenceDiffData {
+  oldLat: number;
+  oldLng: number;
+  oldRadius: number;
+  newLat: number;
+  newLng: number;
+  newRadius: number;
+}
+
 function buildCambioDiffRows(
   item: SolicitudCambio,
   obraMap: Map<string, Obra>,
-): { rows: DiffRow[]; mapLink?: string; previewImg?: string | null } {
+): {
+  rows: DiffRow[];
+  mapLink?: string;
+  previewImg?: string | null;
+  geofenceDiff?: GeofenceDiffData;
+} {
   const prev = item.datosAnteriores ?? {};
   const next = item.datosPropuestos ?? {};
 
@@ -99,19 +114,44 @@ function buildCambioDiffRows(
     const newIn = next.horaEntrada ?? oldIn;
     const newOut = next.horaSalida ?? oldOut;
 
-    const latChanged = Math.abs(Number(oldLat) - Number(newLat)) > 0.000001;
-    const lngChanged = Math.abs(Number(oldLng) - Number(newLng)) > 0.000001;
-    const radioChanged = Math.round(Number(oldRadio)) !== Math.round(Number(newRadio));
+    const oldLatNum = Number(oldLat);
+    const oldLngNum = Number(oldLng);
+    const oldRadNum = Number(oldRadio);
+    const newLatNum = Number(newLat);
+    const newLngNum = Number(newLng);
+    const newRadNum = Number(newRadio);
+
+    const latChanged = Math.abs(oldLatNum - newLatNum) > 0.000001;
+    const lngChanged = Math.abs(oldLngNum - newLngNum) > 0.000001;
+    const radioChanged = Math.round(oldRadNum) !== Math.round(newRadNum);
     const inChanged = String(oldIn ?? '') !== String(newIn ?? '');
     const outChanged = String(oldOut ?? '') !== String(newOut ?? '');
 
     const mapLink =
-      Number.isFinite(Number(newLat)) && Number.isFinite(Number(newLng))
-        ? `https://www.google.com/maps/search/?api=1&query=${Number(newLat).toFixed(6)},${Number(newLng).toFixed(6)}`
+      Number.isFinite(newLatNum) && Number.isFinite(newLngNum)
+        ? `https://www.google.com/maps/search/?api=1&query=${newLatNum.toFixed(6)},${newLngNum.toFixed(6)}`
+        : undefined;
+
+    const geofenceDiff =
+      Number.isFinite(oldLatNum) &&
+      Number.isFinite(oldLngNum) &&
+      Number.isFinite(oldRadNum) &&
+      Number.isFinite(newLatNum) &&
+      Number.isFinite(newLngNum) &&
+      Number.isFinite(newRadNum)
+        ? {
+            oldLat: oldLatNum,
+            oldLng: oldLngNum,
+            oldRadius: oldRadNum,
+            newLat: newLatNum,
+            newLng: newLngNum,
+            newRadius: newRadNum,
+          }
         : undefined;
 
     return {
       mapLink,
+      geofenceDiff,
       rows: [
         {
           label: 'Latitud',
@@ -839,6 +879,10 @@ export function AprobacionesView({
               </div>
 
               <div className="test-confirm-body">
+                {selectedCambioDiff.geofenceDiff && (
+                  <GeofenceDiffPreview {...selectedCambioDiff.geofenceDiff} />
+                )}
+
                 {/* Explicit Field-by-Field Diff Table */}
                 <div className="approval-diff-list">
                   <div className="approval-diff-head">

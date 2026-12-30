@@ -14,6 +14,7 @@ import '../models/solicitud_cambio_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bootstrap_components.dart';
+import '../widgets/geofence_diff_preview.dart';
 import '../widgets/overtime_detail_modal.dart';
 import '../widgets/smooth_segmented_control.dart';
 
@@ -246,10 +247,25 @@ class _AdminAprobacionesScreenState extends State<AdminAprobacionesScreen> {
     final title = item.tipo == SolicitudCambioModel.tipoObraConfig
         ? obraNombre
         : '${item.datosPropuestos['nombre'] ?? item.resumen}';
-    final propLat = item.datosPropuestos['latitud'];
-    final propLng = item.datosPropuestos['longitud'];
-    final latD = propLat is num ? propLat.toDouble() : double.tryParse('$propLat');
-    final lngD = propLng is num ? propLng.toDouble() : double.tryParse('$propLng');
+    final liveObra = obraMap[item.targetId.isNotEmpty ? item.targetId : item.obraId];
+    double? parseCoord(dynamic v) =>
+        v is num ? v.toDouble() : double.tryParse('$v');
+
+    final oldLatD = parseCoord(item.datosAnteriores['latitud']) ?? liveObra?.latitud;
+    final oldLngD = parseCoord(item.datosAnteriores['longitud']) ?? liveObra?.longitud;
+    final oldRadD = parseCoord(item.datosAnteriores['radioMetros']) ?? liveObra?.radioMetros;
+
+    final latD = parseCoord(item.datosPropuestos['latitud']) ?? oldLatD;
+    final lngD = parseCoord(item.datosPropuestos['longitud']) ?? oldLngD;
+    final newRadD = parseCoord(item.datosPropuestos['radioMetros']) ?? oldRadD;
+    final bool hasGeofencePreview =
+        item.tipo == SolicitudCambioModel.tipoObraConfig &&
+            oldLatD != null &&
+            oldLngD != null &&
+            oldRadD != null &&
+            latD != null &&
+            lngD != null &&
+            newRadD != null;
     final fotoB64 = item.datosPropuestos['fotoBase64']?.toString();
     bool saving = false;
 
@@ -357,6 +373,18 @@ class _AdminAprobacionesScreenState extends State<AdminAprobacionesScreen> {
                 ],
               ),
               const SizedBox(height: 14),
+
+              if (hasGeofencePreview) ...[
+                GeofenceDiffPreview(
+                  oldLat: oldLatD,
+                  oldLng: oldLngD,
+                  oldRadius: oldRadD,
+                  newLat: latD,
+                  newLng: lngD,
+                  newRadius: newRadD,
+                ),
+                const SizedBox(height: 12),
+              ],
 
               // Explicit Before -> After Diff Table
               Container(
