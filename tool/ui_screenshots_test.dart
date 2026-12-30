@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -63,6 +65,154 @@ class _FakeConnectivityService extends ConnectivityService {
 
   @override
   Stream<bool> get onStatusChanged => const Stream<bool>.empty();
+}
+
+/// Returns a clean 1x1 light-neutral PNG (HTTP 200) for any map tile request
+/// so `flutter_map` never spams `HTTP request failed, statusCode: 400` logs
+/// during offline screenshot capture.
+class _SilentMapTileHttpOverrides extends HttpOverrides {
+  static final Uint8List _neutralTilePng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  );
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      _FakeTileHttpClient(_neutralTilePng);
+}
+
+class _FakeTileHttpClient implements HttpClient {
+  final Uint8List _bytes;
+  _FakeTileHttpClient(this._bytes);
+
+  @override
+  bool autoUncompress = true;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async =>
+      _FakeTileHttpRequest(_bytes, url);
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async =>
+      _FakeTileHttpRequest(_bytes, url);
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeTileHttpRequest implements HttpClientRequest {
+  final Uint8List _bytes;
+  @override
+  final Uri uri;
+  @override
+  bool followRedirects = true;
+  @override
+  int maxRedirects = 5;
+  @override
+  bool persistentConnection = false;
+  @override
+  int contentLength = 0;
+
+  final HttpHeaders _headers = _FakeHttpHeaders();
+
+  _FakeTileHttpRequest(this._bytes, this.uri);
+
+  @override
+  HttpHeaders get headers => _headers;
+
+  @override
+  void add(List<int> data) {}
+
+  @override
+  Future<dynamic> addStream(Stream<List<int>> stream) => stream.drain<void>();
+
+  @override
+  Future<dynamic> flush() async {}
+
+  @override
+  Future<HttpClientResponse> close() async => _FakeTileHttpResponse(_bytes);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeHttpHeaders implements HttpHeaders {
+  static const Map<String, List<String>> _defaults = {
+    'content-type': ['image/png'],
+    'cache-control': ['public, max-age=86400'],
+  };
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {}
+
+  @override
+  void add(String name, Object value, {bool preserveHeaderCase = false}) {}
+
+  @override
+  void forEach(void Function(String name, List<String> values) action) {
+    _defaults.forEach(action);
+  }
+
+  @override
+  List<String>? operator [](String name) => _defaults[name.toLowerCase()];
+
+  @override
+  String? value(String name) => _defaults[name.toLowerCase()]?.first;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeTileHttpResponse extends Stream<List<int>>
+    implements HttpClientResponse {
+  final Uint8List _bytes;
+  final HttpHeaders _headers = _FakeHttpHeaders();
+  _FakeTileHttpResponse(this._bytes);
+
+  @override
+  int get statusCode => 200;
+
+  @override
+  String get reasonPhrase => 'OK';
+
+  @override
+  int get contentLength => _bytes.length;
+
+  @override
+  bool get isRedirect => false;
+
+  @override
+  bool get persistentConnection => false;
+
+  @override
+  List<RedirectInfo> get redirects => const [];
+
+  @override
+  HttpHeaders get headers => _headers;
+
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    return Stream<List<int>>.fromIterable([_bytes]).listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 // ---------------------------------------------------------------------------
@@ -431,6 +581,7 @@ void main() {
   ];
 
   setUpAll(() async {
+    HttpOverrides.global = _SilentMapTileHttpOverrides();
     await initializeDateFormatting('es');
     await _loadAppFonts();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -438,6 +589,10 @@ void main() {
       const MethodChannel('plugins.flutter.io/path_provider'),
       (call) async => Directory.systemTemp.path,
     );
+  });
+
+  tearDownAll(() {
+    HttpOverrides.global = null;
   });
 
   testWidgets('Generate automatic Flutter mobile screenshots (PNG)', (tester) async {
@@ -569,6 +724,7 @@ void main() {
           if (byteData != null) {
             final outFile = File('${dir.path}/${spec.fileName}.png');
             await outFile.writeAsBytes(byteData.buffer.asUint8List());
+            stdout.writeln('Captured: ${outFile.path.replaceAll('/', '\\')}');
             captured++;
           }
         });
