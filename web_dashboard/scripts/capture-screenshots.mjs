@@ -9,6 +9,11 @@ const __dirname = path.dirname(__filename);
 const WEB_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(WEB_ROOT, '..');
 const DEFAULT_URL = 'https://constructcheck-uvm.web.app';
+const LOCAL_ENV_FILE = path.join(WEB_ROOT, '.env.screenshots.local');
+
+// Always omit the embedded Android Emulator tab from all Web captures
+const EXCLUDED_TAB_PATTERN = /emulador|emulator|app-preview/i;
+const MIN_ADMIN_SCREENS_PER_THEME = 4;
 
 function readAppVersionTag() {
   try {
@@ -27,6 +32,22 @@ function todayLocalIso() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function loadLocalScreenshotEnv() {
+  if (!fs.existsSync(LOCAL_ENV_FILE)) return {};
+  const result = {};
+  const raw = fs.readFileSync(LOCAL_ENV_FILE, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+    result[key] = val;
+  }
+  return result;
 }
 
 const DEFAULT_OUT_DIR = path.join(
@@ -152,6 +173,7 @@ async function applyTheme(page, theme) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  const localEnv = loadLocalScreenshotEnv();
   let previewProc = null;
 
   try {
@@ -175,8 +197,8 @@ async function main() {
       ...(executablePath ? { executablePath } : { channel: 'chrome' }),
     });
 
-    const email = (process.env.CC_WEB_EMAIL || '').trim();
-    const password = (process.env.CC_WEB_PASSWORD || '').trim();
+    const email = (process.env.CC_WEB_EMAIL || localEnv.CC_WEB_EMAIL || '').trim();
+    const password = (process.env.CC_WEB_PASSWORD || localEnv.CC_WEB_PASSWORD || '').trim();
     const hasCreds = Boolean(email && password);
     let savedCount = 0;
 
@@ -202,7 +224,7 @@ async function main() {
         console.log(`Captured: ${path.relative(REPO_ROOT, outPath)}`);
       }
 
-      // 2. If credentials provided via env vars, sign in and capture dashboard modules
+      // 2. Capture Admin dashboard screens (>= 4 different screens per theme, NEVER Android Emulator)
       if (hasCreds) {
         await applyTheme(page, opts.themes[0]);
         await page.fill('#email', email);
@@ -222,11 +244,27 @@ async function main() {
           await page.waitForTimeout(500);
         }
 
+        // Collect all non-emulator sidebar tabs
         const navButtons = page.locator('.sidebar-nav .nav-item');
         const totalTabs = await navButtons.count();
-        let tabIndices = Array.from({ length: totalTabs }, (_, i) => i);
-        if (opts.random > 0 && opts.random < tabIndices.length) {
-          tabIndices = tabIndices.sort(() => Math.random() - 0.5).slice(0, opts.random);
+        const eligibleTabs = [];
+        for (let i = 0; i < totalTabs; i++) {
+          const rawText = (await navButtons.nth(i).innerText().catch(() => '')) || '';
+          const label = rawText.split('\n')[0].trim();
+          if (EXCLUDED_TAB_PATTERN.test(label)) {
+            continue; // Always omit Android Emulator
+          }
+          eligibleTabs.push({ idx: i, label: label || `tab_${i}` });
+        }
+
+        // Enforce at least 4 different Admin screens per theme (even when --random is used)
+        let selectedTabs = eligibleTabs;
+        if (opts.random > 0) {
+          const count = Math.min(
+            eligibleTabs.length,
+            Math.max(MIN_ADMIN_SCREENS_PER_THEME, opts.random),
+          );
+          selectedTabs = [...eligibleTabs].sort(() => Math.random() - 0.5).slice(0, count);
         }
 
         for (const theme of opts.themes) {
@@ -234,14 +272,13 @@ async function main() {
           fs.mkdirSync(dir, { recursive: true });
           await applyTheme(page, theme);
 
-          // For secondary themes, capture Hub + first 2 modules unless --themes=all
-          const indicesForTheme =
-            theme !== opts.themes[0] && opts.random === 0 && opts.themes.length < 3
-              ? tabIndices.slice(0, 3)
-              : tabIndices;
+          // On secondary theme without --themes=all, guarantee at least 4 distinct Admin screens
+          const tabsForTheme =
+            theme !== opts.themes[0] && opts.random === 0
+              ? selectedTabs.slice(0, Math.max(MIN_ADMIN_SCREENS_PER_THEME, 4))
+              : selectedTabs;
 
-          for (let k = 0; k < indicesForTheme.length; k++) {
-            const idx = indicesForTheme[k];
+          for (const { idx, label } of tabsForTheme) {
             if (vpName === 'mobile') {
               const menuBtn = page.locator('.topbar .menu-toggle');
               if (await menuBtn.isVisible().catch(() => false)) {
@@ -249,11 +286,7 @@ async function main() {
                 await page.waitForTimeout(250);
               }
             }
-            const btn = navButtons.nth(idx);
-            const label = ((await btn.innerText().catch(() => `tab_${idx}`)) || `tab_${idx}`)
-              .split('\n')[0]
-              .trim();
-            await btn.click();
+            await navButtons.nth(idx).click();
             await page.waitForTimeout(900);
 
             const file = `${String(idx + 1).padStart(2, '0')}_${slugify(label)}.png`;
@@ -272,7 +305,11 @@ async function main() {
     console.log(`\nDone! ${savedCount} web screenshot(s) saved to ${path.relative(REPO_ROOT, opts.outDir)}`);
     if (!hasCreds) {
       console.log(
-        'Tip: set $env:CC_WEB_EMAIL and $env:CC_WEB_PASSWORD before running to also capture all authenticated modules.',
+        '\nNota: Para capturar también las 4+ pantallas internas del Admin en la Web (omitiendo el Emulador),\n' +
+          'crea el archivo local (ignorado en Git) web_dashboard\\.env.screenshots.local con:\n' +
+          '  CC_WEB_EMAIL=admin@constructcheck.mx\n' +
+          '  CC_WEB_PASSWORD=TU_PASSWORD\n' +
+          'o pásalas como variables de entorno antes de ejecutar.',
       );
     }
   } finally {

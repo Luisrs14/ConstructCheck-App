@@ -26,7 +26,6 @@ import 'package:constructcheck/screens/dev_panel_screen.dart';
 import 'package:constructcheck/screens/gastos_tickets_screen.dart';
 import 'package:constructcheck/screens/home_screen.dart';
 import 'package:constructcheck/screens/kiosco_screen.dart';
-import 'package:constructcheck/screens/login_screen.dart';
 import 'package:constructcheck/screens/supervisor_screen.dart';
 import 'package:constructcheck/services/auth_service.dart';
 import 'package:constructcheck/services/connectivity_service.dart';
@@ -86,8 +85,6 @@ Future<void> _loadAppFonts() async {
   await loadFontFamily('Epilogue', [
     'assets/fonts/Epilogue-Variable.ttf',
   ]);
-  // Override Flutter test's built-in 'FlutterTest' (Ahem) and 'Roboto' fallback
-  // so AppBar titles, ElevatedButtons & segmented tabs render real glyphs.
   await loadFontFamily('FlutterTest', [
     'assets/fonts/Epilogue-Variable.ttf',
   ]);
@@ -99,7 +96,6 @@ Future<void> _loadAppFonts() async {
     'assets/fonts/IBMPlexMono-Medium.ttf',
   ]);
 
-  // Load real MaterialIcons from the Flutter SDK cache so icons render crisply
   final iconFontCandidates = <String>[];
   final envRoot = Platform.environment['FLUTTER_ROOT'];
   if (envRoot != null && envRoot.isNotEmpty) {
@@ -131,7 +127,8 @@ Future<void> _loadAppFonts() async {
     try {
       final res = Process.runSync('which', ['flutter']);
       if (res.exitCode == 0) {
-        final resolved = File(res.stdout.toString().trim()).resolveSymbolicLinksSync();
+        final resolved =
+            File(res.stdout.toString().trim()).resolveSymbolicLinksSync();
         final sdkDir = File(resolved).parent.parent.path;
         iconFontCandidates.add(
           '$sdkDir/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
@@ -153,82 +150,148 @@ Future<void> _loadAppFonts() async {
 }
 
 class _ScreenSpec {
+  final String profileFolder; // trabajador | supervisor | admin | dev
   final String fileName;
   final UserRole role;
   final Widget Function() builder;
+  final String? tapTabLabel;
+  final bool coreInSecondaryTheme;
 
   const _ScreenSpec({
+    required this.profileFolder,
     required this.fileName,
     required this.role,
     required this.builder,
+    this.tapTabLabel,
+    this.coreInSecondaryTheme = false,
   });
 }
 
+/// Guarantees at least 2 distinct screens per user profile (Trabajador,
+/// Supervisor, Admin, Dev) in both Cosmic Light and Dusk themes.
 List<_ScreenSpec> _allScreens() => [
+      // ---- Trabajador (3 pantallas, >=2 en cada tema) ----
       _ScreenSpec(
+        profileFolder: 'trabajador',
         fileName: '01_home',
         role: UserRole.kiosco,
         builder: () => const HomeScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
+        profileFolder: 'trabajador',
         fileName: '02_kiosco',
         role: UserRole.kiosco,
         builder: () => const KioscoScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
-        fileName: '03_login_admin',
+        profileFolder: 'trabajador',
+        fileName: '03_gasto_comision',
         role: UserRole.kiosco,
-        builder: () => const LoginScreen(initialRole: 'admin'),
+        builder: () => const GastosTicketsScreen(isAdminView: false),
       ),
+
+      // ---- Supervisor (3 pestañas reales, >=2 en cada tema) ----
       _ScreenSpec(
-        fileName: '04_supervisor',
+        profileFolder: 'supervisor',
+        fileName: '01_personal',
         role: UserRole.supervisor,
         builder: () => const SupervisorScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
-        fileName: '05_admin_hub',
+        profileFolder: 'supervisor',
+        fileName: '02_obra',
+        role: UserRole.supervisor,
+        builder: () => const SupervisorScreen(),
+        tapTabLabel: 'Obra',
+        coreInSecondaryTheme: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'supervisor',
+        fileName: '03_asistencias',
+        role: UserRole.supervisor,
+        builder: () => const SupervisorScreen(),
+        tapTabLabel: 'Asistencias',
+      ),
+
+      // ---- Administrador (8 módulos, >=4 en cada tema) ----
+      _ScreenSpec(
+        profileFolder: 'admin',
+        fileName: '01_hub',
         role: UserRole.admin,
         builder: () => const AdminHubScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
-        fileName: '06_admin_asistencias',
+        profileFolder: 'admin',
+        fileName: '02_asistencias',
         role: UserRole.admin,
         builder: () => const AdminScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
-        fileName: '07_admin_aprobaciones',
+        profileFolder: 'admin',
+        fileName: '03_aprobaciones',
         role: UserRole.admin,
         builder: () => const AdminAprobacionesScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
-        fileName: '08_admin_rh',
+        profileFolder: 'admin',
+        fileName: '04_rh',
         role: UserRole.admin,
         builder: () => const AdminRhScreen(),
       ),
       _ScreenSpec(
-        fileName: '09_admin_activos',
+        profileFolder: 'admin',
+        fileName: '05_activos',
         role: UserRole.admin,
         builder: () => const AdminActivosScreen(),
+        coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
-        fileName: '10_admin_gastos',
+        profileFolder: 'admin',
+        fileName: '06_gastos',
         role: UserRole.admin,
         builder: () => const GastosTicketsScreen(isAdminView: true),
       ),
       _ScreenSpec(
-        fileName: '11_admin_avances',
+        profileFolder: 'admin',
+        fileName: '07_avances',
         role: UserRole.admin,
         builder: () => const AdminAvancesScreen(),
       ),
       _ScreenSpec(
-        fileName: '12_admin_nominas',
+        profileFolder: 'admin',
+        fileName: '08_nominas',
         role: UserRole.admin,
         builder: () => const AdminNominasScreen(),
       ),
+
+      // ---- Dev (3 pestañas reales, >=2 en cada tema) ----
       _ScreenSpec(
-        fileName: '13_dev_panel',
+        profileFolder: 'dev',
+        fileName: '01_kanban',
         role: UserRole.dev,
         builder: () => const DevPanelScreen(),
+        coreInSecondaryTheme: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'dev',
+        fileName: '02_prd',
+        role: UserRole.dev,
+        builder: () => const DevPanelScreen(),
+        tapTabLabel: 'PRD',
+        coreInSecondaryTheme: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'dev',
+        fileName: '03_sdlc',
+        role: UserRole.dev,
+        builder: () => const DevPanelScreen(),
+        tapTabLabel: 'SDLC',
       ),
     ];
 
@@ -284,6 +347,26 @@ String _todayIsoLocal() {
   return '$y-$m-$d';
 }
 
+/// Picks random screens while ALWAYS keeping at least 2 captures per user role.
+List<_ScreenSpec> _selectScreensWithMinPerRole(
+  List<_ScreenSpec> all,
+  int randomPerRoleOrTotal,
+) {
+  if (randomPerRoleOrTotal <= 0) return all;
+  final rng = math.Random();
+  final grouped = <String, List<_ScreenSpec>>{};
+  for (final s in all) {
+    grouped.putIfAbsent(s.profileFolder, () => []).add(s);
+  }
+  final selected = <_ScreenSpec>[];
+  final perRoleCount = math.max(2, randomPerRoleOrTotal);
+  for (final entries in grouped.values) {
+    final shuffled = List<_ScreenSpec>.from(entries)..shuffle(rng);
+    selected.addAll(shuffled.take(math.min(perRoleCount, shuffled.length)));
+  }
+  return selected;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -294,14 +377,7 @@ void main() {
       : 'docs/screenshots/${_todayIsoLocal()}/${_readAppVersionTag()}/mobile';
 
   final themes = _resolveThemes();
-  final baseScreens = _allScreens();
-  final List<_ScreenSpec> screens;
-  if (randomCount > 0 && randomCount < baseScreens.length) {
-    final shuffled = List<_ScreenSpec>.from(baseScreens)..shuffle(math.Random());
-    screens = shuffled.take(randomCount).toList();
-  } else {
-    screens = baseScreens;
-  }
+  final screens = _selectScreensWithMinPerRole(_allScreens(), randomCount);
 
   final obras = buildTestScenarioObras();
   final empleados = buildTestScenarioEmpleados();
@@ -365,7 +441,6 @@ void main() {
   });
 
   testWidgets('Generate automatic Flutter mobile screenshots (PNG)', (tester) async {
-    // Realistic smartphone viewport: 390x844 @ 2x DPR (780x1688 Retina PNG)
     tester.view.physicalSize = const Size(780, 1688);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(() {
@@ -377,26 +452,21 @@ void main() {
     int captured = 0;
 
     for (final themeSpec in themes) {
-      final dir = Directory('$outRoot/${themeSpec.folder}');
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
-      }
-
-      // On secondary theme (after first), capture key overview screens unless THEMES=all
+      // On secondary theme, always keep at least 2 screens per profile (and 4 for Admin),
+      // or all screens when THEMES=all.
       final themeScreens = (themes.length > 1 &&
               themeSpec != themes.first &&
               randomCount == 0 &&
               const String.fromEnvironment('THEMES', defaultValue: '') != 'all')
-          ? screens
-              .where((s) =>
-                  s.fileName == '01_home' ||
-                  s.fileName == '02_kiosco' ||
-                  s.fileName == '04_supervisor' ||
-                  s.fileName == '05_admin_hub')
-              .toList()
+          ? screens.where((s) => s.coreInSecondaryTheme).toList()
           : screens;
 
       for (final spec in themeScreens) {
+        final dir = Directory('$outRoot/${themeSpec.folder}/${spec.profileFolder}');
+        if (!dir.existsSync()) {
+          dir.createSync(recursive: true);
+        }
+
         final provider = AppProvider(
           firestoreService: _FakeFirestoreService(),
           authService: _FakeAuthService(),
@@ -471,8 +541,15 @@ void main() {
           ),
         );
 
-        // Allow animations & async Image.memory decoding to finish before rasterizing
         await tester.pump();
+        if (spec.tapTabLabel != null) {
+          final tabFinder = find.text(spec.tapTabLabel!);
+          if (tabFinder.evaluate().isNotEmpty) {
+            await tester.tap(tabFinder.first);
+            await tester.pump();
+          }
+        }
+
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 160)),
         );
@@ -482,7 +559,6 @@ void main() {
         );
         await tester.pump();
 
-        // Rasterize real pixels to PNG on disk
         await tester.runAsync(() async {
           final boundary = boundaryKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;

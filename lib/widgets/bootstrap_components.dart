@@ -280,11 +280,11 @@ class BsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.cardBg,
+    return Material(
+      color: AppTheme.cardBg,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTheme.bsRadiusLg),
-        border: Border.all(color: AppTheme.borderSubtle, width: 1),
+        side: BorderSide(color: AppTheme.borderSubtle, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(

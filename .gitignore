@@ -63,3 +63,4 @@ web_dashboard/public/sprint-sync.json
 
 # Local-only UI screenshots (grouped by YYYY-MM-DD/vX.Y.Z, never pushed to GitHub)
 docs/screenshots/
+web_dashboard/.env.screenshots.local

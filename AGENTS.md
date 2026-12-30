@@ -53,7 +53,8 @@ Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y
      & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r "build\app\outputs\flutter-apk\ConstructCheck-vX.Y.Z.apk"
      ```
 6. **Capturas visuales automáticas (solo locales en laptop, ignoradas en Git):**
-   - Se guardan localmente en `docs/screenshots/<YYYY-MM-DD>/<vX.Y.Z>/mobile/` y `.../web/` (ignorado en `.gitignore`, nunca se suben a GitHub).
+   - Se guardan localmente en `docs/screenshots/<YYYY-MM-DD>/<vX.Y.Z>/mobile/<light|dark>/<perfil>/` y `.../web/<desktop|mobile>/<light|dark>/` (ignorado en `.gitignore`, nunca se suben a GitHub).
+   - **Reglas fijas:** omite siempre el módulo `Emulador Android` en Web; garantiza mínimo **2 capturas por perfil** (`trabajador`, `supervisor`, `admin`, `dev`) en móvil por tema (`light`/`dark`) y mínimo **4 pantallas distintas de Admin** en Web por tema (cuando haya sesión en env o en `web_dashboard/.env.screenshots.local`, también ignorado en Git).
    - **Todo junto (PowerShell):** `.\scripts\capture-all-screenshots.ps1` (soporta `-Themes all` y `-Random 4`).
-   - **Solo móvil (Flutter, sin celular/emulador):** `flutter test tool/ui_screenshots_test.dart --dart-define=THEMES=cosmicLight,dusk` (o `--dart-define=THEMES=all`, `--dart-define=RANDOM=4`).
-   - **Solo web (Playwright):** `npm run screenshots` dentro de `web_dashboard/` (soporta `--themes=all`, `--random=4`, `--local`; con `$env:CC_WEB_EMAIL` y `$env:CC_WEB_PASSWORD` captura también todos los módulos autenticados).
+   - **Solo móvil (Flutter, sin celular/emulador):** `flutter test tool/ui_screenshots_test.dart --dart-define=THEMES=cosmicLight,dusk` (o `--dart-define=THEMES=all`, `--dart-define=RANDOM=2`).
+   - **Solo web (Playwright):** `npm run screenshots` dentro de `web_dashboard/` (soporta `--themes=all`, `--random=4`, `--local`).
