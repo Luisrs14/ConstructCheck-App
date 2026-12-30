@@ -480,6 +480,7 @@ class AppSidePanel extends StatelessWidget {
                     DropdownButtonFormField<String>(
                       initialValue: obra.id,
                       isDense: true,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Obra activa',
                         contentPadding: EdgeInsets.symmetric(

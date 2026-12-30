@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import 'package:constructcheck/data/demo_catalog_seed.dart';
 import 'package:constructcheck/data/test_scenario_seed.dart';
+import 'package:constructcheck/models/asistencia_model.dart';
 import 'package:constructcheck/models/avance_obra_model.dart';
 import 'package:constructcheck/models/solicitud_cambio_model.dart';
 import 'package:constructcheck/models/user_role.dart';
@@ -24,6 +25,7 @@ import 'package:constructcheck/screens/admin_hub_screen.dart';
 import 'package:constructcheck/screens/admin_nominas_screen.dart';
 import 'package:constructcheck/screens/admin_rh_screen.dart';
 import 'package:constructcheck/screens/admin_screen.dart';
+import 'package:constructcheck/screens/comprobante_screen.dart';
 import 'package:constructcheck/screens/dev_panel_screen.dart';
 import 'package:constructcheck/screens/gastos_tickets_screen.dart';
 import 'package:constructcheck/screens/home_screen.dart';
@@ -35,6 +37,7 @@ import 'package:constructcheck/services/firestore_service.dart';
 import 'package:constructcheck/services/local_cache_service.dart';
 import 'package:constructcheck/services/location_service.dart';
 import 'package:constructcheck/theme/app_theme.dart';
+import 'package:constructcheck/widgets/legal_consent_gate.dart';
 
 // ---------------------------------------------------------------------------
 // Offline stubs (never invoke FirebaseFirestore.instance or FirebaseAuth)
@@ -300,12 +303,15 @@ Future<void> _loadAppFonts() async {
 }
 
 class _ScreenSpec {
-  final String profileFolder; // trabajador | supervisor | admin | dev
+  final String profileFolder; // acceso | trabajador | supervisor | admin | dev
   final String fileName;
   final UserRole role;
   final Widget Function() builder;
   final String? tapTabLabel;
+  final bool openDrawer;
   final bool coreInSecondaryTheme;
+  final bool onlyInFullMode;
+  final int extraSettleMs;
 
   const _ScreenSpec({
     required this.profileFolder,
@@ -313,14 +319,17 @@ class _ScreenSpec {
     required this.role,
     required this.builder,
     this.tapTabLabel,
+    this.openDrawer = false,
     this.coreInSecondaryTheme = false,
+    this.onlyInFullMode = false,
+    this.extraSettleMs = 350,
   });
 }
 
-/// Guarantees at least 2 distinct screens per user profile (Trabajador,
-/// Supervisor, Admin, Dev) in both Cosmic Light and Dusk themes.
-List<_ScreenSpec> _allScreens() => [
-      // ---- Trabajador (3 pantallas, >=2 en cada tema) ----
+/// Complete 27-screen inventory (when CAPTURE_ALL=true / user answers "Y")
+/// and fast summary subset (when CAPTURE_ALL=false / user answers "N").
+List<_ScreenSpec> _allScreens(AsistenciaModel sampleCheckIn) => [
+      // ---- Inicio y Acceso (5 en modo Y; Home en modo N) ----
       _ScreenSpec(
         profileFolder: 'trabajador',
         fileName: '01_home',
@@ -328,6 +337,39 @@ List<_ScreenSpec> _allScreens() => [
         builder: () => const HomeScreen(),
         coreInSecondaryTheme: true,
       ),
+      _ScreenSpec(
+        profileFolder: 'acceso',
+        fileName: '02_panel_lateral',
+        role: UserRole.kiosco,
+        builder: () => const HomeScreen(),
+        openDrawer: true,
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'acceso',
+        fileName: '03_acceso_supervisor',
+        role: UserRole.kiosco,
+        builder: () => const HomeScreen(),
+        tapTabLabel: 'Supervisor',
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'acceso',
+        fileName: '04_acceso_admin',
+        role: UserRole.kiosco,
+        builder: () => const HomeScreen(),
+        tapTabLabel: 'Admin',
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'acceso',
+        fileName: '05_legal_privacidad',
+        role: UserRole.kiosco,
+        builder: () => const LegalComplianceScreen(),
+        onlyInFullMode: true,
+      ),
+
+      // ---- Trabajador (3 pantallas; >=2 en cada tema en modo N) ----
       _ScreenSpec(
         profileFolder: 'trabajador',
         fileName: '02_kiosco',
@@ -337,12 +379,20 @@ List<_ScreenSpec> _allScreens() => [
       ),
       _ScreenSpec(
         profileFolder: 'trabajador',
-        fileName: '03_gasto_comision',
+        fileName: '03_comprobante',
+        role: UserRole.kiosco,
+        builder: () => ComprobanteScreen(asistencia: sampleCheckIn),
+        onlyInFullMode: true,
+        extraSettleMs: 750,
+      ),
+      _ScreenSpec(
+        profileFolder: 'trabajador',
+        fileName: '04_gasto_comision',
         role: UserRole.kiosco,
         builder: () => const GastosTicketsScreen(isAdminView: false),
       ),
 
-      // ---- Supervisor (3 pestañas reales, >=2 en cada tema) ----
+      // ---- Supervisor (3 pestañas reales; >=2 en cada tema en modo N) ----
       _ScreenSpec(
         profileFolder: 'supervisor',
         fileName: '01_personal',
@@ -366,7 +416,7 @@ List<_ScreenSpec> _allScreens() => [
         tapTabLabel: 'Asistencias',
       ),
 
-      // ---- Administrador (8 módulos, >=4 en cada tema) ----
+      // ---- Administrador (12 vistas únicas en modo Y; 8/4 en modo N) ----
       _ScreenSpec(
         profileFolder: 'admin',
         fileName: '01_hub',
@@ -376,51 +426,83 @@ List<_ScreenSpec> _allScreens() => [
       ),
       _ScreenSpec(
         profileFolder: 'admin',
-        fileName: '02_asistencias',
-        role: UserRole.admin,
-        builder: () => const AdminScreen(),
-        coreInSecondaryTheme: true,
-      ),
-      _ScreenSpec(
-        profileFolder: 'admin',
-        fileName: '03_aprobaciones',
+        fileName: '02_aprobaciones_pendientes',
         role: UserRole.admin,
         builder: () => const AdminAprobacionesScreen(),
         coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
         profileFolder: 'admin',
-        fileName: '04_rh',
+        fileName: '03_aprobaciones_historial',
+        role: UserRole.admin,
+        builder: () => const AdminAprobacionesScreen(),
+        tapTabLabel: 'Historial',
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'admin',
+        fileName: '04_asistencias',
+        role: UserRole.admin,
+        builder: () => const AdminScreen(),
+        coreInSecondaryTheme: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'admin',
+        fileName: '05_asistencias_empleados',
+        role: UserRole.admin,
+        builder: () => const AdminScreen(),
+        tapTabLabel: 'Empleados',
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'admin',
+        fileName: '06_asistencias_obras',
+        role: UserRole.admin,
+        builder: () => const AdminScreen(),
+        tapTabLabel: 'Obras',
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'admin',
+        fileName: '07_rh_expedientes',
         role: UserRole.admin,
         builder: () => const AdminRhScreen(),
       ),
       _ScreenSpec(
         profileFolder: 'admin',
-        fileName: '05_activos',
+        fileName: '08_rh_catalogos',
+        role: UserRole.admin,
+        builder: () => const AdminRhScreen(),
+        tapTabLabel: 'Catálogos',
+        onlyInFullMode: true,
+      ),
+      _ScreenSpec(
+        profileFolder: 'admin',
+        fileName: '09_activos',
         role: UserRole.admin,
         builder: () => const AdminActivosScreen(),
         coreInSecondaryTheme: true,
       ),
       _ScreenSpec(
         profileFolder: 'admin',
-        fileName: '06_gastos',
+        fileName: '10_gastos',
         role: UserRole.admin,
         builder: () => const GastosTicketsScreen(isAdminView: true),
       ),
       _ScreenSpec(
         profileFolder: 'admin',
-        fileName: '07_avances',
+        fileName: '11_avances_obra',
         role: UserRole.admin,
         builder: () => const AdminAvancesScreen(),
       ),
       _ScreenSpec(
         profileFolder: 'admin',
-        fileName: '08_nominas',
+        fileName: '12_nominas',
         role: UserRole.admin,
         builder: () => const AdminNominasScreen(),
       ),
 
-      // ---- Dev (3 pestañas reales, >=2 en cada tema) ----
+      // ---- Dev (4 pestañas reales en modo Y; 3/2 en modo N) ----
       _ScreenSpec(
         profileFolder: 'dev',
         fileName: '01_kanban',
@@ -442,6 +524,14 @@ List<_ScreenSpec> _allScreens() => [
         role: UserRole.dev,
         builder: () => const DevPanelScreen(),
         tapTabLabel: 'SDLC',
+      ),
+      _ScreenSpec(
+        profileFolder: 'dev',
+        fileName: '04_tickets',
+        role: UserRole.dev,
+        builder: () => const DevPanelScreen(),
+        tapTabLabel: 'Tickets',
+        onlyInFullMode: true,
       ),
     ];
 
@@ -520,14 +610,12 @@ List<_ScreenSpec> _selectScreensWithMinPerRole(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  const captureAll = bool.fromEnvironment('CAPTURE_ALL', defaultValue: false);
   const randomCount = int.fromEnvironment('RANDOM', defaultValue: 0);
   const customOutDir = String.fromEnvironment('OUT_DIR', defaultValue: '');
   final outRoot = customOutDir.isNotEmpty
       ? customOutDir
       : 'docs/screenshots/${_todayIsoLocal()}/${_readAppVersionTag()}/mobile';
-
-  final themes = _resolveThemes();
-  final screens = _selectScreensWithMinPerRole(_allScreens(), randomCount);
 
   final obras = buildTestScenarioObras();
   final empleados = buildTestScenarioEmpleados();
@@ -537,6 +625,19 @@ void main() {
     empleados: empleados,
     obras: obras,
     random: math.Random(42),
+  );
+  final sampleCheckIn = AsistenciaModel(
+    id: 'preview_check_01',
+    empleadoId: empleados.first.id,
+    empleadoNombre: empleados.first.nombre,
+    obraId: obras.first.id,
+    tipo: 'ENTRADA',
+    timestamp: DateTime(today.year, today.month, today.day, 8, 2),
+    latitud: obras.first.latitud,
+    longitud: obras.first.longitud,
+    distanciaMetros: 8.4,
+    confianzaFacial: 96.4,
+    estadoSync: 'SINCRONIZADO',
   );
   final activos = buildDemoActivosSeed(obraId: 'obra_01');
   final gastos = buildDemoGastosSeed(obraId: 'obra_01');
@@ -580,6 +681,15 @@ void main() {
     ),
   ];
 
+  final themes = _resolveThemes();
+  final catalog = _allScreens(sampleCheckIn);
+  final baseScreens = captureAll
+      ? catalog
+      : catalog.where((s) => !s.onlyInFullMode).toList();
+  final screens = captureAll
+      ? baseScreens
+      : _selectScreensWithMinPerRole(baseScreens, randomCount);
+
   setUpAll(() async {
     HttpOverrides.global = _SilentMapTileHttpOverrides();
     await initializeDateFormatting('es');
@@ -607,9 +717,10 @@ void main() {
     int captured = 0;
 
     for (final themeSpec in themes) {
-      // On secondary theme, always keep at least 2 screens per profile (and 4 for Admin),
-      // or all screens when THEMES=all.
-      final themeScreens = (themes.length > 1 &&
+      // In full mode (CAPTURE_ALL=true / "Y"), capture EVERY screen in EVERY theme.
+      // In quick mode ("N"), keep >=2 screens per profile (and 4 for Admin) on secondary theme.
+      final themeScreens = (!captureAll &&
+              themes.length > 1 &&
               themeSpec != themes.first &&
               randomCount == 0 &&
               const String.fromEnvironment('THEMES', defaultValue: '') != 'all')
@@ -697,6 +808,14 @@ void main() {
         );
 
         await tester.pump();
+        if (spec.openDrawer) {
+          final scaffoldFinder = find.byType(Scaffold);
+          if (scaffoldFinder.evaluate().isNotEmpty) {
+            tester.state<ScaffoldState>(scaffoldFinder.first).openDrawer();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 350));
+          }
+        }
         if (spec.tapTabLabel != null) {
           final tabFinder = find.text(spec.tapTabLabel!);
           if (tabFinder.evaluate().isNotEmpty) {
@@ -708,7 +827,7 @@ void main() {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 160)),
         );
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(Duration(milliseconds: spec.extraSettleMs));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 80)),
         );
@@ -729,6 +848,9 @@ void main() {
           }
         });
 
+        // Unmount screen cleanly before disposing provider so timers (e.g. ComprobanteScreen) cancel
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
         provider.dispose();
       }
     }

@@ -68,6 +68,7 @@ function parseArgs(argv) {
   const opts = {
     url: DEFAULT_URL,
     local: false,
+    all: false,
     themes: ['light', 'dark'],
     viewports: ['desktop', 'mobile'],
     random: 0,
@@ -77,6 +78,7 @@ function parseArgs(argv) {
 
   for (const arg of argv) {
     if (arg === '--local') opts.local = true;
+    else if (arg === '--all') opts.all = true;
     else if (arg === '--full-page') opts.fullPage = true;
     else if (arg.startsWith('--url=')) opts.url = arg.slice(6);
     else if (arg.startsWith('--out=')) opts.outDir = path.resolve(arg.slice(6));
@@ -295,9 +297,10 @@ async function main() {
           fs.mkdirSync(dir, { recursive: true });
           await applyTheme(page, theme);
 
-          // On secondary theme without --themes=all, guarantee at least 4 distinct Admin screens
+          // In --all mode ("Y"), capture ALL non-emulator Admin screens in EVERY theme.
+          // In quick mode ("N"), guarantee at least 4 distinct Admin screens on secondary theme.
           const tabsForTheme =
-            theme !== opts.themes[0] && opts.random === 0
+            !opts.all && theme !== opts.themes[0] && opts.random === 0
               ? selectedTabs.slice(0, Math.max(MIN_ADMIN_SCREENS_PER_THEME, 4))
               : selectedTabs;
 
