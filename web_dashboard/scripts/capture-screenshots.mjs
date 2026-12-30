@@ -37,9 +37,9 @@ function todayLocalIso() {
 function loadLocalScreenshotEnv() {
   if (!fs.existsSync(LOCAL_ENV_FILE)) return {};
   const result = {};
-  const raw = fs.readFileSync(LOCAL_ENV_FILE, 'utf8');
+  const raw = fs.readFileSync(LOCAL_ENV_FILE, 'utf8').replace(/^\uFEFF/, '');
   for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
+    const trimmed = line.replace(/^\uFEFF/, '').trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
     const eq = trimmed.indexOf('=');
     if (eq <= 0) continue;
@@ -153,22 +153,39 @@ async function waitForServer(url, timeoutMs = 15000) {
 }
 
 async function applyTheme(page, theme) {
-  const labelMap = { light: 'Cosmic Light', dark: 'Dusk' };
-  const btn = page
-    .locator('.theme-segmented-btn, .theme-toggle-btn')
+  const current = await page.evaluate(() => document.documentElement.dataset.mode || 'light');
+  if (current === theme) {
+    await page.waitForTimeout(150);
+    return;
+  }
+
+  // Try multi-option segmented switcher first if present
+  const labelMap = { light: /light/i, dark: /dusk|dark/i };
+  const segBtn = page
+    .locator('.theme-segmented-btn')
     .filter({ hasText: labelMap[theme] || theme })
     .first();
-  if (await btn.isVisible().catch(() => false)) {
-    await btn.click();
+  if (await segBtn.isVisible().catch(() => false)) {
+    await segBtn.click();
     await page.waitForTimeout(250);
     return;
   }
+
+  // Try 2-mode toggle button (toggles light <-> dark)
+  const toggleBtn = page.locator('.theme-toggle-btn').first();
+  if (await toggleBtn.isVisible().catch(() => false)) {
+    await toggleBtn.click();
+    await page.waitForTimeout(250);
+    const afterClick = await page.evaluate(() => document.documentElement.dataset.mode || 'light');
+    if (afterClick === theme) return;
+  }
+
+  // Direct DOM + localStorage fallback (never reload on live Firestore streams)
   await page.evaluate((t) => {
     localStorage.setItem('cc_theme_mode', t);
     document.documentElement.dataset.mode = t;
   }, theme);
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(250);
 }
 
 async function main() {
@@ -210,8 +227,9 @@ async function main() {
       });
       const page = await context.newPage();
 
-      await page.goto(opts.url, { waitUntil: 'networkidle', timeout: 30000 });
-      await page.waitForTimeout(800);
+      await page.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForSelector('#email, .sidebar-nav', { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(900);
 
       // 1. Capture Login screen in each selected theme
       for (const theme of opts.themes) {
@@ -233,15 +251,20 @@ async function main() {
         await page.waitForSelector('.sidebar-nav .nav-item', { timeout: 20000 });
         await page.waitForTimeout(1200);
 
-        // Dismiss mandatory legal consent modal if displayed
-        const consentCheckbox = page.locator('input[type="checkbox"]').first();
-        const consentBtn = page.getByRole('button', { name: /aceptar/i }).first();
-        if (await consentBtn.isVisible().catch(() => false)) {
-          if (await consentCheckbox.isVisible().catch(() => false)) {
-            await consentCheckbox.check().catch(() => {});
+        // Dismiss mandatory legal consent modal if displayed (checks ALL required checkboxes)
+        const consentDialog = page.locator('[aria-label="Consentimiento legal LFPDPPP"]');
+        if (await consentDialog.isVisible().catch(() => false)) {
+          const boxes = consentDialog.locator('input[type="checkbox"]');
+          const boxCount = await boxes.count();
+          for (let b = 0; b < boxCount; b++) {
+            await boxes.nth(b).check().catch(() => {});
           }
-          await consentBtn.click().catch(() => {});
-          await page.waitForTimeout(500);
+          const acceptBtn = consentDialog.locator('button.btn-primary').first();
+          if (await acceptBtn.isVisible().catch(() => false)) {
+            await acceptBtn.click().catch(() => {});
+            await consentDialog.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+            await page.waitForTimeout(500);
+          }
         }
 
         // Collect all non-emulator sidebar tabs
