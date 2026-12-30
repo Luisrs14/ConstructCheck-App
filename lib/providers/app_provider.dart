@@ -77,6 +77,7 @@ class AppProvider extends ChangeNotifier {
   ConfigNotificacionesModel _configNotificaciones =
       ConfigNotificacionesModel.defaults;
   Map<String, String> _demoPasswords = {};
+  Map<String, int> _chatLastReadMs = {};
   LocationSnapshot _location = const LocationSnapshot();
   AsistenciaModel? _lastComprobante;
 
@@ -379,6 +380,7 @@ class AppProvider extends ChangeNotifier {
     _isTestMode = await cacheService.loadTestMode();
     _simulateGpsInObra = _isTestMode ? await cacheService.loadSimulateGps() : false;
     _demoPasswords = await cacheService.loadDemoPasswords();
+    _chatLastReadMs = await cacheService.loadChatLastReadMap();
 
     final cachedObras = await cacheService.loadObras();
     if (cachedObras.isNotEmpty) _obras = cachedObras;
@@ -1674,28 +1676,46 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Supervisor submits photo/note evidence for a specific validation subtask.
+  /// Supervisor submits a daily progress log OR requests completion with evidence.
   Future<void> enviarEvidenciaSubtarea({
     required AvanceObraModel avance,
     required String subtareaId,
     String? fotoBase64,
     String? nota,
+    bool solicitarTerminacion = true,
   }) async {
     final cleanNota = nota != null
         ? SecuritySanitizer.sanitizeText(nota, maxLength: 600)
-        : null;
+        : '';
     final now = DateTime.now();
+    final hasFoto = fotoBase64 != null && fotoBase64.isNotEmpty;
+    final entry = BitacoraSubtareaModel(
+      id: 'bit_${now.millisecondsSinceEpoch}',
+      fecha: now,
+      autorRol: 'SUPERVISOR',
+      autorNombre: 'Supervisor',
+      tipo: solicitarTerminacion
+          ? BitacoraSubtareaModel.tipoTerminacion
+          : BitacoraSubtareaModel.tipoAvance,
+      nota: cleanNota.isNotEmpty
+          ? cleanNota
+          : (solicitarTerminacion
+              ? 'Evidencia de terminación enviada'
+              : 'Evidencia fotográfica de avance'),
+      fotoBase64: hasFoto ? fotoBase64 : null,
+    );
+
     final updatedSubs = avance.subtareas.map((s) {
       if (s.id != subtareaId) return s;
       return s.copyWith(
-        estado: SubtareaAvanceModel.estadoEvidenciaEnviada,
-        evidenciaFotoBase64:
-            (fotoBase64 != null && fotoBase64.isNotEmpty) ? fotoBase64 : s.evidenciaFotoBase64,
-        evidenciaNota: (cleanNota != null && cleanNota.isNotEmpty)
-            ? cleanNota
-            : s.evidenciaNota,
+        estado: solicitarTerminacion
+            ? SubtareaAvanceModel.estadoEvidenciaEnviada
+            : SubtareaAvanceModel.estadoEnCurso,
+        evidenciaFotoBase64: hasFoto ? fotoBase64 : s.evidenciaFotoBase64,
+        evidenciaNota: cleanNota.isNotEmpty ? cleanNota : s.evidenciaNota,
         enviadoPor: 'Supervisor',
         fechaEvidencia: now,
+        bitacora: [...s.bitacora, entry],
       );
     }).toList();
     final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
@@ -1707,25 +1727,116 @@ class AppProvider extends ChangeNotifier {
     );
   }
 
-  /// Admin validates (approves) or rejects a validation subtask; auto-recomputes %.
+  /// Admin adds a comment to a validation line's daily timeline.
+  Future<void> agregarComentarioAdminSubtarea({
+    required AvanceObraModel avance,
+    required String subtareaId,
+    required String nota,
+  }) async {
+    final cleanNota = SecuritySanitizer.sanitizeText(nota, maxLength: 600);
+    if (cleanNota.isEmpty) return;
+    final now = DateTime.now();
+    final entry = BitacoraSubtareaModel(
+      id: 'bit_${now.millisecondsSinceEpoch}',
+      fecha: now,
+      autorRol: 'ADMIN',
+      autorNombre: 'Administrador',
+      tipo: BitacoraSubtareaModel.tipoComentario,
+      nota: cleanNota,
+    );
+    final updatedSubs = avance.subtareas.map((s) {
+      if (s.id != subtareaId) return s;
+      return s.copyWith(
+        notaAdmin: cleanNota,
+        bitacora: [...s.bitacora, entry],
+      );
+    }).toList();
+    final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
+    await actualizarAvanceObraProgress(
+      avance: avance,
+      estado: auto.estado,
+      porcentajeReal: auto.porcentaje,
+      subtareas: updatedSubs,
+    );
+  }
+
+  /// Admin completes (requires Supervisor evidence) or requests correction on a subtask.
   Future<void> resolverSubtareaAdmin({
     required AvanceObraModel avance,
     required String subtareaId,
     required bool aprobar,
     String? notaAdmin,
   }) async {
+    final target = avance.subtareas.firstWhere(
+      (s) => s.id == subtareaId,
+      orElse: () => throw StateError('Línea no encontrada'),
+    );
+    if (aprobar && !target.tieneEvidencia) {
+      throw StateError(
+        'Se requiere al menos una evidencia del Supervisor antes de completar esta línea.',
+      );
+    }
     final cleanNota = notaAdmin != null
         ? SecuritySanitizer.sanitizeText(notaAdmin, maxLength: 500)
-        : null;
+        : '';
     final now = DateTime.now();
+    final entry = BitacoraSubtareaModel(
+      id: 'bit_${now.millisecondsSinceEpoch}',
+      fecha: now,
+      autorRol: 'ADMIN',
+      autorNombre: 'Administrador',
+      tipo: aprobar
+          ? BitacoraSubtareaModel.tipoValidacion
+          : BitacoraSubtareaModel.tipoCorreccion,
+      nota: cleanNota.isNotEmpty
+          ? cleanNota
+          : (aprobar
+              ? 'Línea completada y aprobada por Administrador'
+              : 'Se solicitó corrección al Supervisor'),
+    );
+
     final updatedSubs = avance.subtareas.map((s) {
       if (s.id != subtareaId) return s;
       return s.copyWith(
         estado: aprobar
             ? SubtareaAvanceModel.estadoValidada
             : SubtareaAvanceModel.estadoRechazada,
-        notaAdmin: cleanNota,
+        notaAdmin: cleanNota.isNotEmpty ? cleanNota : s.notaAdmin,
         fechaValidacion: now,
+        bitacora: [...s.bitacora, entry],
+      );
+    }).toList();
+    final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
+    await actualizarAvanceObraProgress(
+      avance: avance,
+      estado: auto.estado,
+      porcentajeReal: auto.porcentaje,
+      subtareas: updatedSubs,
+    );
+  }
+
+  /// Admin undoes a completed validation line, reverting it to review or pending and recalculating %.
+  Future<void> deshacerValidacionSubtarea({
+    required AvanceObraModel avance,
+    required String subtareaId,
+  }) async {
+    final now = DateTime.now();
+    final entry = BitacoraSubtareaModel(
+      id: 'bit_${now.millisecondsSinceEpoch}',
+      fecha: now,
+      autorRol: 'ADMIN',
+      autorNombre: 'Administrador',
+      tipo: BitacoraSubtareaModel.tipoComentario,
+      nota: 'Validación revertida (Deshacer) por Administrador',
+    );
+    final updatedSubs = avance.subtareas.map((s) {
+      if (s.id != subtareaId) return s;
+      final revertedEstado = s.tieneEvidencia
+          ? SubtareaAvanceModel.estadoEvidenciaEnviada
+          : SubtareaAvanceModel.estadoPendiente;
+      return s.copyWith(
+        estado: revertedEstado,
+        bitacora: [...s.bitacora, entry],
       );
     }).toList();
     final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
@@ -1769,6 +1880,53 @@ class AppProvider extends ChangeNotifier {
 
   // -------------------- CHAT DE OBRA (ADMIN <-> SUPERVISOR) --------------------
 
+  String _chatReadKey(String obraId, bool forAdmin) =>
+      '${forAdmin ? 'admin' : 'supervisor'}_$obraId';
+
+  /// Counts ONLY unread messages from the OTHER role (never own messages).
+  int unreadChatCountForObra(String obraId, {required bool forAdmin}) {
+    final msgs = _mensajesObra.where((m) => m.obraId == obraId).toList();
+    if (msgs.isEmpty) return 0;
+
+    final key = _chatReadKey(obraId, forAdmin);
+    int lastReadMs = _chatLastReadMs[key] ?? 0;
+
+    // Treat any message sent by myself as having read everything up to that timestamp
+    for (final m in msgs) {
+      final isMine = forAdmin ? m.isAdmin : m.isSupervisor;
+      if (isMine && m.fecha.millisecondsSinceEpoch > lastReadMs) {
+        lastReadMs = m.fecha.millisecondsSinceEpoch;
+      }
+    }
+
+    int unread = 0;
+    for (final m in msgs) {
+      final isFromOther = forAdmin ? m.isSupervisor : m.isAdmin;
+      if (isFromOther && m.fecha.millisecondsSinceEpoch > lastReadMs) {
+        unread++;
+      }
+    }
+    return unread;
+  }
+
+  Future<void> markChatRead(String obraId, {required bool forAdmin}) async {
+    final key = _chatReadKey(obraId, forAdmin);
+    int latestMs = DateTime.now().millisecondsSinceEpoch;
+    for (final m in _mensajesObra) {
+      if (m.obraId == obraId && m.fecha.millisecondsSinceEpoch > latestMs) {
+        latestMs = m.fecha.millisecondsSinceEpoch;
+      }
+    }
+    if ((_chatLastReadMs[key] ?? 0) >= latestMs) return;
+    _chatLastReadMs[key] = latestMs;
+    notifyListeners();
+    try {
+      await cacheService.saveChatLastReadMap(_chatLastReadMs);
+    } catch (_) {
+      // Ignore storage errors in preview/test environments
+    }
+  }
+
   Future<MensajeObraModel> enviarMensajeObra({
     required String obraId,
     required String texto,
@@ -1796,8 +1954,9 @@ class AppProvider extends ChangeNotifier {
     );
     if (!_mensajesObra.any((m) => m.id == saved.id)) {
       _mensajesObra = [..._mensajesObra, saved];
-      notifyListeners();
     }
+    await markChatRead(obraId, forAdmin: autorRol == 'ADMIN');
+    notifyListeners();
     return saved;
   }
 

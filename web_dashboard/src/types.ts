@@ -244,9 +244,27 @@ export interface GastoTicket {
 export type EstadoMetaObra = 'pendiente' | 'en_curso' | 'completado';
 export type EstadoSubtareaAvance =
   | 'pendiente'
+  | 'en_curso'
   | 'evidencia_enviada'
   | 'validada'
   | 'rechazada';
+
+export type TipoBitacoraSubtarea =
+  | 'AVANCE'
+  | 'TERMINACION'
+  | 'COMENTARIO'
+  | 'VALIDACION'
+  | 'CORRECCION';
+
+export interface BitacoraSubtareaItem {
+  id: string;
+  fecha: Date;
+  autorRol: 'ADMIN' | 'SUPERVISOR';
+  autorNombre: string;
+  tipo: TipoBitacoraSubtarea;
+  nota: string;
+  fotoBase64?: string;
+}
 
 export interface SubtareaAvance {
   id: string;
@@ -259,6 +277,7 @@ export interface SubtareaAvance {
   fechaEvidencia?: Date;
   notaAdmin?: string;
   fechaValidacion?: Date;
+  bitacora?: BitacoraSubtareaItem[];
 }
 
 export interface AvanceObra {
@@ -278,6 +297,17 @@ export interface AvanceObra {
   subtareas?: SubtareaAvance[];
 }
 
+export function subtareaHasEvidence(sub: SubtareaAvance): boolean {
+  if (sub.estado === 'evidencia_enviada') return true;
+  if (sub.evidenciaFotoBase64 && sub.evidenciaFotoBase64.trim().length > 0) return true;
+  if (sub.evidenciaNota && sub.evidenciaNota.trim().length > 0) return true;
+  return (sub.bitacora ?? []).some(
+    (b) =>
+      b.autorRol === 'SUPERVISOR' &&
+      (Boolean(b.fotoBase64 && b.fotoBase64.trim()) || b.nota.trim().length > 0),
+  );
+}
+
 export function computeAvanceAutoProgress(subtareas: SubtareaAvance[]): {
   porcentajeReal: number;
   estado: EstadoMetaObra;
@@ -286,12 +316,17 @@ export function computeAvanceAutoProgress(subtareas: SubtareaAvance[]): {
     return { porcentajeReal: 0, estado: 'pendiente' };
   }
   const validated = subtareas.filter((s) => s.estado === 'validada').length;
-  const hasReview = subtareas.some((s) => s.estado === 'evidencia_enviada');
+  const hasActivity = subtareas.some(
+    (s) =>
+      s.estado === 'evidencia_enviada' ||
+      s.estado === 'en_curso' ||
+      subtareaHasEvidence(s),
+  );
   const porcentajeReal = Math.round((validated / subtareas.length) * 100);
   const estado: EstadoMetaObra =
     validated >= subtareas.length
       ? 'completado'
-      : validated > 0 || hasReview
+      : validated > 0 || hasActivity
         ? 'en_curso'
         : 'pendiente';
   return { porcentajeReal, estado };
@@ -301,7 +336,7 @@ export function formatSubtareaCountdown(fechaLimite: Date, estado: EstadoSubtare
   label: string;
   overdue: boolean;
 } {
-  if (estado === 'validada') return { label: 'Validada', overdue: false };
+  if (estado === 'validada') return { label: 'Completada', overdue: false };
   const diffMs = fechaLimite.getTime() - Date.now();
   if (diffMs < 0) {
     const absHours = Math.floor(Math.abs(diffMs) / 3600000);

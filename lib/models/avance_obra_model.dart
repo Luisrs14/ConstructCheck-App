@@ -1,5 +1,73 @@
+class BitacoraSubtareaModel {
+  static const String tipoAvance = 'AVANCE';
+  static const String tipoTerminacion = 'TERMINACION';
+  static const String tipoComentario = 'COMENTARIO';
+  static const String tipoValidacion = 'VALIDACION';
+  static const String tipoCorreccion = 'CORRECCION';
+
+  final String id;
+  final DateTime fecha;
+  final String autorRol; // 'ADMIN' | 'SUPERVISOR'
+  final String autorNombre;
+  final String tipo;
+  final String nota;
+  final String? fotoBase64;
+
+  const BitacoraSubtareaModel({
+    required this.id,
+    required this.fecha,
+    required this.autorRol,
+    required this.autorNombre,
+    required this.tipo,
+    required this.nota,
+    this.fotoBase64,
+  });
+
+  bool get isAdmin => autorRol.toUpperCase() == 'ADMIN';
+  bool get isSupervisor => !isAdmin;
+  bool get hasPhoto => fotoBase64 != null && fotoBase64!.isNotEmpty;
+
+  factory BitacoraSubtareaModel.fromMap(
+    Map<String, dynamic> map, {
+    int index = 0,
+  }) {
+    return BitacoraSubtareaModel(
+      id: (map['id'] as String?)?.trim().isNotEmpty == true
+          ? (map['id'] as String).trim()
+          : 'bit_$index',
+      fecha: SubtareaAvanceModel._parseDate(map['fecha']) ?? DateTime.now(),
+      autorRol:
+          ((map['autorRol'] as String?)?.toUpperCase() == 'ADMIN')
+              ? 'ADMIN'
+              : 'SUPERVISOR',
+      autorNombre: (map['autorNombre'] as String?)?.trim().isNotEmpty == true
+          ? (map['autorNombre'] as String).trim()
+          : (((map['autorRol'] as String?)?.toUpperCase() == 'ADMIN')
+              ? 'Administrador'
+              : 'Supervisor'),
+      tipo: (map['tipo'] as String?)?.toUpperCase() ?? tipoAvance,
+      nota: (map['nota'] as String?) ?? '',
+      fotoBase64: map['fotoBase64'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'fecha': fecha.toIso8601String(),
+      'autorRol': autorRol,
+      'autorNombre': autorNombre,
+      'tipo': tipo,
+      'nota': nota,
+      if (fotoBase64 != null && fotoBase64!.isNotEmpty)
+        'fotoBase64': fotoBase64,
+    };
+  }
+}
+
 class SubtareaAvanceModel {
   static const String estadoPendiente = 'pendiente';
+  static const String estadoEnCurso = 'en_curso';
   static const String estadoEvidenciaEnviada = 'evidencia_enviada';
   static const String estadoValidada = 'validada';
   static const String estadoRechazada = 'rechazada';
@@ -14,6 +82,7 @@ class SubtareaAvanceModel {
   final DateTime? fechaEvidencia;
   final String? notaAdmin;
   final DateTime? fechaValidacion;
+  final List<BitacoraSubtareaModel> bitacora;
 
   const SubtareaAvanceModel({
     required this.id,
@@ -26,16 +95,35 @@ class SubtareaAvanceModel {
     this.fechaEvidencia,
     this.notaAdmin,
     this.fechaValidacion,
+    this.bitacora = const [],
   });
 
   bool get esPendiente => estado == estadoPendiente;
+  bool get esEnCurso => estado == estadoEnCurso;
   bool get tieneEvidenciaEnRevision => estado == estadoEvidenciaEnviada;
   bool get esValidada => estado == estadoValidada;
   bool get esRechazada => estado == estadoRechazada;
 
+  /// True when the Supervisor has submitted at least one progress/completion
+  /// evidence entry (photo or note), enabling Admin completion/approval.
+  bool get tieneEvidencia {
+    if (estado == estadoEvidenciaEnviada) return true;
+    if (evidenciaFotoBase64 != null && evidenciaFotoBase64!.isNotEmpty) {
+      return true;
+    }
+    if (evidenciaNota != null && evidenciaNota!.trim().isNotEmpty) {
+      return true;
+    }
+    return bitacora.any(
+      (b) =>
+          b.isSupervisor &&
+          (b.hasPhoto || b.nota.trim().isNotEmpty),
+    );
+  }
+
   /// Human-readable countdown label against [reference] (defaults to now).
   String countdownLabel([DateTime? reference]) {
-    if (esValidada) return 'Validada';
+    if (esValidada) return 'Completada';
     final now = reference ?? DateTime.now();
     final diff = fechaLimite.difference(now);
     if (diff.isNegative) {
@@ -46,7 +134,9 @@ class SubtareaAvanceModel {
     }
     if (diff.inDays >= 1) {
       final remHours = diff.inHours % 24;
-      return remHours > 0 ? 'Faltan ${diff.inDays}d ${remHours}h' : 'Faltan ${diff.inDays}d';
+      return remHours > 0
+          ? 'Faltan ${diff.inDays}d ${remHours}h'
+          : 'Faltan ${diff.inDays}d';
     }
     if (diff.inHours >= 1) {
       return 'Faltan ${diff.inHours}h';
@@ -69,6 +159,7 @@ class SubtareaAvanceModel {
     DateTime? fechaEvidencia,
     String? notaAdmin,
     DateTime? fechaValidacion,
+    List<BitacoraSubtareaModel>? bitacora,
   }) {
     return SubtareaAvanceModel(
       id: id,
@@ -81,6 +172,7 @@ class SubtareaAvanceModel {
       fechaEvidencia: fechaEvidencia ?? this.fechaEvidencia,
       notaAdmin: notaAdmin ?? this.notaAdmin,
       fechaValidacion: fechaValidacion ?? this.fechaValidacion,
+      bitacora: bitacora ?? this.bitacora,
     );
   }
 
@@ -94,14 +186,36 @@ class SubtareaAvanceModel {
     return null;
   }
 
-  factory SubtareaAvanceModel.fromMap(Map<String, dynamic> map, {int index = 0}) {
-    final rawEstado = (map['estado'] as String?)?.toLowerCase().trim() ?? estadoPendiente;
+  factory SubtareaAvanceModel.fromMap(
+    Map<String, dynamic> map, {
+    int index = 0,
+  }) {
+    final rawEstado =
+        (map['estado'] as String?)?.toLowerCase().trim() ?? estadoPendiente;
     final resolvedEstado = (rawEstado == estadoPendiente ||
+            rawEstado == estadoEnCurso ||
             rawEstado == estadoEvidenciaEnviada ||
             rawEstado == estadoValidada ||
             rawEstado == estadoRechazada)
         ? rawEstado
         : estadoPendiente;
+
+    final rawBit = map['bitacora'];
+    final parsedBit = <BitacoraSubtareaModel>[];
+    if (rawBit is List) {
+      for (int i = 0; i < rawBit.length; i++) {
+        final item = rawBit[i];
+        if (item is Map) {
+          parsedBit.add(
+            BitacoraSubtareaModel.fromMap(
+              Map<String, dynamic>.from(item),
+              index: i,
+            ),
+          );
+        }
+      }
+    }
+
     return SubtareaAvanceModel(
       id: (map['id'] as String?)?.trim().isNotEmpty == true
           ? (map['id'] as String).trim()
@@ -109,8 +223,8 @@ class SubtareaAvanceModel {
       titulo: (map['titulo'] as String?)?.trim().isNotEmpty == true
           ? (map['titulo'] as String).trim()
           : 'Línea de validación ${index + 1}',
-      fechaLimite:
-          _parseDate(map['fechaLimite']) ?? DateTime.now().add(const Duration(days: 3)),
+      fechaLimite: _parseDate(map['fechaLimite']) ??
+          DateTime.now().add(const Duration(days: 3)),
       estado: resolvedEstado,
       evidenciaFotoBase64: map['evidenciaFotoBase64'] as String?,
       evidenciaNota: map['evidenciaNota'] as String?,
@@ -118,6 +232,7 @@ class SubtareaAvanceModel {
       fechaEvidencia: _parseDate(map['fechaEvidencia']),
       notaAdmin: map['notaAdmin'] as String?,
       fechaValidacion: _parseDate(map['fechaValidacion']),
+      bitacora: parsedBit,
     );
   }
 
@@ -131,12 +246,15 @@ class SubtareaAvanceModel {
         'evidenciaFotoBase64': evidenciaFotoBase64,
       if (evidenciaNota != null && evidenciaNota!.isNotEmpty)
         'evidenciaNota': evidenciaNota,
-      if (enviadoPor != null && enviadoPor!.isNotEmpty) 'enviadoPor': enviadoPor,
+      if (enviadoPor != null && enviadoPor!.isNotEmpty)
+        'enviadoPor': enviadoPor,
       if (fechaEvidencia != null)
         'fechaEvidencia': fechaEvidencia!.toIso8601String(),
       if (notaAdmin != null && notaAdmin!.isNotEmpty) 'notaAdmin': notaAdmin,
       if (fechaValidacion != null)
         'fechaValidacion': fechaValidacion!.toIso8601String(),
+      if (bitacora.isNotEmpty)
+        'bitacora': bitacora.map((b) => b.toMap()).toList(),
     };
   }
 }
@@ -149,14 +267,14 @@ class AvanceObraModel {
   final String id;
   final String obraId;
   final String titulo;
-  final String fasePlaneacion; // Cimentación | Estructura | Albañilería | Instalaciones | Acabados
-  final String periodo; // Diario | Semanal | Mensual
+  final String fasePlaneacion;
+  final String periodo;
   final double porcentajeReal;
   final double porcentajePlaneado;
   final String descripcion;
   final String reportadoPor;
   final String? fotoBase64;
-  final String estado; // pendiente | en_curso | completado
+  final String estado;
   final DateTime fecha;
   final DateTime? fechaLimite;
   final List<SubtareaAvanceModel> subtareas;
@@ -191,18 +309,18 @@ class AvanceObraModel {
       return (porcentaje: 0.0, estado: estadoPendiente);
     }
     final validated = subtareas.where((s) => s.esValidada).length;
-    final hasInReview = subtareas.any((s) => s.tieneEvidenciaEnRevision);
+    final hasActivity = subtareas.any(
+      (s) => s.tieneEvidenciaEnRevision || s.esEnCurso || s.tieneEvidencia,
+    );
     final pct = ((validated / subtareas.length) * 100.0).roundToDouble();
     final estado = validated >= subtareas.length
         ? estadoCompletado
-        : (validated > 0 || hasInReview)
+        : (validated > 0 || hasActivity)
             ? estadoEnCurso
             : estadoPendiente;
     return (porcentaje: pct.clamp(0.0, 100.0), estado: estado);
   }
 
-  /// Effective progress: auto-calculated from [subtareas] when present,
-  /// otherwise falls back to legacy stored [porcentajeReal].
   double get porcentajeCalculado => subtareas.isNotEmpty
       ? computeAutoProgress(subtareas).porcentaje
       : porcentajeReal.clamp(0.0, 100.0);
@@ -313,7 +431,8 @@ class AvanceObraModel {
       fasePlaneacion: (map['fasePlaneacion'] as String?) ?? 'Obra Negra',
       periodo: (map['periodo'] as String?) ?? 'Semanal',
       porcentajeReal: pctReal,
-      porcentajePlaneado: (map['porcentajePlaneado'] as num?)?.toDouble() ?? 100.0,
+      porcentajePlaneado:
+          (map['porcentajePlaneado'] as num?)?.toDouble() ?? 100.0,
       descripcion: (map['descripcion'] as String?) ?? '',
       reportadoPor: (map['reportadoPor'] as String?) ?? 'Administrador',
       fotoBase64: map['fotoBase64'] as String?,

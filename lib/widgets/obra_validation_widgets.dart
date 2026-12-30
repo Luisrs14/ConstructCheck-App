@@ -45,11 +45,14 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
   bool _expanded = false;
   bool _busy = false;
 
-  Future<void> _openSubmitEvidenceSheet(SubtareaAvanceModel sub) async {
+  Future<void> _openSubmitEvidenceSheet(
+    SubtareaAvanceModel sub, {
+    required bool solicitarTerminacion,
+  }) async {
     final provider = context.read<AppProvider>();
     final messenger = ScaffoldMessenger.of(context);
-    final notaCtrl = TextEditingController(text: sub.evidenciaNota ?? '');
-    String? fotoBase64 = sub.evidenciaFotoBase64;
+    final notaCtrl = TextEditingController();
+    String? fotoBase64;
     bool saving = false;
 
     await showModalBottomSheet<void>(
@@ -76,7 +79,9 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Enviar evidencia',
+                        solicitarTerminacion
+                            ? 'Solicitar cierre con evidencia'
+                            : 'Registrar avance del día',
                         style: TextStyle(
                           fontSize: 16.5,
                           fontWeight: FontWeight.w800,
@@ -126,8 +131,10 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                                 top: Radius.circular(20),
                               ),
                             ),
-                            builder: (_) => const QuickPhotoSheet(
-                              title: 'Fotografía de evidencia',
+                            builder: (_) => QuickPhotoSheet(
+                              title: solicitarTerminacion
+                                  ? 'Evidencia de terminación'
+                                  : 'Foto de avance diario',
                               preferBackCamera: true,
                             ),
                           );
@@ -144,7 +151,7 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                   label: Text(
                     fotoBase64 == null
                         ? 'Tomar o subir foto de evidencia'
-                        : 'Evidencia lista (cambiar foto)',
+                        : 'Foto lista (cambiar)',
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -152,15 +159,21 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                   controller: notaCtrl,
                   maxLines: 3,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Comentario de avance / evidencia',
-                    hintText: 'Ej. Se completó armado y cimbrado del eje B.',
+                  decoration: InputDecoration(
+                    labelText: solicitarTerminacion
+                        ? 'Resumen de terminación'
+                        : 'Comentario de avance de hoy',
+                    hintText: solicitarTerminacion
+                        ? 'Ej. Estructura armada y revisada, lista para aprobación.'
+                        : 'Ej. Se avanzó el 60% del armado del eje norte.',
                   ),
                 ),
                 const SizedBox(height: 14),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.bsAccent,
+                    backgroundColor: solicitarTerminacion
+                        ? AppTheme.bsSuccess
+                        : AppTheme.bsAccent,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(double.infinity, 46),
                   ),
@@ -171,8 +184,11 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                               notaCtrl.text.trim().isEmpty) {
                             messenger.showSnackBar(
                               const SnackBar(
+                                behavior: SnackBarBehavior.floating,
+                                showCloseIcon: true,
+                                duration: Duration(seconds: 3),
                                 content: Text(
-                                  'Adjunta una foto o escribe una nota de evidencia.',
+                                  'Adjunta una foto o escribe un comentario de avance.',
                                 ),
                               ),
                             );
@@ -185,32 +201,34 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                               subtareaId: sub.id,
                               fotoBase64: fotoBase64,
                               nota: notaCtrl.text.trim(),
+                              solicitarTerminacion: solicitarTerminacion,
                             );
                             HapticFeedback.mediumImpact();
                             if (ctx.mounted) Navigator.of(ctx).pop();
-                            messenger.showSnackBar(
-                              SnackBar(
-                                backgroundColor: AppTheme.bsSuccess,
-                                content: const Text(
-                                  'Evidencia enviada al Administrador para validación.',
-                                ),
-                              ),
+                            _showCompactToast(
+                              solicitarTerminacion
+                                  ? 'Evidencia de terminación enviada al Admin.'
+                                  : 'Avance diario registrado en bitácora.',
                             );
                           } catch (e) {
                             if (ctx.mounted) {
                               setModalState(() => saving = false);
                             }
-                            messenger.showSnackBar(
-                              SnackBar(
-                                backgroundColor: AppTheme.bsDanger,
-                                content: Text('No se pudo enviar: $e'),
-                              ),
-                            );
+                            _showCompactToast('No se pudo guardar: $e', isError: true);
                           }
                         },
-                  icon: const Icon(Icons.upload_rounded, size: 18),
+                  icon: Icon(
+                    solicitarTerminacion
+                        ? Icons.task_alt_rounded
+                        : Icons.save_outlined,
+                    size: 18,
+                  ),
                   label: Text(
-                    saving ? 'Enviando…' : 'Enviar evidencia a validación',
+                    saving
+                        ? 'Guardando…'
+                        : solicitarTerminacion
+                            ? 'Enviar para completar'
+                            : 'Guardar avance',
                   ),
                 ),
               ],
@@ -222,10 +240,100 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
     notaCtrl.dispose();
   }
 
+  void _showCompactToast(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          showCloseIcon: true,
+          closeIconColor: Colors.white.withValues(alpha: 0.72),
+          duration: const Duration(milliseconds: 3400),
+          backgroundColor: isError ? AppTheme.bsDanger : AppTheme.bsDark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          content: Text(
+            message,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openAdminCommentDialog(SubtareaAvanceModel sub) async {
+    final provider = context.read<AppProvider>();
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.cardBg,
+        title: const Text('Comentario en bitácora'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Indicaciones para el Supervisor',
+            hintText: 'Ej. Recuerda revisar nivelación antes de colar.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (ctrl.text.trim().isEmpty) return;
+              Navigator.of(ctx).pop(true);
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    final text = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && text.isNotEmpty) {
+      await provider.agregarComentarioAdminSubtarea(
+        avance: widget.meta,
+        subtareaId: sub.id,
+        nota: text,
+      );
+      _showCompactToast('Comentario guardado en la línea.');
+    }
+  }
+
+  Future<void> _undoSubtarea(SubtareaAvanceModel sub) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<AppProvider>().deshacerValidacionSubtarea(
+            avance: widget.meta,
+            subtareaId: sub.id,
+          );
+      HapticFeedback.lightImpact();
+      _showCompactToast('Validación revertida. Avance recalculado.');
+    } catch (e) {
+      _showCompactToast('No se pudo deshacer: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _resolveSubtarea(SubtareaAvanceModel sub, bool aprobar) async {
     if (_busy) return;
+    if (aprobar && !sub.tieneEvidencia) {
+      _showCompactToast(
+        'Esperando evidencia del Supervisor antes de completar esta línea.',
+        isError: true,
+      );
+      return;
+    }
     final provider = context.read<AppProvider>();
-    final messenger = ScaffoldMessenger.of(context);
     String? notaAdmin;
 
     if (!aprobar) {
@@ -251,7 +359,7 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: AppTheme.bsDanger),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Rechazar'),
+              child: const Text('Solicitar corrección'),
             ),
           ],
         ),
@@ -270,25 +378,13 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
         notaAdmin: notaAdmin,
       );
       HapticFeedback.lightImpact();
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          backgroundColor: aprobar ? AppTheme.bsSuccess : AppTheme.bsWarning,
-          content: Text(
-            aprobar
-                ? 'Línea validada. Avance recalculado automáticamente.'
-                : 'Se solicitó corrección al Supervisor.',
-          ),
-        ),
+      _showCompactToast(
+        aprobar
+            ? 'Línea completada. Avance actualizado automáticamente.'
+            : 'Se solicitó corrección al Supervisor.',
       );
     } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.bsDanger,
-          content: Text('No se pudo actualizar: $e'),
-        ),
-      );
+      _showCompactToast('No se pudo actualizar: $e', isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -361,8 +457,8 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                 if (titleCtrl.text.trim().isEmpty) return;
                 Navigator.of(ctx).pop(true);
               },
-              icon: const Icon(Icons.keyboard_return_rounded, size: 16),
-              label: const Text('Enviar'),
+              icon: const Icon(Icons.save_outlined, size: 16),
+              label: const Text('Guardar'),
             ),
           ],
         ),
@@ -592,9 +688,11 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
     final countdown = sub.countdownLabel();
     final statusBadge = switch (sub.estado) {
       SubtareaAvanceModel.estadoValidada =>
-        const BsBadge(text: 'Validada', variant: BsVariant.success),
+        const BsBadge(text: 'Completada', variant: BsVariant.success),
       SubtareaAvanceModel.estadoEvidenciaEnviada =>
-        const BsBadge(text: 'En revisión', variant: BsVariant.warning),
+        const BsBadge(text: 'Por aprobar', variant: BsVariant.warning),
+      SubtareaAvanceModel.estadoEnCurso =>
+        const BsBadge(text: 'En avance', variant: BsVariant.info),
       SubtareaAvanceModel.estadoRechazada =>
         const BsBadge(text: 'Corregir', variant: BsVariant.danger),
       _ => const BsBadge(text: 'Pendiente', variant: BsVariant.secondary),
@@ -684,73 +782,137 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
             ],
           ),
 
-          if (sub.evidenciaNota != null && sub.evidenciaNota!.isNotEmpty) ...[
-            const SizedBox(height: 7),
-            Text(
-              'Supervisor: ${sub.evidenciaNota}',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-          ],
-
-          if (sub.notaAdmin != null && sub.notaAdmin!.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Admin: ${sub.notaAdmin}',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: sub.esRechazada ? AppTheme.bsDanger : AppTheme.bsAccent,
-              ),
-            ),
-          ],
-
-          if (sub.evidenciaFotoBase64 != null &&
-              sub.evidenciaFotoBase64!.isNotEmpty) ...[
+          // Daily progress log / bitácora timeline
+          if (sub.bitacora.isNotEmpty) ...[
             const SizedBox(height: 8),
-            GestureDetector(
-              onTap: () => widget.onOpenPhoto(
-                base64: sub.evidenciaFotoBase64!,
-                title: sub.titulo,
-                author: sub.enviadoPor ?? 'Supervisor',
-                dateLabel: fmtFull.format(sub.fechaEvidencia ?? DateTime.now()),
-              ),
-              child: ClipRRect(
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppTheme.cardBg,
                 borderRadius: BorderRadius.circular(9),
-                child: Image.memory(
-                  base64Decode(sub.evidenciaFotoBase64!),
-                  height: 110,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'BITÁCORA (${sub.bitacora.length})',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final entry in sub.bitacora.reversed.take(4)) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${entry.autorNombre} · ${fmtFull.format(entry.fecha)}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: entry.isAdmin
+                                        ? AppTheme.bsAccent
+                                        : AppTheme.textSecondary,
+                                  ),
+                                ),
+                                if (entry.nota.isNotEmpty)
+                                  Text(
+                                    entry.nota,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (entry.hasPhoto) ...[
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () => widget.onOpenPhoto(
+                                base64: entry.fotoBase64!,
+                                title: sub.titulo,
+                                author: entry.autorNombre,
+                                dateLabel: fmtFull.format(entry.fecha),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: Image.memory(
+                                  base64Decode(entry.fotoBase64!),
+                                  width: 44,
+                                  height: 44,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) =>
+                                      const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ] else ...[
+            if (sub.evidenciaNota != null && sub.evidenciaNota!.isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Text(
+                'Supervisor: ${sub.evidenciaNota}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textPrimary,
                 ),
               ),
-            ),
+            ],
+            if (sub.notaAdmin != null && sub.notaAdmin!.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Admin: ${sub.notaAdmin}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: sub.esRechazada ? AppTheme.bsDanger : AppTheme.bsAccent,
+                ),
+              ),
+            ],
+            if (sub.evidenciaFotoBase64 != null &&
+                sub.evidenciaFotoBase64!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: () => widget.onOpenPhoto(
+                  base64: sub.evidenciaFotoBase64!,
+                  title: sub.titulo,
+                  author: sub.enviadoPor ?? 'Supervisor',
+                  dateLabel: fmtFull.format(sub.fechaEvidencia ?? DateTime.now()),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: Image.memory(
+                    base64Decode(sub.evidenciaFotoBase64!),
+                    height: 110,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ],
           ],
 
           // Role-specific actions
           if (!widget.isAdmin && !sub.esValidada) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                onPressed: _busy ? null : () => _openSubmitEvidenceSheet(sub),
-                icon: const Icon(Icons.add_a_photo_outlined, size: 15),
-                label: Text(
-                  sub.tieneEvidenciaEnRevision
-                      ? 'Actualizar evidencia'
-                      : sub.esRechazada
-                          ? 'Reenviar evidencia corregida'
-                          : 'Enviar evidencia',
-                ),
-              ),
-            ),
-          ] else if (widget.isAdmin && !sub.esValidada) ...[
             const SizedBox(height: 8),
             Row(
               children: [
@@ -759,13 +921,15 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       minimumSize: const Size(0, 38),
-                      foregroundColor: AppTheme.bsDanger,
-                      side: BorderSide(color: AppTheme.bsDangerBorder),
                     ),
-                    onPressed:
-                        _busy ? null : () => _resolveSubtarea(sub, false),
-                    icon: const Icon(Icons.close_rounded, size: 15),
-                    label: const Text('Corregir'),
+                    onPressed: _busy
+                        ? null
+                        : () => _openSubmitEvidenceSheet(
+                              sub,
+                              solicitarTerminacion: false,
+                            ),
+                    icon: const Icon(Icons.note_add_outlined, size: 15),
+                    label: const Text('Avance'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -774,12 +938,92 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       minimumSize: const Size(0, 38),
+                      backgroundColor: AppTheme.bsAccent,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _openSubmitEvidenceSheet(
+                              sub,
+                              solicitarTerminacion: true,
+                            ),
+                    icon: const Icon(Icons.task_alt_rounded, size: 15),
+                    label: const Text('Terminar'),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (widget.isAdmin && sub.esValidada) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 36),
+                ),
+                onPressed: _busy ? null : () => _undoSubtarea(sub),
+                icon: const Icon(Icons.undo_rounded, size: 15),
+                label: const Text('Deshacer'),
+              ),
+            ),
+          ] else if (widget.isAdmin && !sub.esValidada) ...[
+            const SizedBox(height: 8),
+            if (!sub.tieneEvidencia)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'Esperando evidencia del Supervisor para poder completar.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontStyle: FontStyle.italic,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Comentar en bitácora',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _busy ? null : () => _openAdminCommentDialog(sub),
+                  icon: Icon(
+                    Icons.add_comment_outlined,
+                    size: 18,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (sub.tieneEvidencia) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 38),
+                        foregroundColor: AppTheme.bsDanger,
+                        side: BorderSide(color: AppTheme.bsDangerBorder),
+                      ),
+                      onPressed:
+                          _busy ? null : () => _resolveSubtarea(sub, false),
+                      icon: const Icon(Icons.close_rounded, size: 15),
+                      label: const Text('Corregir'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(0, 38),
                       backgroundColor: AppTheme.bsSuccess,
                       foregroundColor: Colors.white,
                     ),
-                    onPressed: _busy ? null : () => _resolveSubtarea(sub, true),
+                    onPressed: (_busy || !sub.tieneEvidencia)
+                        ? null
+                        : () => _resolveSubtarea(sub, true),
                     icon: const Icon(Icons.check_rounded, size: 15),
-                    label: const Text('Validar'),
+                    label: const Text('Completar'),
                   ),
                 ),
               ],
@@ -808,6 +1052,9 @@ Future<void> showObraChatSheet({
   bool sending = false;
   final fmt = DateFormat('dd MMM · HH:mm');
 
+  // Mark messages from the other role as read immediately upon opening chat
+  context.read<AppProvider>().markChatRead(obra.id, forAdmin: isAdmin);
+
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -821,6 +1068,11 @@ Future<void> showObraChatSheet({
         final mensajes = provider.mensajesObra
             .where((m) => m.obraId == obra.id)
             .toList();
+        if (provider.unreadChatCountForObra(obra.id, forAdmin: isAdmin) > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            provider.markChatRead(obra.id, forAdmin: isAdmin);
+          });
+        }
 
         Future<void> sendMessage({
           String? fotoBase64,

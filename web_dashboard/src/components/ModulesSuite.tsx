@@ -22,7 +22,6 @@ import {
   ChevronUp,
   ClipboardCopy,
   Clock,
-  CornerDownLeft,
   Database,
   Eye,
   FolderKanban,
@@ -33,6 +32,8 @@ import {
   Pencil,
   Plus,
   Receipt,
+  RotateCcw,
+  Save,
   Send,
   Settings2,
   Smartphone,
@@ -53,11 +54,13 @@ import {
   evaluateFuelReading,
   formatSubtareaCountdown,
   formatTurnoLabel,
+  subtareaHasEvidence,
   type Activo,
   type AlertaAdmin,
   type Asistencia,
   type AvanceObra,
   type BitacoraActivoItem,
+  type BitacoraSubtareaItem,
   type CatalogosOperacion,
   type Empleado,
   type EstadoMetaObra,
@@ -3472,7 +3475,19 @@ export function GastosModuleView({
   return (
     <div>
       <PermissionsBanner missingPermission={missingPermission} />
-      {feedback && <div className="alert-success">{feedback}</div>}
+      {feedback && (
+        <div className="win11-toast" role="status" aria-live="polite">
+          <span className="win11-toast-text">{feedback}</span>
+          <button
+            type="button"
+            className="win11-toast-close"
+            aria-label="Cerrar aviso"
+            onClick={() => setFeedback(null)}
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       <div className="kpi-grid-3">
         <div className="kpi-card">
@@ -4057,9 +4072,64 @@ export function AvancesModuleView({
     [mensajesObra, activeChatObraId],
   );
 
+  // Track last-read timestamp per Obra for Admin so ONLY unread Supervisor messages show a badge
+  const [chatLastReadMap, setChatLastReadMap] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem('cc_web_chat_last_read_admin');
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const markObraChatRead = (targetObraId: string, latestMsgMs = 0) => {
+    const nextMs = Math.max(Date.now(), latestMsgMs);
+    setChatLastReadMap((prev) => {
+      if ((prev[targetObraId] ?? 0) >= nextMs) return prev;
+      const updated = { ...prev, [targetObraId]: nextMs };
+      try {
+        localStorage.setItem('cc_web_chat_last_read_admin', JSON.stringify(updated));
+      } catch {
+        // ignore storage quota
+      }
+      return updated;
+    });
+  };
+
+  const unreadChatForObra = useMemo(() => {
+    if (chatMessagesForObra.length === 0) return 0;
+    let lastReadMs = chatLastReadMap[activeChatObraId] ?? 0;
+    // Any message sent by Admin itself means Admin has read everything up to that message
+    for (const m of chatMessagesForObra) {
+      if (m.autorRol === 'ADMIN' && m.fecha.getTime() > lastReadMs) {
+        lastReadMs = m.fecha.getTime();
+      }
+    }
+    return chatMessagesForObra.filter(
+      (m) => m.autorRol === 'SUPERVISOR' && m.fecha.getTime() > lastReadMs,
+    ).length;
+  }, [chatMessagesForObra, chatLastReadMap, activeChatObraId]);
+
   useEffect(() => {
-    onChatCountChange?.(chatMessagesForObra.length);
-  }, [chatMessagesForObra.length, onChatCountChange]);
+    if (chatDrawerOpen) {
+      const latestMs = chatMessagesForObra.reduce(
+        (acc, m) => Math.max(acc, m.fecha.getTime()),
+        0,
+      );
+      markObraChatRead(activeChatObraId, latestMs);
+    }
+  }, [chatDrawerOpen, activeChatObraId, chatMessagesForObra]);
+
+  useEffect(() => {
+    onChatCountChange?.(chatDrawerOpen ? 0 : unreadChatForObra);
+  }, [unreadChatForObra, chatDrawerOpen, onChatCountChange]);
+
+  // Auto-dismiss compact Windows 11-style bottom toast after 3.8s
+  useEffect(() => {
+    if (!feedback) return;
+    const t = window.setTimeout(() => setFeedback(null), 3800);
+    return () => window.clearTimeout(t);
+  }, [feedback]);
 
   const siteAvances = useMemo(() => {
     const targetObra = selectedObraId ?? obraFilter;
@@ -4165,6 +4235,7 @@ export function AvancesModuleView({
       });
       setChatTexto('');
       setChatFoto(undefined);
+      markObraChatRead(activeChatObraId, Date.now() + 1000);
     } catch {
       setFeedback('No se pudo enviar el mensaje al Supervisor. Verifica permisos de Firestore.');
     } finally {
@@ -4184,6 +4255,19 @@ export function AvancesModuleView({
       ...(s.fechaEvidencia ? { fechaEvidencia: s.fechaEvidencia.toISOString() } : {}),
       ...(s.notaAdmin ? { notaAdmin: s.notaAdmin } : {}),
       ...(s.fechaValidacion ? { fechaValidacion: s.fechaValidacion.toISOString() } : {}),
+      ...(s.bitacora && s.bitacora.length > 0
+        ? {
+            bitacora: s.bitacora.map((b) => ({
+              id: b.id,
+              fecha: b.fecha.toISOString(),
+              autorRol: b.autorRol,
+              autorNombre: b.autorNombre,
+              tipo: b.tipo,
+              nota: b.nota,
+              ...(b.fotoBase64 ? { fotoBase64: b.fotoBase64 } : {}),
+            })),
+          }
+        : {}),
     }));
 
   const handleResolveSubtarea = async (
@@ -4193,6 +4277,12 @@ export function AvancesModuleView({
   ) => {
     const key = `${avance.id}_${subtareaId}`;
     if (busySubKey) return;
+    const targetSub = (avance.subtareas ?? []).find((s) => s.id === subtareaId);
+    if (aprobar && (!targetSub || !subtareaHasEvidence(targetSub))) {
+      setFeedback('Se requiere al menos una evidencia del Supervisor antes de completar.');
+      return;
+    }
+
     let notaAdmin: string | undefined;
     if (!aprobar) {
       const promptMsg = window.prompt('Indicación de corrección para el Supervisor (opcional):');
@@ -4203,6 +4293,18 @@ export function AvancesModuleView({
     setBusySubKey(key);
     try {
       const now = new Date();
+      const entry: BitacoraSubtareaItem = {
+        id: `bit_${now.getTime()}`,
+        fecha: now,
+        autorRol: 'ADMIN',
+        autorNombre: user.displayName || 'Administrador',
+        tipo: aprobar ? 'VALIDACION' : 'CORRECCION',
+        nota:
+          notaAdmin ||
+          (aprobar
+            ? 'Línea completada y aprobada por Administrador'
+            : 'Se solicitó corrección al Supervisor'),
+      };
       const updatedSubs: SubtareaAvance[] = (avance.subtareas ?? []).map((s) =>
         s.id === subtareaId
           ? {
@@ -4210,6 +4312,7 @@ export function AvancesModuleView({
               estado: aprobar ? 'validada' : 'rechazada',
               notaAdmin: notaAdmin ?? s.notaAdmin,
               fechaValidacion: now,
+              bitacora: [...(s.bitacora ?? []), entry],
             }
           : s,
       );
@@ -4225,13 +4328,85 @@ export function AvancesModuleView({
       );
       setFeedback(
         aprobar
-          ? `Línea validada. Avance actualizado automáticamente a ${auto.porcentajeReal}%.`
+          ? `Línea completada · Avance actualizado a ${auto.porcentajeReal}%.`
           : 'Se solicitó corrección al Supervisor.',
       );
     } catch {
-      setFeedback('No se pudo actualizar la validación en Firestore.');
+      setFeedback('No se pudo actualizar la línea en Firestore.');
     } finally {
       setBusySubKey(null);
+    }
+  };
+
+  const handleUndoSubtarea = async (avance: AvanceObra, subtareaId: string) => {
+    const key = `${avance.id}_${subtareaId}`;
+    if (busySubKey) return;
+    setBusySubKey(key);
+    try {
+      const now = new Date();
+      const entry: BitacoraSubtareaItem = {
+        id: `bit_${now.getTime()}`,
+        fecha: now,
+        autorRol: 'ADMIN',
+        autorNombre: user.displayName || 'Administrador',
+        tipo: 'COMENTARIO',
+        nota: 'Validación revertida (Deshacer) por Administrador',
+      };
+      const updatedSubs: SubtareaAvance[] = (avance.subtareas ?? []).map((s) =>
+        s.id === subtareaId
+          ? {
+              ...s,
+              estado: subtareaHasEvidence(s) ? 'evidencia_enviada' : 'pendiente',
+              bitacora: [...(s.bitacora ?? []), entry],
+            }
+          : s,
+      );
+      const auto = computeAvanceAutoProgress(updatedSubs);
+      await setDoc(
+        doc(db, 'avances_obra', avance.id),
+        {
+          subtareas: serializeSubtareas(updatedSubs),
+          porcentajeReal: auto.porcentajeReal,
+          estado: auto.estado,
+        },
+        { merge: true },
+      );
+      setFeedback(`Acción deshecha · Avance recalculado a ${auto.porcentajeReal}%.`);
+    } catch {
+      setFeedback('No se pudo revertir la línea en Firestore.');
+    } finally {
+      setBusySubKey(null);
+    }
+  };
+
+  const handleAddAdminCommentSubtarea = async (avance: AvanceObra, subtareaId: string) => {
+    const promptMsg = window.prompt('Agregar comentario a la bitácora de esta línea:');
+    if (!promptMsg || !promptMsg.trim()) return;
+    const clean = sanitizeText(promptMsg, 500);
+    if (!clean) return;
+    const now = new Date();
+    const entry: BitacoraSubtareaItem = {
+      id: `bit_${now.getTime()}`,
+      fecha: now,
+      autorRol: 'ADMIN',
+      autorNombre: user.displayName || 'Administrador',
+      tipo: 'COMENTARIO',
+      nota: clean,
+    };
+    const updatedSubs: SubtareaAvance[] = (avance.subtareas ?? []).map((s) =>
+      s.id === subtareaId
+        ? { ...s, notaAdmin: clean, bitacora: [...(s.bitacora ?? []), entry] }
+        : s,
+    );
+    try {
+      await setDoc(
+        doc(db, 'avances_obra', avance.id),
+        { subtareas: serializeSubtareas(updatedSubs) },
+        { merge: true },
+      );
+      setFeedback('Comentario guardado en la bitácora.');
+    } catch {
+      setFeedback('No se pudo guardar el comentario.');
     }
   };
 
@@ -4363,7 +4538,19 @@ export function AvancesModuleView({
   return (
     <div>
       <PermissionsBanner missingPermission={missingPermission} />
-      {feedback && <div className="alert-success">{feedback}</div>}
+      {feedback && (
+        <div className="win11-toast" role="status" aria-live="polite">
+          <span className="win11-toast-text">{feedback}</span>
+          <button
+            type="button"
+            className="win11-toast-close"
+            aria-label="Cerrar aviso"
+            onClick={() => setFeedback(null)}
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Compact Toolbar: Status Filters + Automatic Obra % + Chat Button + New Task Button */}
       <div className="card filter-panel">
@@ -4536,14 +4723,18 @@ export function AvancesModuleView({
                           const evImg = toImgSrc(sub.evidenciaFotoBase64);
                           const subKey = `${a.id}_${sub.id}`;
                           const isBusy = busySubKey === subKey;
+                          const hasEv = subtareaHasEvidence(sub);
+                          const bitacora = sub.bitacora ?? [];
                           const stBadge =
                             sub.estado === 'validada'
-                              ? { cls: 'badge-green', txt: 'Validada' }
+                              ? { cls: 'badge-green', txt: 'Completada' }
                               : sub.estado === 'evidencia_enviada'
-                                ? { cls: 'badge-orange', txt: 'En revisión' }
-                                : sub.estado === 'rechazada'
-                                  ? { cls: 'badge-red', txt: 'Corregir' }
-                                  : { cls: 'badge-slate', txt: 'Pendiente' };
+                                ? { cls: 'badge-orange', txt: 'Por aprobar' }
+                                : sub.estado === 'en_curso'
+                                  ? { cls: 'badge-blue', txt: 'En avance' }
+                                  : sub.estado === 'rechazada'
+                                    ? { cls: 'badge-red', txt: 'Corregir' }
+                                    : { cls: 'badge-slate', txt: 'Pendiente' };
 
                           return (
                             <div
@@ -4570,20 +4761,59 @@ export function AvancesModuleView({
                                     })}
                                   </span>
                                 </div>
-                                {sub.evidenciaNota && (
-                                  <div className="subtarea-note">
-                                    <strong>Supervisor:</strong> {sub.evidenciaNota}
+
+                                {bitacora.length > 0 ? (
+                                  <div className="subtarea-timeline">
+                                    {bitacora.slice(-4).reverse().map((b) => {
+                                      const bImg = toImgSrc(b.fotoBase64);
+                                      return (
+                                        <div key={b.id} className="subtarea-timeline-item">
+                                          <div className="subtarea-timeline-body">
+                                            <span
+                                              className={`subtarea-timeline-author ${b.autorRol === 'ADMIN' ? 'is-admin' : ''}`}
+                                            >
+                                              {b.autorNombre} ·{' '}
+                                              {b.fecha.toLocaleString('es-MX', {
+                                                day: '2-digit',
+                                                month: 'short',
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                              })}
+                                            </span>
+                                            {b.nota && <span className="subtarea-timeline-note">{b.nota}</span>}
+                                          </div>
+                                          {bImg && (
+                                            <button
+                                              type="button"
+                                              className="subtarea-thumb-btn"
+                                              onClick={() => setPhotoPreview(bImg)}
+                                              title="Ver evidencia"
+                                            >
+                                              <img src={bImg} alt={sub.titulo} />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
-                                )}
-                                {sub.notaAdmin && (
-                                  <div className="subtarea-note is-admin">
-                                    <strong>Admin:</strong> {sub.notaAdmin}
-                                  </div>
+                                ) : (
+                                  <>
+                                    {sub.evidenciaNota && (
+                                      <div className="subtarea-note">
+                                        <strong>Supervisor:</strong> {sub.evidenciaNota}
+                                      </div>
+                                    )}
+                                    {sub.notaAdmin && (
+                                      <div className="subtarea-note is-admin">
+                                        <strong>Admin:</strong> {sub.notaAdmin}
+                                      </div>
+                                    )}
+                                  </>
                                 )}
                               </div>
 
                               <div className="subtarea-line-actions">
-                                {evImg && (
+                                {bitacora.length === 0 && evImg && (
                                   <button
                                     type="button"
                                     className="subtarea-thumb-btn"
@@ -4593,23 +4823,51 @@ export function AvancesModuleView({
                                     <img src={evImg} alt={sub.titulo} />
                                   </button>
                                 )}
-                                {sub.estado !== 'validada' && (
+                                {sub.estado === 'validada' ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline"
+                                    disabled={isBusy}
+                                    onClick={() => void handleUndoSubtarea(a, sub.id)}
+                                    title="Revertir validación"
+                                  >
+                                    <RotateCcw size={14} aria-hidden="true" /> Deshacer
+                                  </button>
+                                ) : (
                                   <div className="subtarea-btn-pair">
                                     <button
                                       type="button"
-                                      className="btn btn-outline"
+                                      className="icon-btn"
                                       disabled={isBusy}
-                                      onClick={() => void handleResolveSubtarea(a, sub.id, false)}
+                                      title="Agregar comentario a la bitácora"
+                                      aria-label="Comentar en bitácora"
+                                      onClick={() => void handleAddAdminCommentSubtarea(a, sub.id)}
                                     >
-                                      Corregir
+                                      <MessageSquare size={14} aria-hidden="true" />
                                     </button>
+                                    {hasEv && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-outline"
+                                        disabled={isBusy}
+                                        onClick={() => void handleResolveSubtarea(a, sub.id, false)}
+                                      >
+                                        Corregir
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       className="btn btn-primary"
-                                      disabled={isBusy}
+                                      disabled={isBusy || !hasEv}
+                                      title={
+                                        hasEv
+                                          ? 'Marcar línea como completada'
+                                          : 'Esperando evidencia del Supervisor'
+                                      }
                                       onClick={() => void handleResolveSubtarea(a, sub.id, true)}
                                     >
-                                      <Check size={14} aria-hidden="true" /> Validar
+                                      <Check size={14} aria-hidden="true" />{' '}
+                                      {hasEv ? 'Completar' : 'Sin evidencia'}
                                     </button>
                                   </div>
                                 )}
@@ -4655,10 +4913,10 @@ export function AvancesModuleView({
                         type="submit"
                         className="btn btn-primary"
                         disabled={!draftLine.titulo.trim() || addingLineId === a.id}
-                        title="Agregar línea (Enter)"
+                        title="Guardar nueva línea (Enter)"
                       >
-                        <CornerDownLeft size={14} aria-hidden="true" />
-                        {addingLineId === a.id ? 'Guardando…' : 'Enviar'}
+                        <Save size={14} aria-hidden="true" />
+                        {addingLineId === a.id ? 'Guardando…' : 'Guardar'}
                       </button>
                     </form>
                     {lineErrors[a.id] && (

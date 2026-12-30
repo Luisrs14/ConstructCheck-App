@@ -1531,25 +1531,29 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
               ),
             ),
           if (_activeSection == 1)
-            IconButton(
-              tooltip: 'Chat con Administrador',
-              onPressed: () => showObraChatSheet(
-                context: context,
-                obra: obra,
-                isAdmin: false,
-                onOpenPhoto: _openPhotoLightbox,
-              ),
-              icon: Badge(
-                backgroundColor: const Color(0xFFDC2626),
-                textColor: Colors.white,
-                isLabelVisible: provider.mensajesObra
-                    .where((m) => m.obraId == obra.id)
-                    .isNotEmpty,
-                label: Text(
-                  '${provider.mensajesObra.where((m) => m.obraId == obra.id).length}',
-                ),
-                child: const Icon(Icons.forum_outlined),
-              ),
+            Builder(
+              builder: (ctx) {
+                final unreadChat = provider.unreadChatCountForObra(
+                  obra.id,
+                  forAdmin: false,
+                );
+                return IconButton(
+                  tooltip: 'Chat con Administrador',
+                  onPressed: () => showObraChatSheet(
+                    context: context,
+                    obra: obra,
+                    isAdmin: false,
+                    onOpenPhoto: _openPhotoLightbox,
+                  ),
+                  icon: Badge(
+                    backgroundColor: const Color(0xFFDC2626),
+                    textColor: Colors.white,
+                    isLabelVisible: unreadChat > 0,
+                    label: Text('$unreadChat'),
+                    child: const Icon(Icons.forum_outlined),
+                  ),
+                );
+              },
             ),
           IconButton(
             tooltip: 'Sincronizar',

@@ -53,6 +53,7 @@ import {
   type Asistencia,
   type AvanceObra,
   type BitacoraActivoItem,
+  type BitacoraSubtareaItem,
   type CatalogosOperacion,
   type CompanyLicense,
   type ConfigNotificaciones,
@@ -618,11 +619,39 @@ export default function App() {
             .map((s, idx) => {
               const rawSt = String(s.estado ?? 'pendiente').toLowerCase();
               const estadoSub: SubtareaAvance['estado'] =
+                rawSt === 'en_curso' ||
                 rawSt === 'evidencia_enviada' ||
                 rawSt === 'validada' ||
                 rawSt === 'rechazada'
                   ? rawSt
                   : 'pendiente';
+              const rawBit = Array.isArray(s.bitacora) ? s.bitacora : [];
+              const bitacora: BitacoraSubtareaItem[] = rawBit
+                .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+                .map((b, bIdx) => {
+                  const rawTipo = String(b.tipo ?? 'AVANCE').toUpperCase();
+                  const tipo: BitacoraSubtareaItem['tipo'] =
+                    rawTipo === 'TERMINACION' ||
+                    rawTipo === 'COMENTARIO' ||
+                    rawTipo === 'VALIDACION' ||
+                    rawTipo === 'CORRECCION'
+                      ? rawTipo
+                      : 'AVANCE';
+                  return {
+                    id: String(b.id ?? `bit_${bIdx}`),
+                    fecha: b.fecha ? parseFirestoreDate(b.fecha) : new Date(),
+                    autorRol: String(b.autorRol ?? 'SUPERVISOR').toUpperCase() === 'ADMIN'
+                      ? 'ADMIN'
+                      : 'SUPERVISOR',
+                    autorNombre: String(b.autorNombre ?? 'Supervisor'),
+                    tipo,
+                    nota: String(b.nota ?? ''),
+                    fotoBase64:
+                      typeof b.fotoBase64 === 'string' && b.fotoBase64.length > 0
+                        ? b.fotoBase64
+                        : undefined,
+                  };
+                });
               return {
                 id: String(s.id ?? `sub_${idx}`),
                 titulo: String(s.titulo ?? `Línea ${idx + 1}`),
@@ -646,6 +675,7 @@ export default function App() {
                 fechaValidacion: s.fechaValidacion
                   ? parseFirestoreDate(s.fechaValidacion)
                   : undefined,
+                bitacora,
               };
             });
 

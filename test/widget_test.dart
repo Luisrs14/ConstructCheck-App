@@ -1464,11 +1464,28 @@ void main() {
       expect(find.text('50%'), findsOneWidget);
       expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
 
-      // Tap to expand: subtasks and Supervisor "Enviar evidencia" action appear
+      // Tap to expand: subtasks and Supervisor daily progress / completion actions appear
       await tester.tap(find.text('Cimentación sector norte'));
       await tester.pumpAndSettle();
       expect(find.text('Armado de zapatas'), findsOneWidget);
-      expect(find.text('Enviar evidencia'), findsOneWidget);
+      expect(find.text('Avance'), findsOneWidget);
+      expect(find.text('Terminar'), findsOneWidget);
+
+      // Verify evidence-gating helper: subtask without evidence cannot be completed
+      expect(meta.subtareas[1].tieneEvidencia, isFalse);
+      final withLog = meta.subtareas[1].copyWith(
+        bitacora: [
+          BitacoraSubtareaModel(
+            id: 'b1',
+            fecha: DateTime(2026, 12, 30, 14, 0),
+            autorRol: 'SUPERVISOR',
+            autorNombre: 'Supervisor',
+            tipo: BitacoraSubtareaModel.tipoAvance,
+            nota: 'Avance de armado del eje norte',
+          ),
+        ],
+      );
+      expect(withLog.tieneEvidencia, isTrue);
     },
   );
 }

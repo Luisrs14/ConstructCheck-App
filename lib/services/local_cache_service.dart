@@ -18,6 +18,7 @@ class LocalCacheService {
   static const String _keyTestMode = 'cc_test_mode';
   static const String _keyDeviceId = 'cc_device_installation_id';
   static const String _keyLinkedEmpleadoId = 'cc_linked_empleado_id';
+  static const String _keyChatLastRead = 'cc_chat_last_read_map';
 
   /// Precomputed SHA-256 digest of default site PIN (never stored in plaintext).
   static const String _defaultPinSha256 =
@@ -207,5 +208,26 @@ class LocalCacheService {
     } catch (_) {
       return {};
     }
+  }
+
+  Future<Map<String, int>> loadChatLastReadMap() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyChatLastRead);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final out = <String, int>{};
+      decoded.forEach((k, v) {
+        if (v is num) out[k] = v.toInt();
+      });
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveChatLastReadMap(Map<String, int> map) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyChatLastRead, jsonEncode(map));
   }
 }

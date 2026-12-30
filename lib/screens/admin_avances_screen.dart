@@ -820,21 +820,29 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Chat con Supervisor',
-            icon: Badge(
-              backgroundColor: const Color(0xFFDC2626),
-              textColor: Colors.white,
-              isLabelVisible: mensajes.isNotEmpty,
-              label: Text('${mensajes.length}'),
-              child: const Icon(Icons.forum_outlined),
-            ),
-            onPressed: () => showObraChatSheet(
-              context: context,
-              obra: currentObra,
-              isAdmin: true,
-              onOpenPhoto: _openPhotoLightbox,
-            ),
+          Builder(
+            builder: (ctx) {
+              final unreadChat = provider.unreadChatCountForObra(
+                currentObra.id,
+                forAdmin: true,
+              );
+              return IconButton(
+                tooltip: 'Chat con Supervisor',
+                icon: Badge(
+                  backgroundColor: const Color(0xFFDC2626),
+                  textColor: Colors.white,
+                  isLabelVisible: unreadChat > 0,
+                  label: Text('$unreadChat'),
+                  child: const Icon(Icons.forum_outlined),
+                ),
+                onPressed: () => showObraChatSheet(
+                  context: context,
+                  obra: currentObra,
+                  isAdmin: true,
+                  onOpenPhoto: _openPhotoLightbox,
+                ),
+              );
+            },
           ),
           IconButton(
             tooltip: 'Nueva tarea',
