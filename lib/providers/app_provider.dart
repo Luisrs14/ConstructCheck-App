@@ -46,7 +46,7 @@ class AppProvider extends ChangeNotifier {
   bool _isInitialized = false;
   bool _isOnline = true;
   bool _isSyncing = false;
-  bool _isDuskTheme = false;
+  AppThemeMode _themeMode = AppThemeMode.cosmicLight;
   bool _isTestMode = false;
   bool _simulateGpsInObra = false;
   bool _isRefreshingLocation = false;
@@ -102,9 +102,11 @@ class AppProvider extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
   bool get isOnline => _isOnline;
   bool get isSyncing => _isSyncing;
-  bool get isDuskTheme => _isDuskTheme;
+  AppThemeMode get themeMode => _themeMode;
+  bool get isDuskTheme => _themeMode.isDark;
+  bool get isClosewiseTheme => _themeMode == AppThemeMode.closewise;
   bool get isTestMode => _isTestMode;
-  String get themeName => _isDuskTheme ? 'Dusk' : 'Cosmic Light';
+  String get themeName => _themeMode.label;
   bool get simulateGpsInObra => _isTestMode && _simulateGpsInObra;
   bool get isRefreshingLocation => _isRefreshingLocation;
   UserRole get currentRole => _currentRole;
@@ -374,8 +376,13 @@ class AppProvider extends ChangeNotifier {
     _deviceId = await cacheService.getOrCreateDeviceId();
     _linkedEmpleadoId = await cacheService.loadLinkedEmpleadoId();
     _acceptedLegalVersion = await cacheService.loadAcceptedLegalVersion();
-    _isDuskTheme = await cacheService.loadIsDuskTheme();
-    AppTheme.setDusk(_isDuskTheme);
+    final savedModeKey = await cacheService.loadThemeModeKey();
+    final legacyDusk = await cacheService.loadIsDuskTheme();
+    _themeMode = AppThemeMode.fromStorageKey(
+      savedModeKey,
+      legacyDusk: legacyDusk,
+    );
+    AppTheme.setMode(_themeMode);
     _isTestMode = await cacheService.loadTestMode();
     _simulateGpsInObra = _isTestMode ? await cacheService.loadSimulateGps() : false;
     _demoPasswords = await cacheService.loadDemoPasswords();
@@ -2149,15 +2156,24 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> toggleTheme() async {
-    await setDuskTheme(!_isDuskTheme);
+    final next = switch (_themeMode) {
+      AppThemeMode.cosmicLight => AppThemeMode.dusk,
+      AppThemeMode.dusk => AppThemeMode.closewise,
+      AppThemeMode.closewise => AppThemeMode.cosmicLight,
+    };
+    await setThemeMode(next);
+  }
+
+  Future<void> setThemeMode(AppThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    AppTheme.setMode(_themeMode);
+    notifyListeners();
+    await cacheService.saveThemeModeKey(_themeMode.storageKey);
   }
 
   Future<void> setDuskTheme(bool dusk) async {
-    if (_isDuskTheme == dusk) return;
-    _isDuskTheme = dusk;
-    AppTheme.setDusk(_isDuskTheme);
-    notifyListeners();
-    await cacheService.saveIsDuskTheme(_isDuskTheme);
+    await setThemeMode(dusk ? AppThemeMode.dusk : AppThemeMode.cosmicLight);
   }
 
   @override

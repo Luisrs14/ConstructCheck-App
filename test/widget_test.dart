@@ -1210,7 +1210,7 @@ void main() {
   );
 
   test(
-    'AppTheme 6-step system enforces 8pt spacing, 4-level type scale, zero drop shadows, and 100% opaque modal/card surfaces',
+    'AppTheme tri-mode system (Cosmic Light, Dusk, Closewise) enforces 8pt spacing, 4-level type scale, zero drop shadows, and 100% opaque modal/card surfaces',
     () {
       expect(AppSpace.s8, 8.0);
       expect(AppSpace.s16, 16.0);
@@ -1218,8 +1218,17 @@ void main() {
       expect(AppSpace.s32, 32.0);
       expect(AppSpace.s48, 48.0);
 
-      for (final dusk in [false, true]) {
-        AppTheme.setDusk(dusk);
+      expect(
+        AppThemeMode.fromStorageKey('closewise'),
+        AppThemeMode.closewise,
+      );
+      expect(
+        AppThemeMode.fromStorageKey(null, legacyDusk: true),
+        AppThemeMode.dusk,
+      );
+
+      for (final mode in AppThemeMode.values) {
+        AppTheme.setMode(mode);
         expect(AppTheme.bsShadowSm, isEmpty);
         expect(AppTheme.bsShadowHero, isEmpty);
         // Modals and cards must ALWAYS be 100% opaque (alpha == 1.0)
@@ -1230,7 +1239,17 @@ void main() {
         expect(AppType.body.fontSize, 14);
         expect(AppType.caption.fontSize, 12);
       }
-      AppTheme.setDusk(false);
+
+      // Closewise (Hallmark Dusk) periwinkle + apricot signals & dark ink on accent
+      AppTheme.setMode(AppThemeMode.closewise);
+      expect(AppTheme.isClosewise, isTrue);
+      expect(AppTheme.isDusk, isTrue);
+      expect(AppTheme.bsAccent, const Color(0xFFA5A8F6));
+      expect(AppTheme.bsWarning, const Color(0xFFEBB98A));
+      expect(AppTheme.inkOnDark, const Color(0xFF141528));
+      expect(AppTheme.closewiseTheme.brightness, Brightness.dark);
+
+      AppTheme.setMode(AppThemeMode.cosmicLight);
     },
   );
 }

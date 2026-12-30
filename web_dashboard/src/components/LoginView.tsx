@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { Code2, HardHat, Lock, Moon, Sun } from 'lucide-react';
+import { Code2, HardHat, Lock, Moon, Sparkles, Sun } from 'lucide-react';
 import { auth, normalizeEmail, resolveWebRole } from '../firebase';
 
+export type WebThemeMode = 'light' | 'dark' | 'closewise';
+
 interface LoginViewProps {
-  themeMode: 'light' | 'dark';
-  onToggleTheme: () => void;
+  themeMode: WebThemeMode;
+  onSelectTheme: (mode: WebThemeMode) => void;
   onOpenLegal?: (page: 'privacidad' | 'terminos') => void;
 }
 
-export function LoginView({ themeMode, onToggleTheme, onOpenLegal }: LoginViewProps) {
+export function LoginView({ themeMode, onSelectTheme, onOpenLegal }: LoginViewProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -56,22 +58,29 @@ export function LoginView({ themeMode, onToggleTheme, onOpenLegal }: LoginViewPr
   return (
     <div className="login-shell">
       <div className="login-theme-corner">
-        <button
-          type="button"
-          className="theme-toggle-btn"
-          onClick={onToggleTheme}
-          aria-label="Cambiar tema visual"
-        >
-          {themeMode === 'dark' ? (
-            <>
-              <Moon size={14} aria-hidden="true" /> Dusk
-            </>
-          ) : (
-            <>
-              <Sun size={14} aria-hidden="true" /> Cosmic Light
-            </>
-          )}
-        </button>
+        <div className="theme-switcher-group" role="group" aria-label="Seleccionar tema visual">
+          <button
+            type="button"
+            className={`theme-switcher-pill ${themeMode === 'light' ? 'active' : ''}`}
+            onClick={() => onSelectTheme('light')}
+          >
+            <Sun size={13} aria-hidden="true" /> Light
+          </button>
+          <button
+            type="button"
+            className={`theme-switcher-pill ${themeMode === 'dark' ? 'active' : ''}`}
+            onClick={() => onSelectTheme('dark')}
+          >
+            <Moon size={13} aria-hidden="true" /> Dusk
+          </button>
+          <button
+            type="button"
+            className={`theme-switcher-pill ${themeMode === 'closewise' ? 'active' : ''}`}
+            onClick={() => onSelectTheme('closewise')}
+          >
+            <Sparkles size={13} aria-hidden="true" /> Closewise
+          </button>
+        </div>
       </div>
 
       <div className="login-card">
