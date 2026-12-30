@@ -609,21 +609,24 @@ export function AnalyticsDashboard({
               </div>
               <div className="chart-box">
                 {byCuadrilla.length === 0 ? (
-                  <EmptyChartState />
+                  <EmptyChartState onReset={resetFilters} />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={byCuadrilla}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <BarChart data={byCuadrilla} margin={{ bottom: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule-2)" />
                       <XAxis
                         dataKey="name"
-                        tick={{ fontSize: 10.5 }}
-                        interval={0}
-                        tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 14)}…` : v)}
+                        tick={{ fontSize: 10, fill: 'var(--color-muted)' }}
+                        interval={byCuadrilla.length > 8 ? 'preserveStartEnd' : 0}
+                        angle={byCuadrilla.length > 5 ? -28 : 0}
+                        textAnchor={byCuadrilla.length > 5 ? 'end' : 'middle'}
+                        height={byCuadrilla.length > 5 ? 54 : 28}
+                        tickFormatter={(v: string) => (v.length > 11 ? `${v.slice(0, 11)}…` : v)}
                       />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
                       <Tooltip />
                       <Legend />
-                      <Bar dataKey="entradas" name="Entradas" fill="#0f2942" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="entradas" name="Entradas" fill="#2563eb" radius={[6, 6, 0, 0]} />
                       <Bar dataKey="salidas" name="Salidas" fill="#ea580c" radius={[6, 6, 0, 0]} />
                       <Bar dataKey="retardos" name="Retardos" fill="#dc2626" radius={[6, 6, 0, 0]} />
                     </BarChart>
@@ -998,10 +1001,18 @@ export function AnalyticsDashboard({
   );
 }
 
-function EmptyChartState() {
+function EmptyChartState({ onReset }: { onReset?: () => void }) {
   return (
-    <div className="chart-empty">
-      No hay datos suficientes para graficar en este rango.
+    <div className="chart-empty ui-empty-state">
+      <div className="ui-empty-title">Sin registros en este rango</div>
+      <div className="ui-empty-sub">
+        Ajusta las fechas o quita los filtros activos para ver datos.
+      </div>
+      {onReset && (
+        <button type="button" className="btn btn-outline" onClick={onReset}>
+          <RotateCcw size={14} aria-hidden="true" /> Ver último mes
+        </button>
+      )}
     </div>
   );
 }

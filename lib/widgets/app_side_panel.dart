@@ -321,116 +321,53 @@ class AppSidePanel extends StatelessWidget {
       child: SafeArea(
         child: Column(
           children: [
-            // Clean Brand Header: App Name + Role Name only (no email, no login method, no X button)
+            // Video 3 Advanced Sidebar: clean left-aligned brand header (no heavy colored banner, no X button)
             Container(
               width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
               decoration: BoxDecoration(
-                color: isDusk ? AppTheme.wellBg : AppTheme.bsDark,
-                borderRadius: BorderRadius.circular(18),
-                border: isDusk
-                    ? Border.all(color: AppTheme.borderSubtle)
-                    : null,
-                boxShadow: AppTheme.bsShadowSm,
+                color: AppTheme.cardBg,
+                border: Border(
+                  bottom: BorderSide(color: AppTheme.borderSubtle, width: 1),
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: isDusk
-                              ? AppTheme.bsAccentSoft
-                              : AppTheme.inkOnDark.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.verified_user_outlined,
-                          color: isDusk
-                              ? AppTheme.bsAccent
-                              : AppTheme.inkOnDark,
-                          size: 19,
-                        ),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppTheme.bsAccentSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppTheme.bsAccent.withValues(alpha: 0.22),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'ConstructCheck',
-                          style: TextStyle(
-                            color: isDusk
-                                ? AppTheme.textPrimary
-                                : AppTheme.inkOnDark,
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
+                    child: Icon(
+                      Icons.verified_user_outlined,
+                      color: AppTheme.bsAccent,
+                      size: 19,
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDusk
-                                ? AppTheme.cardBg
-                                : AppTheme.inkOnDark.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                role == UserRole.admin
-                                    ? Icons.admin_panel_settings_outlined
-                                    : role == UserRole.supervisor
-                                        ? Icons.engineering_outlined
-                                        : role == UserRole.dev
-                                            ? Icons.developer_mode_rounded
-                                            : Icons.badge_outlined,
-                                size: 15,
-                                color: isDusk
-                                    ? AppTheme.bsAccent
-                                    : AppTheme.inkOnDark,
-                              ),
-                              const SizedBox(width: 7),
-                              Expanded(
-                                child: Text(
-                                  role.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: isDusk
-                                        ? AppTheme.textPrimary
-                                        : AppTheme.inkOnDark,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'ConstructCheck',
+                      style: TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
                       ),
-                      if (!provider.isOnline ||
-                          provider.pendingSyncCount > 0) ...[
-                        const SizedBox(width: 8),
-                        NetworkStatusBadge(
-                          isOnline: provider.isOnline,
-                          pendingCount: provider.pendingSyncCount,
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
+                  if (!provider.isOnline || provider.pendingSyncCount > 0) ...[
+                    const SizedBox(width: 6),
+                    NetworkStatusBadge(
+                      isOnline: provider.isOnline,
+                      pendingCount: provider.pendingSyncCount,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -438,7 +375,7 @@ class AppSidePanel extends StatelessWidget {
             // Non-redundant global utilities only
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
                 children: [
                   const _SectionLabel(label: 'TEMA'),
                   const SizedBox(height: 8),
@@ -505,51 +442,22 @@ class AppSidePanel extends StatelessWidget {
                     ),
                   ],
 
-                  // Minimalist Logout button (only when authenticated)
-                  if (role != UserRole.kiosco) ...[
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 10),
-                    TactileScale(
-                      pressedScale: 0.985,
-                      onTap: () => _handleLogout(context),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.bsDangerSoft,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppTheme.bsDangerBorder),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.logout_rounded,
-                              size: 18,
-                              color: AppTheme.bsDanger,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Cerrar sesión',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.bsDanger,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: 10),
+                  _PanelActionRow(
+                    icon: Icons.verified_user_outlined,
+                    iconColor: AppTheme.bsAccent,
+                    title: 'Privacidad, Términos y Cuenta',
+                    subtitle: 'LFPDPPP · Licencia · Cuenta',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      context.push('/legal');
+                    },
+                  ),
                 ],
               ),
             ),
 
-            // Fixed global setting (always pinned regardless of role/profile)
+            // Bottom section: compact Role Profile row + fixed global "Opciones de prueba"
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -657,19 +565,66 @@ class AppSidePanel extends StatelessWidget {
                           )
                         : const SizedBox.shrink(),
                   ),
-                  _PanelActionRow(
-                    icon: Icons.verified_user_outlined,
-                    iconColor: AppTheme.bsAccent,
-                    title: 'Privacidad, Términos y Cuenta',
-                    subtitle: 'LFPDPPP · Licencia · Eliminar cuenta',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      context.push('/legal');
-                    },
+                  // Compact Role Profile anchored at bottom (Video 3: clean role label only, no email)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: AppTheme.bsAccentSoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            role == UserRole.admin
+                                ? Icons.admin_panel_settings_outlined
+                                : role == UserRole.supervisor
+                                    ? Icons.engineering_outlined
+                                    : role == UserRole.dev
+                                        ? Icons.developer_mode_rounded
+                                        : Icons.badge_outlined,
+                            size: 17,
+                            color: AppTheme.bsAccent,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            role.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (role != UserRole.kiosco)
+                          IconButton(
+                            tooltip: 'Cerrar sesión',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.logout_rounded,
+                              size: 19,
+                              color: AppTheme.bsDanger,
+                            ),
+                            onPressed: () => _handleLogout(context),
+                          ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  const Divider(height: 1),
-                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Icon(
@@ -699,7 +654,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v3.7.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v3.8.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

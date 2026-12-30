@@ -29,6 +29,43 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _errorMessage;
+  bool _pinTouched = false;
+  bool _emailTouched = false;
+  bool _passwordTouched = false;
+
+  static final RegExp _emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+  String? get _pinInlineError {
+    if (!_pinTouched) return null;
+    final v = _pinController.text.trim();
+    if (v.isEmpty) return 'Ingresa el PIN de obra de 6 dígitos.';
+    if (v.length < 6) return 'Faltan ${6 - v.length} dígito(s) para completar el PIN.';
+    return null;
+  }
+
+  bool get _pinValid => _pinController.text.trim().length == 6;
+
+  String? get _emailInlineError {
+    if (!_emailTouched) return null;
+    final v = _emailController.text.trim();
+    if (v.isEmpty) return 'Ingresa tu correo institucional.';
+    if (!_emailRegex.hasMatch(v)) {
+      return 'Formato inválido. Ejemplo: usuario@constructcheck.mx';
+    }
+    return null;
+  }
+
+  bool get _emailValid => _emailRegex.hasMatch(_emailController.text.trim());
+
+  String? get _passwordInlineError {
+    if (!_passwordTouched) return null;
+    final v = _passwordController.text;
+    if (v.isEmpty) return 'Ingresa tu contraseña.';
+    if (v.length < 6) return 'Usa al menos 6 caracteres.';
+    return null;
+  }
+
+  bool get _passwordValid => _passwordController.text.length >= 6;
 
   @override
   void initState() {
@@ -55,9 +92,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submitPin() async {
     setState(() {
-      _isLoading = true;
+      _pinTouched = true;
       _errorMessage = null;
     });
+    if (!_pinValid) return;
+
+    setState(() => _isLoading = true);
 
     final provider = context.read<AppProvider>();
     final result = await provider.loginWithPin(_pinController.text);
@@ -75,9 +115,13 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submitEmail() async {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
-      _isLoading = true;
+      _emailTouched = true;
+      _passwordTouched = true;
       _errorMessage = null;
     });
+    if (!_emailValid || !_passwordValid) return;
+
+    setState(() => _isLoading = true);
 
     final expectedRole = widget.initialRole == 'admin'
         ? UserRole.admin
@@ -372,6 +416,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               obscureText: true,
                               maxLength: 6,
                               textAlign: TextAlign.center,
+                              onChanged: (_) => setState(() {
+                                _pinTouched = true;
+                                _errorMessage = null;
+                              }),
                               inputFormatters: [
                                 FilteringTextInputFormatter.digitsOnly,
                               ],
@@ -380,9 +428,18 @@ class _LoginScreenState extends State<LoginScreen> {
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 12,
                               ),
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 hintText: '••••••',
-                                prefixIcon: Icon(Icons.lock_outline_rounded),
+                                prefixIcon:
+                                    const Icon(Icons.lock_outline_rounded),
+                                suffixIcon: _pinValid
+                                    ? Icon(
+                                        Icons.check_circle_outline_rounded,
+                                        color: AppTheme.bsSuccess,
+                                        size: 20,
+                                      )
+                                    : null,
+                                errorText: _pinInlineError,
                                 counterText: '',
                               ),
                               onSubmitted: (_) => _submitPin(),
@@ -439,10 +496,30 @@ class _LoginScreenState extends State<LoginScreen> {
                                   controller: _emailController,
                                   keyboardType: TextInputType.emailAddress,
                                   textInputAction: TextInputAction.next,
-                                  decoration: const InputDecoration(
+                                  onChanged: (_) => setState(() {
+                                    _emailTouched = true;
+                                    _errorMessage = null;
+                                  }),
+                                  decoration: InputDecoration(
                                     hintText: 'usuario@constructcheck.mx',
-                                    prefixIcon:
-                                        Icon(Icons.email_outlined, size: 19),
+                                    prefixIcon: const Icon(
+                                      Icons.email_outlined,
+                                      size: 19,
+                                    ),
+                                    suffixIcon: _emailValid
+                                        ? Icon(
+                                            Icons.check_circle_outline_rounded,
+                                            color: AppTheme.bsSuccess,
+                                            size: 19,
+                                          )
+                                        : _emailInlineError != null
+                                            ? Icon(
+                                                Icons.error_outline_rounded,
+                                                color: AppTheme.bsDanger,
+                                                size: 19,
+                                              )
+                                            : null,
+                                    errorText: _emailInlineError,
                                   ),
                                 ),
                                 const SizedBox(height: 14),
@@ -459,6 +536,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   controller: _passwordController,
                                   obscureText: _obscurePassword,
                                   textInputAction: TextInputAction.done,
+                                  onChanged: (_) => setState(() {
+                                    _passwordTouched = true;
+                                    _errorMessage = null;
+                                  }),
                                   onSubmitted: (_) => _submitEmail(),
                                   decoration: InputDecoration(
                                     hintText: 'Ingresa tu contraseña',
@@ -466,6 +547,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       Icons.lock_outline_rounded,
                                       size: 19,
                                     ),
+                                    errorText: _passwordInlineError,
                                     suffixIcon: IconButton(
                                       icon: Icon(
                                         _obscurePassword

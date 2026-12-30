@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/obra_model.dart';
 import '../theme/app_theme.dart';
@@ -28,6 +29,10 @@ class GeofenceBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool hasFix = distanceMeters != null;
+    final bool isPermissionDenied = !hasFix &&
+        locationError != null &&
+        (locationError!.toLowerCase().contains('permiso') ||
+            locationError!.toLowerCase().contains('deneg'));
     final BsVariant variant;
     final Color iconColor;
     final IconData icon;
@@ -50,6 +55,13 @@ class GeofenceBanner extends StatelessWidget {
       title = 'Fuera de geocerca: registro bloqueado';
       subtitle =
           'Distancia: ${distanceMeters!.toStringAsFixed(1)} m (máximo: ${obra.radioMetros.toStringAsFixed(0)} m)';
+    } else if (isPermissionDenied) {
+      variant = BsVariant.warning;
+      iconColor = AppTheme.bsWarningText;
+      icon = Icons.location_disabled_rounded;
+      title = 'Permiso de ubicación necesario';
+      subtitle =
+          'Necesitamos tu GPS para confirmar que estás dentro de la obra.';
     } else {
       variant = BsVariant.warning;
       iconColor = AppTheme.bsWarningText;
@@ -68,21 +80,37 @@ class GeofenceBanner extends StatelessWidget {
         icon: icon,
         title: title,
         message: subtitle,
-        trailing: IconButton(
-          tooltip: 'Actualizar GPS',
-          visualDensity: VisualDensity.compact,
-          onPressed: isRefreshing ? null : onRefresh,
-          icon: isRefreshing
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
+        trailing: isPermissionDenied
+            ? TextButton.icon(
+                onPressed: () {
+                  Geolocator.openAppSettings();
+                },
+                icon: Icon(Icons.settings_outlined, size: 16, color: iconColor),
+                label: Text(
+                  'Ajustes',
+                  style: TextStyle(
                     color: iconColor,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
                   ),
-                )
-              : Icon(Icons.my_location_rounded, color: iconColor, size: 20),
-        ),
+                ),
+              )
+            : IconButton(
+                tooltip: 'Actualizar GPS',
+                visualDensity: VisualDensity.compact,
+                onPressed: isRefreshing ? null : onRefresh,
+                icon: isRefreshing
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: iconColor,
+                        ),
+                      )
+                    : Icon(Icons.my_location_rounded,
+                        color: iconColor, size: 20),
+              ),
       ),
     );
   }

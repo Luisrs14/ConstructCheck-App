@@ -27,7 +27,10 @@ import {
   MapPin,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
+  Search,
   Send,
   ShieldCheck,
   SlidersHorizontal,
@@ -35,6 +38,7 @@ import {
   Sun,
   Truck,
   Users,
+  WifiOff,
   Wrench,
   X,
 } from 'lucide-react';
@@ -142,6 +146,18 @@ export default function App() {
   const [user, setUser] = useState<WebUser | null>(null);
   const [activeTab, setActiveTab] = useState<WebTab>('hub');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cc_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [navSearch, setNavSearch] = useState('');
+  const navSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
   const [publicLegalPage, setPublicLegalPage] = useState<'privacidad' | 'terminos' | null>(() => {
     const path = window.location.pathname.toLowerCase();
     if (path.startsWith('/privacidad')) return 'privacidad';
@@ -172,6 +188,50 @@ export default function App() {
   const toggleTheme = () => {
     setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cc_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      if (sidebarCollapsed) {
+        setSidebarCollapsed(false);
+        window.setTimeout(() => navSearchInputRef.current?.focus(), 60);
+      } else {
+        navSearchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarCollapsed]);
 
   const [obras, setObras] = useState<Obra[]>([]);
   const [selectedObraId, setSelectedObraId] = useState<string>('obra_01');
@@ -1091,11 +1151,33 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="login-shell">
-        <div className="skeleton-shell" aria-label="Cargando">
+      <div className="app-skeleton-layout" aria-label="Cargando espacio de trabajo">
+        <div className="app-skeleton-sidebar">
+          <div className="skeleton-line skeleton-line-md" />
+          <div className="skeleton-line skeleton-line-lg" style={{ height: 34, marginTop: 14 }} />
+          <div className="skeleton-line skeleton-line-lg" style={{ marginTop: 16 }} />
           <div className="skeleton-line skeleton-line-lg" />
           <div className="skeleton-line skeleton-line-md" />
-          <div className="skeleton-line skeleton-line-sm" />
+          <div className="skeleton-line skeleton-line-lg" />
+        </div>
+        <div className="app-skeleton-main">
+          <div className="app-skeleton-topbar">
+            <div className="skeleton-line" style={{ width: 160, height: 22 }} />
+            <div className="skeleton-line" style={{ width: 110, height: 32 }} />
+          </div>
+          <div className="app-skeleton-hero">
+            <div className="app-skeleton-card" style={{ minHeight: 190 }}>
+              <div className="skeleton-line skeleton-line-sm" />
+              <div className="skeleton-line skeleton-line-md" style={{ height: 24, marginTop: 8 }} />
+              <div className="skeleton-line skeleton-line-lg" style={{ height: 42, marginTop: 16 }} />
+              <div className="skeleton-line skeleton-line-lg" style={{ height: 42, marginTop: 10 }} />
+            </div>
+            <div className="app-skeleton-card" style={{ minHeight: 190 }}>
+              <div className="skeleton-line skeleton-line-sm" />
+              <div className="skeleton-line skeleton-line-md" style={{ height: 22, marginTop: 8 }} />
+              <div className="skeleton-line skeleton-line-lg" style={{ height: 40, marginTop: 'auto' }} />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -1121,29 +1203,123 @@ export default function App() {
   };
 
   const currentTitle = TAB_TITLE[activeTab];
+  const normalizedNavSearch = navSearch.trim().toLowerCase();
+
+  type SidebarNavEntry = {
+    tab: WebTab;
+    label: string;
+    icon: typeof LayoutGrid;
+    badge?: number;
+  };
+
+  const navGroups: { title: string; items: SidebarNavEntry[] }[] = [
+    {
+      title: 'Operación',
+      items: [
+        { tab: 'hub', label: 'Inicio', icon: LayoutGrid },
+        { tab: 'obras', label: 'Obra', icon: MapPin },
+        {
+          tab: 'aprobaciones',
+          label: 'Aprobaciones',
+          icon: CheckCircle2,
+          badge: pendingSolicitudesCount,
+        },
+        { tab: 'analytics', label: 'Reportes', icon: BarChart3 },
+      ],
+    },
+    {
+      title: 'Gestión',
+      items: [
+        {
+          tab: 'nominas',
+          label: 'Nóminas',
+          icon: DollarSign,
+          badge: pendingTiempoExtraCount,
+        },
+        { tab: 'rh', label: 'Recursos Humanos', icon: Users },
+        {
+          tab: 'activos',
+          label: 'Activos y Maquinaria',
+          icon: Truck,
+          badge: unreadAlertsCount,
+        },
+        {
+          tab: 'gastos',
+          label: 'Gastos y Tickets',
+          icon: Receipt,
+          badge: pendingGastosCount,
+        },
+      ],
+    },
+    {
+      title: 'Soporte',
+      items: [
+        { tab: 'licencia', label: 'Licencia B2B', icon: CreditCard },
+        {
+          tab: 'dev',
+          label: 'Canal Dev',
+          icon: Wrench,
+          badge: openTicketCount,
+        },
+      ],
+    },
+  ];
+
+  if (user.role === 'dev') {
+    navGroups.push({
+      title: 'Desarrollo',
+      items: [
+        { tab: 'sprints', label: 'Sprints y SDLC', icon: FolderKanban },
+        { tab: 'emulator', label: 'Emulador Android', icon: Smartphone },
+      ],
+    });
+  }
+
+  const filteredNavGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: normalizedNavSearch
+        ? group.items.filter((item) =>
+            item.label.toLowerCase().includes(normalizedNavSearch),
+          )
+        : group.items,
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const userInitials = user.role === 'admin' ? 'AD' : 'DV';
 
   return (
-    <div className="app-layout">
+    <div className={`app-layout ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}>
       {mobileMenuOpen && (
         <div className="drawer-backdrop" onClick={() => setMobileMenuOpen(false)} />
       )}
 
-      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+      <aside
+        className={`sidebar ${mobileMenuOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}
+      >
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <div className="brand-icon brand-icon-sm">
-              <HardHat size={22} aria-hidden="true" />
+              <HardHat size={20} aria-hidden="true" />
             </div>
-            <div>
+            {!sidebarCollapsed && (
               <div className="sidebar-brand-title">ConstructCheck</div>
-              <span
-                className={`user-pill-role ${user.role === 'admin' ? 'role-admin' : 'role-dev'}`}
-                style={{ marginTop: 3 }}
-              >
-                {user.role === 'admin' ? 'Administrador' : 'Desarrollador'}
-              </span>
-            </div>
+            )}
           </div>
+
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={() => setSidebarCollapsed((prev) => !prev)}
+            title={sidebarCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
+            aria-label={sidebarCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen size={17} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={17} aria-hidden="true" />
+            )}
+          </button>
 
           <button
             type="button"
@@ -1155,155 +1331,150 @@ export default function App() {
           </button>
         </div>
 
+        {/* Video 3: Full-width quick search bar with / shortcut */}
+        <div className="sidebar-search-wrap">
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              className="nav-item"
+              title="Buscar módulo (/)"
+              aria-label="Buscar módulo"
+              onClick={() => {
+                setSidebarCollapsed(false);
+                window.setTimeout(() => navSearchInputRef.current?.focus(), 60);
+              }}
+            >
+              <Search size={17} aria-hidden="true" />
+            </button>
+          ) : (
+            <div className="sidebar-search-box">
+              <Search size={15} className="sidebar-search-icon" aria-hidden="true" />
+              <input
+                ref={navSearchInputRef}
+                type="text"
+                className="sidebar-search-input"
+                placeholder="Buscar módulo..."
+                aria-label="Buscar módulo en barra lateral"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+              />
+              {navSearch ? (
+                <button
+                  type="button"
+                  className="sidebar-search-clear"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setNavSearch('')}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              ) : (
+                <kbd className="sidebar-kbd" aria-hidden="true">
+                  /
+                </kbd>
+              )}
+            </div>
+          )}
+        </div>
+
         <nav className="sidebar-nav" aria-label="Navegación principal">
-          <div className="nav-group-label">Módulos</div>
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'hub' ? 'active' : ''}`}
-            onClick={() => selectTab('hub')}
-          >
-            <LayoutGrid size={18} aria-hidden="true" />
-            <span>Inicio</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'obras' ? 'active' : ''}`}
-            onClick={() => selectTab('obras')}
-          >
-            <MapPin size={18} aria-hidden="true" />
-            <span>Obra</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'aprobaciones' ? 'active' : ''}`}
-            onClick={() => selectTab('aprobaciones')}
-          >
-            <CheckCircle2 size={18} aria-hidden="true" />
-            <span>Aprobaciones</span>
-            {pendingSolicitudesCount > 0 && (
-              <span className="nav-badge">{pendingSolicitudesCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'analytics' ? 'active' : ''}`}
-            onClick={() => selectTab('analytics')}
-          >
-            <BarChart3 size={18} aria-hidden="true" />
-            <span>Reportes</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'nominas' ? 'active' : ''}`}
-            onClick={() => selectTab('nominas')}
-          >
-            <DollarSign size={18} aria-hidden="true" />
-            <span>Nóminas</span>
-            {pendingTiempoExtraCount > 0 && (
-              <span className="nav-badge">{pendingTiempoExtraCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'rh' ? 'active' : ''}`}
-            onClick={() => selectTab('rh')}
-          >
-            <Users size={18} aria-hidden="true" />
-            <span>Recursos Humanos</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'activos' ? 'active' : ''}`}
-            onClick={() => selectTab('activos')}
-          >
-            <Truck size={18} aria-hidden="true" />
-            <span>Activos y Maquinaria</span>
-            {unreadAlertsCount > 0 && <span className="nav-badge">{unreadAlertsCount}</span>}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'gastos' ? 'active' : ''}`}
-            onClick={() => selectTab('gastos')}
-          >
-            <Receipt size={18} aria-hidden="true" />
-            <span>Gastos y Tickets</span>
-            {pendingGastosCount > 0 && <span className="nav-badge">{pendingGastosCount}</span>}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'licencia' ? 'active' : ''}`}
-            onClick={() => selectTab('licencia')}
-          >
-            <CreditCard size={18} aria-hidden="true" />
-            <span>Licencia B2B</span>
-          </button>
-
-          <div className="nav-group-label nav-group-spaced">Soporte</div>
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'dev' ? 'active' : ''}`}
-            onClick={() => selectTab('dev')}
-          >
-            <Wrench size={18} aria-hidden="true" />
-            <span>Canal Dev</span>
-            {openTicketCount > 0 && <span className="nav-badge">{openTicketCount}</span>}
-          </button>
-
-          {user.role === 'dev' && (
-            <>
-              <div className="nav-group-label nav-group-spaced">Desarrollo</div>
+          {filteredNavGroups.length === 0 ? (
+            <div className="sidebar-no-results">
+              <span>Sin módulos para &ldquo;{navSearch}&rdquo;</span>
               <button
                 type="button"
-                className={`nav-item ${activeTab === 'sprints' ? 'active' : ''}`}
-                onClick={() => selectTab('sprints')}
+                className="btn-link-subtle"
+                onClick={() => setNavSearch('')}
               >
-                <FolderKanban size={18} aria-hidden="true" />
-                <span>Sprints y SDLC</span>
+                Limpiar filtro
               </button>
-              <button
-                type="button"
-                className={`nav-item ${activeTab === 'emulator' ? 'active' : ''}`}
-                onClick={() => selectTab('emulator')}
-              >
-                <Smartphone size={18} aria-hidden="true" />
-                <span>Emulador Android</span>
-              </button>
-            </>
+            </div>
+          ) : (
+            filteredNavGroups.map((group, groupIdx) => (
+              <div key={group.title}>
+                {!sidebarCollapsed && (
+                  <div
+                    className={`nav-group-label ${groupIdx > 0 ? 'nav-group-spaced' : ''}`}
+                  >
+                    {group.title}
+                  </div>
+                )}
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const badgeCount = item.badge ?? 0;
+                  return (
+                    <button
+                      key={item.tab}
+                      type="button"
+                      className={`nav-item ${activeTab === item.tab ? 'active' : ''}`}
+                      title={sidebarCollapsed ? item.label : undefined}
+                      onClick={() => selectTab(item.tab)}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      {!sidebarCollapsed && <span>{item.label}</span>}
+                      {badgeCount > 0 && (
+                        <span
+                          className={
+                            sidebarCollapsed ? 'nav-badge-alert nav-badge-dot' : 'nav-badge-alert'
+                          }
+                          aria-label={`${badgeCount} pendientes`}
+                        >
+                          {sidebarCollapsed ? '' : badgeCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))
           )}
         </nav>
 
         <div className="sidebar-footer">
-          <TestSimulatorControls
-            user={user}
-            obras={obras}
-            empleados={empleados}
-            catalogos={catalogos}
-          />
-          <button
-            type="button"
-            className="btn btn-outline btn-full"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setAccountLegalOpen(true);
-            }}
-          >
-            <ShieldCheck size={15} aria-hidden="true" /> Privacidad y Cuenta
-          </button>
-          <button
-            type="button"
-            className="btn btn-sidebar-logout btn-full"
-            onClick={() => void signOut(auth)}
-          >
-            <LogOut size={16} aria-hidden="true" /> Cerrar Sesión
-          </button>
+          {!sidebarCollapsed && (
+            <div className="sidebar-footer-utils">
+              <TestSimulatorControls
+                user={user}
+                obras={obras}
+                empleados={empleados}
+                catalogos={catalogos}
+              />
+              <button
+                type="button"
+                className="nav-item sidebar-util-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setAccountLegalOpen(true);
+                }}
+              >
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span>Privacidad y Cuenta</span>
+              </button>
+            </div>
+          )}
+
+          {/* Video 3: Compact user profile & logout anchored neatly at bottom */}
+          <div className="sidebar-profile-row">
+            <div className="sidebar-avatar" aria-hidden="true">
+              {userInitials}
+            </div>
+            {!sidebarCollapsed && (
+              <div className="sidebar-profile-info">
+                <div className="sidebar-profile-name">
+                  {user.role === 'admin' ? 'Administrador' : 'Desarrollador'}
+                </div>
+                <div className="sidebar-profile-email">{user.email}</div>
+              </div>
+            )}
+            <button
+              type="button"
+              className="sidebar-logout-icon"
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              onClick={() => void signOut(auth)}
+            >
+              <LogOut size={16} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1766,11 +1937,20 @@ export default function App() {
         </header>
 
         <main className="content-container">
+          {!isOnline && (
+            <div className="offline-state-banner" role="status">
+              <WifiOff size={16} aria-hidden="true" />
+              <span>
+                Sin conexión a internet · Mostrando datos en caché local. Los cambios se sincronizarán al reconectar.
+              </span>
+            </div>
+          )}
           {activeTab === 'hub' ? (
             <AdminHubView
               user={user}
               obras={obras}
               empleados={empleados}
+              asistencias={asistencias}
               totalAsistencias={asistencias.length}
               activos={activos}
               gastos={gastos}

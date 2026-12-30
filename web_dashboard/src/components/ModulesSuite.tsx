@@ -18,7 +18,6 @@ import {
   BarChart3,
   Camera,
   Check,
-  CheckCircle2,
   ClipboardCopy,
   Clock,
   Database,
@@ -190,12 +189,13 @@ function PermissionsBanner({
   );
 }
 
-/* ==================== 1. ADMIN HUB (INDEX) ==================== */
+/* ==================== 1. ADMIN HUB (VIDEO 1: HERO + VISUAL METERS + GROUPED + ONE COLOR) ==================== */
 
 interface AdminHubProps {
   user: WebUser;
   obras: Obra[];
   empleados: Empleado[];
+  asistencias?: Asistencia[];
   totalAsistencias: number;
   activos: Activo[];
   gastos: GastoTicket[];
@@ -210,6 +210,7 @@ export function AdminHubView({
   user,
   obras,
   empleados,
+  asistencias = [],
   totalAsistencias,
   activos,
   gastos,
@@ -239,136 +240,334 @@ export function AdminHubView({
     [gastos],
   );
 
-  const modules: {
+  // Video 1 Rule 1 & 2 ("Pick a Hero" + "Show it, don't chart it"):
+  // Live visual presence & progress meters for every active construction site
+  const sitePulse = useMemo(() => {
+    const now = new Date();
+    const isToday = (d: Date) =>
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+
+    const todayEntriesByObra = new Map<string, Set<string>>();
+    for (const a of asistencias) {
+      if (a.tipo === 'ENTRADA' && isToday(a.timestamp)) {
+        const set = todayEntriesByObra.get(a.obraId) ?? new Set<string>();
+        set.add(a.empleadoId);
+        todayEntriesByObra.set(a.obraId, set);
+      }
+    }
+
+    return obras.map((o) => {
+      const assigned = empleados.filter((e) => e.obraId === o.id && e.activo).length;
+      const present = todayEntriesByObra.get(o.id)?.size ?? 0;
+      const presencePct = assigned > 0 ? Math.min(100, Math.round((present / assigned) * 100)) : 0;
+      const siteAvances = avances.filter((av) => av.obraId === o.id);
+      const avgProgress =
+        siteAvances.length > 0
+          ? Math.round(
+              siteAvances.reduce((acc, av) => acc + av.porcentajeReal, 0) / siteAvances.length,
+            )
+          : null;
+      return {
+        obra: o,
+        assigned,
+        present,
+        presencePct,
+        avgProgress,
+        metasCount: siteAvances.length,
+      };
+    });
+  }, [obras, empleados, asistencias, avances]);
+
+  const totalPresentToday = useMemo(
+    () => sitePulse.reduce((acc, s) => acc + s.present, 0),
+    [sitePulse],
+  );
+  const totalActiveStaff = useMemo(
+    () => empleados.filter((e) => e.activo).length,
+    [empleados],
+  );
+
+  // Video 1 Rule 4 ("One color — save the alert accent for the ONE thing that needs you")
+  const priorityAction = useMemo<{
+    eyebrow: string;
+    title: string;
+    detail: string;
+    ctaLabel: string;
+    tab: WebTab;
+    isUrgent: boolean;
+  }>(() => {
+    if (pendingSolicitudes > 0) {
+      return {
+        eyebrow: '1 prioridad pendiente',
+        title: `${pendingSolicitudes} solicitud(es) del Supervisor`,
+        detail: 'Cambios en obra, horarios o personal esperando autorización.',
+        ctaLabel: 'Revisar aprobaciones',
+        tab: 'aprobaciones',
+        isUrgent: true,
+      };
+    }
+    if (pendingTiempoExtra > 0) {
+      return {
+        eyebrow: '1 prioridad pendiente',
+        title: `${pendingTiempoExtra} reporte(s) de Tiempo Extra`,
+        detail: 'Jornadas extendidas listas para validar antes de cierre de nómina.',
+        ctaLabel: 'Validar tiempo extra',
+        tab: 'nominas',
+        isUrgent: true,
+      };
+    }
+    if (gastosPendientes > 0) {
+      return {
+        eyebrow: '1 prioridad pendiente',
+        title: `${gastosPendientes} ticket(s) por autorizar`,
+        detail: `$${montoPendiente.toFixed(0)} MXN en comprobantes de obra.`,
+        ctaLabel: 'Revisar gastos',
+        tab: 'gastos',
+        isUrgent: true,
+      };
+    }
+    if (activosFalla > 0) {
+      return {
+        eyebrow: '1 prioridad pendiente',
+        title: `${activosFalla} activo(s) con alerta`,
+        detail: 'Unidades en mantenimiento o con falla reportada.',
+        ctaLabel: 'Ver flotilla',
+        tab: 'activos',
+        isUrgent: true,
+      };
+    }
+    return {
+      eyebrow: 'Estado operativo',
+      title: 'Operación al corriente',
+      detail: 'Sin solicitudes ni gastos pendientes de autorización.',
+      ctaLabel: 'Ver reportes',
+      tab: 'analytics',
+      isUrgent: false,
+    };
+  }, [pendingSolicitudes, pendingTiempoExtra, gastosPendientes, montoPendiente, activosFalla]);
+
+  // Video 1 Rule 3 ("Group it"): 2 clean functional groups instead of an 8-card uniform grid
+  const operationGroup: {
     tab: WebTab;
     title: string;
     metric: string;
-    exceptionBadge?: string;
-    exceptionTone?: string;
+    alertCount?: number;
     icon: typeof BarChart3;
   }[] = [
     {
       tab: 'obras',
-      title: 'Obra',
-      metric:
-        obras.length > 0
-          ? `${obras.length} obra(s) · ${avances.length} metas`
-          : 'Metas, chat y geocerca',
+      title: 'Obra y Avances',
+      metric: `${obras.length} obra(s) · ${avances.length} metas`,
       icon: MapPin,
-    },
-    {
-      tab: 'aprobaciones',
-      title: 'Aprobaciones',
-      metric:
-        pendingSolicitudes > 0
-          ? `${pendingSolicitudes} solicitud(es) del Supervisor`
-          : 'Sin solicitudes pendientes',
-      exceptionBadge:
-        pendingSolicitudes > 0 ? `${pendingSolicitudes} pend.` : undefined,
-      exceptionTone: 'badge-orange',
-      icon: CheckCircle2,
     },
     {
       tab: 'analytics',
       title: 'Reportes y Asistencias',
-      metric: `${totalAsistencias} registros (${obras.length} obra)`,
+      metric: `${totalAsistencias} registros totales`,
       icon: BarChart3,
     },
     {
+      tab: 'activos',
+      title: 'Activos y Maquinaria',
+      metric: `${activos.length} unidades registradas`,
+      alertCount: activosFalla,
+      icon: Truck,
+    },
+  ];
+
+  const peopleFinanceGroup: {
+    tab: WebTab;
+    title: string;
+    metric: string;
+    alertCount?: number;
+    icon: typeof BarChart3;
+  }[] = [
+    {
       tab: 'nominas',
       title: 'Nóminas y Tiempo Extra',
-      metric: `${empleados.length} colaboradores · Gráficas y pagos`,
-      exceptionBadge:
-        pendingTiempoExtra > 0 ? `${pendingTiempoExtra} extra` : undefined,
-      exceptionTone: 'badge-amber',
+      metric: `${empleados.length} colaboradores`,
+      alertCount: pendingTiempoExtra,
       icon: Clock,
     },
     {
       tab: 'rh',
       title: 'Recursos Humanos',
-      metric: `${empleados.length} colaboradores (${rhComplete} IMSS)`,
+      metric: `${rhComplete}/${empleados.length} expedientes con IMSS`,
       icon: Users,
-    },
-    {
-      tab: 'activos',
-      title: 'Activos y Maquinaria',
-      metric: `${activos.length} unidades`,
-      exceptionBadge: activosFalla > 0 ? `${activosFalla} atención` : undefined,
-      exceptionTone: 'badge-orange',
-      icon: Truck,
     },
     {
       tab: 'gastos',
       title: 'Gastos y Tickets',
-      metric: `$${montoPendiente.toFixed(0)} MXN pendientes`,
-      exceptionBadge: gastosPendientes > 0 ? `${gastosPendientes} pendiente(s)` : undefined,
-      exceptionTone: 'badge-orange',
+      metric:
+        gastosPendientes > 0
+          ? `$${montoPendiente.toFixed(0)} MXN pendientes`
+          : `${gastos.length} comprobantes`,
+      alertCount: gastosPendientes,
       icon: Receipt,
     },
     {
       tab: 'dev',
-      title: 'Canal Dev',
-      metric: `${openTickets} abierto(s)`,
-      exceptionBadge: openTickets > 0 ? `${openTickets} abierto(s)` : undefined,
-      exceptionTone: 'badge-blue',
+      title: 'Canal Dev y Soporte',
+      metric: openTickets > 0 ? `${openTickets} ticket(s) abierto(s)` : 'Sin incidencias',
+      alertCount: openTickets,
       icon: Wrench,
     },
   ];
 
   if (user.role === 'dev') {
-    modules.push(
+    peopleFinanceGroup.push(
       {
         tab: 'sprints',
         title: 'Sprints y SDLC',
-        metric: 'Desarrollo',
+        metric: 'Ingeniería y roadmap',
         icon: FolderKanban,
       },
       {
         tab: 'emulator',
         title: 'Emulador Android',
-        metric: 'Vista previa móvil en vivo',
+        metric: 'Vista previa móvil',
         icon: Smartphone,
       },
     );
   }
 
   return (
-    <div>
-      <div className="hub-grid">
-        {modules.map((m) => {
-          const Icon = m.icon;
-          return (
-            <button
-              key={m.tab}
-              type="button"
-              className="hub-card"
-              onClick={() => onNavigate(m.tab)}
-            >
-              <div className="hub-card-top">
-                <div className="hub-icon-box">
-                  <Icon size={20} aria-hidden="true" />
-                </div>
-                {m.exceptionBadge && (
-                  <span className={`badge ${m.exceptionTone ?? 'badge-orange'}`}>
-                    {m.exceptionBadge}
+    <div className="hub-command-layout">
+      {/* HERO BAND (Video 1: Rule 1 Pick a Hero + Rule 2 Show it, don't chart it + Rule 4 One Color) */}
+      <section className="hub-hero-grid" aria-label="Resumen operativo en vivo">
+        <div className="hub-hero-main">
+          <div className="hub-hero-head">
+            <div>
+              <div className="hub-eyebrow">Operación en vivo · Hoy</div>
+              <h3 className="hub-hero-title">
+                {obras.length} obra(s) activas
+              </h3>
+            </div>
+            <div className="hub-hero-counter">
+              <span className="hub-hero-big num">
+                {totalPresentToday}
+                <span className="hub-hero-denom">/{totalActiveStaff}</span>
+              </span>
+              <span className="hub-hero-caption">presentes hoy</span>
+            </div>
+          </div>
+
+          {sitePulse.length === 0 ? (
+            <div className="ui-empty-state">
+              <div className="ui-empty-title">Aún no hay obras configuradas</div>
+              <div className="ui-empty-sub">Crea tu primera obra para ver asistencia y avances en vivo.</div>
+              <button type="button" className="btn btn-primary" onClick={() => onNavigate('obras')}>
+                Ir a Obra
+              </button>
+            </div>
+          ) : (
+            <div className="site-meters-list">
+              {sitePulse.map((s) => (
+                <button
+                  key={s.obra.id}
+                  type="button"
+                  className="site-meter-row"
+                  onClick={() => onNavigate('obras')}
+                >
+                  <div className="site-meter-top">
+                    <span className="site-meter-name">{s.obra.nombre}</span>
+                    <span className="site-meter-meta num">
+                      {s.present}/{s.assigned} presentes ({s.presencePct}%)
+                      {s.avgProgress !== null ? ` · Avance ${s.avgProgress}%` : ''}
+                    </span>
+                  </div>
+                  <div className="site-meter-track" aria-hidden="true">
+                    <div
+                      className={`site-meter-fill ${s.presencePct === 0 ? 'is-muted' : ''}`}
+                      style={{ width: `${Math.max(s.presencePct, s.present > 0 ? 6 : 0)}%` }}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Focused single priority card — Rule 4: One accent color for what needs attention */}
+        <div className={`hub-hero-priority ${priorityAction.isUrgent ? 'is-urgent' : ''}`}>
+          <div className="hub-priority-top">
+            <span className="hub-eyebrow">{priorityAction.eyebrow}</span>
+            <h3 className="hub-priority-title">{priorityAction.title}</h3>
+            <p className="hub-priority-detail">{priorityAction.detail}</p>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-full ${priorityAction.isUrgent ? 'btn-priority-action' : 'btn-primary'}`}
+            onClick={() => onNavigate(priorityAction.tab)}
+          >
+            <span>{priorityAction.ctaLabel}</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+
+      {/* GROUPED BANDS (Video 1: Rule 3 Group it + Rule 5 Rearrange on tablet/phone) */}
+      <section className="hub-groups-grid" aria-label="Módulos agrupados">
+        <div className="hub-group-card">
+          <div className="hub-group-title">Operación en Obra</div>
+          <div className="hub-group-list">
+            {operationGroup.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.tab}
+                  type="button"
+                  className="hub-list-row"
+                  onClick={() => onNavigate(item.tab)}
+                >
+                  <span className="hub-row-icon">
+                    <Icon size={18} aria-hidden="true" />
                   </span>
-                )}
-              </div>
+                  <span className="hub-row-text">
+                    <span className="hub-row-title">{item.title}</span>
+                    <span className="hub-row-sub num">{item.metric}</span>
+                  </span>
+                  {item.alertCount && item.alertCount > 0 ? (
+                    <span className="sidebar-alert-pill">{item.alertCount}</span>
+                  ) : null}
+                  <ArrowRight size={15} className="hub-row-chevron" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-              <div className="hub-card-body">
-                <h3>{m.title}</h3>
-              </div>
-
-              <div className="hub-card-foot">
-                <span className="num cell-strong">{m.metric}</span>
-                <span className="hub-link">
-                  <ArrowRight size={15} aria-hidden="true" />
-                </span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+        <div className="hub-group-card">
+          <div className="hub-group-title">Personal, Finanzas y Soporte</div>
+          <div className="hub-group-list">
+            {peopleFinanceGroup.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.tab}
+                  type="button"
+                  className="hub-list-row"
+                  onClick={() => onNavigate(item.tab)}
+                >
+                  <span className="hub-row-icon">
+                    <Icon size={18} aria-hidden="true" />
+                  </span>
+                  <span className="hub-row-text">
+                    <span className="hub-row-title">{item.title}</span>
+                    <span className="hub-row-sub num">{item.metric}</span>
+                  </span>
+                  {item.alertCount && item.alertCount > 0 ? (
+                    <span className="sidebar-alert-pill">{item.alertCount}</span>
+                  ) : null}
+                  <ArrowRight size={15} className="hub-row-chevron" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -1158,7 +1357,41 @@ export function RhModuleView({
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={visibleColCount} className="cell-empty">
-                      Sin colaboradores que coincidan con el filtro.
+                      <div className="ui-empty-state">
+                        <div className="ui-empty-title">
+                          {search.trim()
+                            ? `Sin coincidencias para "${search.trim()}"`
+                            : 'Sin colaboradores en esta vista'}
+                        </div>
+                        <div className="ui-empty-sub">
+                          Prueba con otro puesto o cuadrilla, o limpia los filtros activos.
+                        </div>
+                        <div className="search-suggest-chips">
+                          {catalogos.cuadrillas.slice(0, 3).map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              className="search-suggest-chip"
+                              onClick={() => {
+                                setObraFilter('all');
+                                setSearch(c);
+                              }}
+                            >
+                              {c}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            onClick={() => {
+                              setSearch('');
+                              setObraFilter('all');
+                            }}
+                          >
+                            Limpiar filtros
+                          </button>
+                        </div>
+                      </div>
                     </td>
                   </tr>
                 ) : useGroupedPrefilter ? (

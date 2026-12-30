@@ -257,6 +257,14 @@ class _KioscoScreenState extends State<KioscoScreen> {
               onRefresh: provider.refreshLocation,
             ),
 
+          if (!keyboardOpen && !provider.isOnline)
+            BsOfflineBanner(
+              pendingCount: provider.pendingSyncCount,
+              onRetry: () {
+                provider.sincronizarAhora();
+              },
+            ),
+
           if (isPersonalMode) ...[
             Expanded(
               child: Padding(
@@ -391,32 +399,36 @@ class _KioscoScreenState extends State<KioscoScreen> {
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
                 child: filteredWorkers.isEmpty
-                    ? Center(
+                    ? KeyedSubtree(
                         key: const ValueKey('kiosco_empty'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.person_search_outlined,
-                                size: 44,
-                                color: AppTheme.textSecondary,
+                        child: _query.isEmpty
+                            ? BsEmptyState(
+                                icon: Icons.groups_outlined,
+                                title: 'Sin personal en ${obra.nombre}',
+                                subtitle:
+                                    'Aún no hay trabajadores asignados a esta obra. Solicita al Supervisor darlos de alta.',
+                              )
+                            : BsEmptyState(
+                                icon: Icons.person_search_outlined,
+                                title: 'Sin coincidencias para "$_query"',
+                                subtitle:
+                                    'Prueba buscar por otra cuadrilla o puesto, o limpia el filtro.',
+                                suggestions: allWorkers
+                                    .map((w) => w.cuadrilla)
+                                    .where((c) => c.trim().isNotEmpty)
+                                    .toSet()
+                                    .take(3)
+                                    .toList(),
+                                onSuggestionTap: (chip) {
+                                  _searchController.text = chip;
+                                  setState(() => _query = chip);
+                                },
+                                actionLabel: 'Limpiar búsqueda',
+                                onAction: () {
+                                  _searchController.clear();
+                                  setState(() => _query = '');
+                                },
                               ),
-                              const SizedBox(height: 10),
-                              Text(
-                                _query.isEmpty
-                                    ? 'No hay trabajadores cargados para ${obra.nombre}.'
-                                    : 'Sin coincidencias para "$_query".',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       )
                     : showCarouselMode
                         ? KeyedSubtree(

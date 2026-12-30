@@ -788,6 +788,16 @@ void main() {
               ),
             ),
           ),
+          textButtonTheme: TextButtonThemeData(
+            style: (baseTheme.textButtonTheme.style ?? const ButtonStyle())
+                .copyWith(
+              textStyle: WidgetStatePropertyAll(
+                (baseTheme.textButtonTheme.style?.textStyle?.resolve({}) ??
+                        const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))
+                    .copyWith(fontFamily: 'Epilogue'),
+              ),
+            ),
+          ),
         );
 
         await tester.pumpWidget(

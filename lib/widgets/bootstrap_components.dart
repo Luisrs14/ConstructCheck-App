@@ -371,3 +371,137 @@ class ThemeTogglePill extends StatelessWidget {
     );
   }
 }
+
+/// Video 2 State #1 & #6: Actionable empty / no-search-results state
+/// Always explains why it's empty and provides 1 clear next step (plus optional suggestion chips).
+class BsEmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final List<String> suggestions;
+  final ValueChanged<String>? onSuggestionTap;
+
+  const BsEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.onAction,
+    this.suggestions = const [],
+    this.onSuggestionTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppTheme.wellBg,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Icon(icon, size: 26, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            if (suggestions.isNotEmpty && onSuggestionTap != null) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: suggestions
+                    .map(
+                      (chip) => ActionChip(
+                        label: Text(
+                          chip,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        backgroundColor: AppTheme.cardBg,
+                        side: BorderSide(color: AppTheme.borderSubtle),
+                        onPressed: () => onSuggestionTap!(chip),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: onAction,
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Video 2 State #4: Non-blocking Offline Banner that keeps cached data visible
+class BsOfflineBanner extends StatelessWidget {
+  final int pendingCount;
+  final VoidCallback? onRetry;
+
+  const BsOfflineBanner({
+    super.key,
+    this.pendingCount = 0,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = pendingCount > 0
+        ? 'Mostrando datos guardados · $pendingCount pendiente(s) de sincronizar'
+        : 'Mostrando datos guardados localmente · Se sincronizará al volver la red';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: BsAlert(
+        variant: BsVariant.warning,
+        icon: Icons.wifi_off_rounded,
+        title: 'Sin conexión a internet',
+        message: subtitle,
+        trailing: onRetry == null
+            ? null
+            : TextButton(
+                onPressed: onRetry,
+                child: const Text('Reintentar'),
+              ),
+      ),
+    );
+  }
+}
