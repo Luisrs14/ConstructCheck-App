@@ -26,6 +26,7 @@ class _KioscoScreenState extends State<KioscoScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   late final PageController _carouselController;
+  AppProvider? _liveProviderRef;
 
   String _query = '';
   bool _useCarousel = true;
@@ -36,10 +37,16 @@ class _KioscoScreenState extends State<KioscoScreen> {
   void initState() {
     super.initState();
     _carouselController = PageController(viewportFraction: 0.84);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _liveProviderRef = context.read<AppProvider>();
+      _liveProviderRef!.startLiveLocationTracking();
+    });
   }
 
   @override
   void dispose() {
+    _liveProviderRef?.stopLiveLocationTracking();
     _searchController.dispose();
     _carouselController.dispose();
     super.dispose();
@@ -254,6 +261,10 @@ class _KioscoScreenState extends State<KioscoScreen> {
               isRefreshing: provider.isRefreshingLocation,
               locationError: provider.location.error,
               showTestHint: provider.isTestMode,
+              userLat: provider.effectiveLatitud,
+              userLng: provider.effectiveLongitud,
+              isLiveTracking: provider.isLiveLocationActive,
+              showInteractiveMap: true,
               onRefresh: provider.refreshLocation,
             ),
 
@@ -652,141 +663,151 @@ class _WorkerCarouselCard extends StatelessWidget {
                     ? 'Registrar Salida'
                     : 'Registrar Entrada';
 
-    Widget avatar;
-    if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
-      try {
-        final bytes = base64Decode(empleado.fotoBase64!);
-        avatar = CircleAvatar(
-          radius: 42,
-          backgroundColor: AppTheme.bsDark,
-          backgroundImage: MemoryImage(bytes),
-        );
-      } catch (_) {
-        avatar = _initialsAvatar();
-      }
-    } else {
-      avatar = _initialsAvatar();
-    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool compact =
+            constraints.hasBoundedHeight && constraints.maxHeight < 340;
+        final double avatarRadius = compact ? 28 : 40;
+        final double pad = compact ? 14 : 20;
 
-    return TactileScale(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: AppTheme.cardBg,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: AppTheme.borderSubtle),
-          boxShadow: AppTheme.bsShadowSm,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            avatar,
-            const SizedBox(height: 16),
-            Text(
-              empleado.nombre,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
-                color: AppTheme.textPrimary,
-              ),
+        Widget avatar;
+        if (empleado.fotoBase64 != null && empleado.fotoBase64!.isNotEmpty) {
+          try {
+            final bytes = base64Decode(empleado.fotoBase64!);
+            avatar = CircleAvatar(
+              radius: avatarRadius,
+              backgroundColor: AppTheme.bsDark,
+              backgroundImage: MemoryImage(bytes),
+            );
+          } catch (_) {
+            avatar = _initialsAvatar(radius: avatarRadius);
+          }
+        } else {
+          avatar = _initialsAvatar(radius: avatarRadius);
+        }
+
+        return TactileScale(
+          onTap: onTap,
+          child: Container(
+            padding: EdgeInsets.all(pad),
+            decoration: BoxDecoration(
+              color: AppTheme.cardBg,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppTheme.borderSubtle),
+              boxShadow: AppTheme.bsShadowSm,
             ),
-            const SizedBox(height: 4),
-            Text(
-              '${empleado.puesto} · ${empleado.cuadrilla}',
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppTheme.textSecondary,
-              ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                avatar,
+                SizedBox(height: compact ? 8 : 14),
+                Text(
+                  empleado.nombre,
+                  textAlign: TextAlign.center,
+                  maxLines: compact ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 17 : 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${empleado.puesto} · ${empleado.cuadrilla}',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 12 : 13,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                SizedBox(height: compact ? 8 : 12),
+                BsBadge(
+                  text: !hasCheck
+                      ? 'Sin registro hoy'
+                      : '${lastAsistencia!.tipo}${lastAsistencia!.esTiempoExtra ? ' TE' : ''} · ${timeFormat.format(lastAsistencia!.timestamp)}',
+                  variant: !hasCheck
+                      ? BsVariant.secondary
+                      : lastAsistencia!.esTiempoExtra
+                          ? BsVariant.info
+                          : isEntrada
+                              ? BsVariant.success
+                              : BsVariant.warning,
+                  icon: !hasCheck
+                      ? Icons.schedule_rounded
+                      : lastAsistencia!.esTiempoExtra
+                          ? Icons.more_time_rounded
+                          : isEntrada
+                              ? Icons.login_rounded
+                              : Icons.logout_rounded,
+                ),
+                const Spacer(),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: completedRegularShift
+                        ? const Color(0xFF0E7490)
+                        : AppTheme.bsAccent,
+                    foregroundColor: completedRegularShift
+                        ? Colors.white
+                        : AppTheme.bsAccentInk,
+                    minimumSize: Size(double.infinity, compact ? 44 : 50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  onPressed: onTap,
+                  icon: Icon(
+                    completedRegularShift
+                        ? Icons.more_time_rounded
+                        : Icons.face_retouching_natural_rounded,
+                    size: 19,
+                  ),
+                  label: Text(nextAction),
+                ),
+                if (onBindPhone != null) ...[
+                  SizedBox(height: compact ? 2 : 6),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.textSecondary,
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: onBindPhone,
+                    icon: Icon(
+                      empleado.tieneDispositivoVinculado
+                          ? Icons.phonelink_lock_rounded
+                          : Icons.smartphone_rounded,
+                      size: 14,
+                    ),
+                    label: Text(
+                      empleado.tieneDispositivoVinculado
+                          ? 'Celular ya vinculado'
+                          : 'Vincular a este celular',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 14),
-            BsBadge(
-              text: !hasCheck
-                  ? 'Sin registro hoy'
-                  : '${lastAsistencia!.tipo}${lastAsistencia!.esTiempoExtra ? ' TE' : ''} · ${timeFormat.format(lastAsistencia!.timestamp)}',
-              variant: !hasCheck
-                  ? BsVariant.secondary
-                  : lastAsistencia!.esTiempoExtra
-                      ? BsVariant.info
-                      : isEntrada
-                          ? BsVariant.success
-                          : BsVariant.warning,
-              icon: !hasCheck
-                  ? Icons.schedule_rounded
-                  : lastAsistencia!.esTiempoExtra
-                      ? Icons.more_time_rounded
-                      : isEntrada
-                          ? Icons.login_rounded
-                          : Icons.logout_rounded,
-            ),
-            const Spacer(),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: completedRegularShift
-                    ? const Color(0xFF0E7490)
-                    : AppTheme.bsAccent,
-                foregroundColor: completedRegularShift
-                    ? Colors.white
-                    : AppTheme.bsAccentInk,
-                minimumSize: const Size(double.infinity, 50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(13),
-                ),
-              ),
-              onPressed: onTap,
-              icon: Icon(
-                completedRegularShift
-                    ? Icons.more_time_rounded
-                    : Icons.face_retouching_natural_rounded,
-                size: 20,
-              ),
-              label: Text(nextAction),
-            ),
-            if (onBindPhone != null) ...[
-              const SizedBox(height: 6),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.textSecondary,
-                  visualDensity: VisualDensity.compact,
-                ),
-                onPressed: onBindPhone,
-                icon: Icon(
-                  empleado.tieneDispositivoVinculado
-                      ? Icons.phonelink_lock_rounded
-                      : Icons.smartphone_rounded,
-                  size: 15,
-                ),
-                label: Text(
-                  empleado.tieneDispositivoVinculado
-                      ? 'Celular ya vinculado'
-                      : 'Vincular a este celular',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _initialsAvatar() {
+  Widget _initialsAvatar({double radius = 40}) {
     return CircleAvatar(
-      radius: 42,
+      radius: radius,
       backgroundColor: AppTheme.wellBg,
       child: Text(
         empleado.iniciales,
         style: TextStyle(
           color: AppTheme.textPrimary,
           fontWeight: FontWeight.w800,
-          fontSize: 24,
+          fontSize: radius >= 36 ? 24 : 18,
         ),
       ),
     );

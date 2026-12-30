@@ -66,11 +66,17 @@ class _EscanerScreenState extends State<EscanerScreen> {
   DateTime _lastProcessed = DateTime.fromMillisecondsSinceEpoch(0);
   FaceAnalysisResult _analysis = FaceAnalysisResult.empty;
   bool _isSubmitting = false;
+  AppProvider? _liveProviderRef;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _startGuardedFlow());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _liveProviderRef = context.read<AppProvider>();
+      _liveProviderRef!.startLiveLocationTracking();
+      _startGuardedFlow();
+    });
   }
 
   Future<void> _startGuardedFlow() async {
@@ -425,6 +431,7 @@ class _EscanerScreenState extends State<EscanerScreen> {
 
   @override
   void dispose() {
+    _liveProviderRef?.stopLiveLocationTracking();
     _fallbackTimer?.cancel();
     _arrowFadeTimer?.cancel();
     _stopCameraSafely();

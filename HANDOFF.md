@@ -4,12 +4,11 @@
 
 ## Último turno completado
 - **Fecha:** 2026-12-30
-- **Sesión que cierra:** Local (Windows)
-- **Versión vigente (`pubspec.yaml`):** `3.11.0+55` (punto de retorno visual previo en tag `punto-retorno-v3.5.0`)
+- **Sesión que cierra:** Nube (Remote Agent)
+- **Versión vigente (`pubspec.yaml`):** `3.12.0+56` (punto de retorno visual previo en tag `punto-retorno-v3.5.0`)
 - **Qué se hizo en este turno:**
-  - **Badge de Chat solo para mensajes sin leer del otro rol (App y Web):** Se implementó `unreadChatCountForObra` + `markChatRead` (persistido en `SharedPreferences` en App y `localStorage` en Web) de modo que Admin solo ve contador rojo cuando el Supervisor envía mensajes nuevos y viceversa, limpiándose al abrir o responder el chat.
-  - **Toast flotante tipo Windows 11 + Botones `Guardar` y `Deshacer`:** Se sustituyó la barra verde fija en Web por un toast compacto abajo a la derecha (auto-cierre 3.8 s + botón `X` pequeño translúcido), se renombró el botón de nueva línea a **`Guardar`** (App y Web) y se agregó **`Deshacer`** en líneas completadas para revertir y recalcular el % automáticamente.
-  - **Bitácora día a día por línea + Completar solo con evidencia (App y Web):** Cada línea (`SubtareaAvanceModel` / `SubtareaAvance`) guarda su `bitacora` cronológica (avances diarios con foto/nota del Supervisor, comentarios del Admin y solicitudes de terminación); el Admin solo puede pulsar **`Completar`** cuando existe evidencia registrada por el Supervisor.
-  - **Verificación y entrega:** `dart analyze` (0 errores), `flutter test` (32/32), `npm run build` + deploy Hosting (`https://constructcheck-uvm.web.app`), captura verificada en `docs/screenshots/2026-12-30/v3.11.0/` y APK `ConstructCheck-v3.11.0.apk`.
+  - **Rastreo GPS en vivo para Trabajador (`LocationService.watchLocation` + `AppProvider.startLiveLocationTracking`):** Se reemplazó la lectura única al arrancar la app por stream GPS continuo (`distanceFilter: 2 m`) + auto-actualización de respaldo cada 5 s mientras `KioscoScreen` o `EscanerScreen` están abiertos (con conteo de referencias y limpieza en `dispose()` para no gastar batería en otros perfiles).
+  - **Mapa interactivo de geocerca en vivo (`WorkerLiveGeofenceMap` + `GeofenceBanner`):** Integrado en `KioscoScreen` (colapsable y expandible a modal 100 % sólido/opaco): siempre inicia con el **círculo de la geocerca centrado** en el mapa, permite al trabajador arrastrar/hacer zoom libremente sin secuestrar la cámara, muestra un pin diferenciado de persona con etiqueta **`Tú`**, línea conectora de distancia en vivo y botones rápidos para centrar obra, ir a mi ubicación o encuadrar ambos.
+  - **Adaptabilidad y pruebas:** `_WorkerCarouselCard` ahora se adapta con `LayoutBuilder` para evitar overflow en pantallas compactas con el mapa abierto; se agregaron pruebas unitarias/widget de `WorkerLiveGeofenceMap` y `GeofenceBanner`.
 - **Pendiente / Siguiente paso esperado:**
-  - Sin cambios locales sueltos; listo para retomar desde Local o Nube tras `git pull origin main`.
+  - Sin cambios locales sueltos; listo para instalar en celular (`git pull origin main` + `instalar_android.ps1`) o retomar desde Local/Nube.

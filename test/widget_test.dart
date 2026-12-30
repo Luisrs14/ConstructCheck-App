@@ -27,9 +27,11 @@ import 'package:constructcheck/theme/app_theme.dart';
 import 'package:constructcheck/utils/security_sanitizer.dart';
 import 'package:constructcheck/widgets/attendance_status_board.dart';
 import 'package:constructcheck/widgets/aviso_cambio_dialog.dart';
+import 'package:constructcheck/widgets/geofence_banner.dart';
 import 'package:constructcheck/widgets/geofence_diff_preview.dart';
 import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
 import 'package:constructcheck/widgets/obra_validation_widgets.dart';
+import 'package:constructcheck/widgets/worker_live_geofence_map.dart';
 
 void main() {
   test('ObraModel default values match Residencial El Marqués', () {
@@ -1486,6 +1488,71 @@ void main() {
         ],
       );
       expect(withLog.tieneEvidencia, isTrue);
+    },
+  );
+
+  test(
+    'WorkerLiveGeofenceMap helpers format distances and compute zoom scale cleanly',
+    () {
+      expect(formatGeofenceDistance(42.4), '42 m');
+      expect(formatGeofenceDistance(999.0), '999 m');
+      expect(formatGeofenceDistance(1350.0), '1.35 km');
+
+      final zoomSmall = computeGeofenceInitialZoom(50);
+      final zoomLarge = computeGeofenceInitialZoom(500);
+      expect(zoomSmall, greaterThan(zoomLarge));
+      expect(zoomSmall, inInclusiveRange(12.2, 17.5));
+      expect(zoomLarge, inInclusiveRange(12.2, 17.5));
+    },
+  );
+
+  testWidgets(
+    'GeofenceBanner renders live interactive map with user pin ("Tú"), live distance, and collapse toggle',
+    (WidgetTester tester) async {
+      const obra = ObraModel.defaultObra;
+      int refreshCalls = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.cosmicLightTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: GeofenceBanner(
+                obra: obra,
+                distanceMeters: 42.0,
+                isWithinGeofence: true,
+                isSimulated: false,
+                isRefreshing: false,
+                locationError: null,
+                userLat: obra.latitud + 0.00025,
+                userLng: obra.longitud + 0.0002,
+                isLiveTracking: true,
+                showInteractiveMap: true,
+                onRefresh: () => refreshCalls++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Dentro de geocerca permitida'), findsOneWidget);
+      expect(find.text('42 m · En vivo'), findsOneWidget);
+      expect(find.text('Tú'), findsOneWidget);
+      expect(find.byTooltip('Centrar en geocerca'), findsOneWidget);
+      expect(find.byTooltip('Ir a mi ubicación'), findsOneWidget);
+      expect(find.byTooltip('Expandir mapa'), findsOneWidget);
+
+      // Tap manual refresh button inside alert header
+      await tester.tap(find.byTooltip('Actualizar GPS'));
+      await tester.pump();
+      expect(refreshCalls, 1);
+
+      // Collapse and re-expand inline map smoothly
+      await tester.tap(find.byTooltip('Ocultar mapa'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Ver mapa en vivo'), findsOneWidget);
     },
   );
 }

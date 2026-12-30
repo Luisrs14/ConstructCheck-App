@@ -97,6 +97,11 @@ class AppProvider extends ChangeNotifier {
   StreamSubscription<ConfigNotificacionesModel>? _configNotifSub;
   StreamSubscription<List<EventualidadNotaModel>>? _eventNotasSub;
   StreamSubscription<List<SolicitudTiempoExtraModel>>? _tiempoExtraSub;
+  StreamSubscription<LocationSnapshot>? _locationStreamSub;
+  Timer? _locationPollTimer;
+  int _liveLocationListeners = 0;
+  bool _isLiveLocationActive = false;
+  bool _isPreviewSeeded = false;
 
   // -------------------- GETTERS --------------------
 
@@ -108,6 +113,8 @@ class AppProvider extends ChangeNotifier {
   String get themeName => _isDuskTheme ? 'Dusk' : 'Cosmic Light';
   bool get simulateGpsInObra => _isTestMode && _simulateGpsInObra;
   bool get isRefreshingLocation => _isRefreshingLocation;
+  bool get isLiveLocationActive => _isLiveLocationActive;
+  DateTime? get lastLocationUpdatedAt => _location.updatedAt;
   UserRole get currentRole => _currentRole;
   String get currentIdentity => _currentIdentity;
   String get activeObraId => _activeObraId;
@@ -601,14 +608,81 @@ class AppProvider extends ChangeNotifier {
 
   // -------------------- LOCATION / GEOFENCE --------------------
 
-  Future<void> refreshLocation() async {
+  Future<void> refreshLocation({bool silent = false}) async {
+    if (_isRefreshingLocation) return;
     _isRefreshingLocation = true;
-    notifyListeners();
+    if (!silent) notifyListeners();
 
     final snap = await locationService.getCurrentLocation();
-    _location = snap;
+    // Preserve previous valid coordinates during transient silent polling errors
+    if (snap.hasCoordinates || !silent || !_location.hasCoordinates) {
+      _location = snap;
+    }
     _isRefreshingLocation = false;
     notifyListeners();
+  }
+
+  /// Starts live GPS updates (stream + 5s auto-refresh fallback) while a worker
+  /// check-in view is open. Ref-counted so nested screens share one stream.
+  void startLiveLocationTracking() {
+    _liveLocationListeners++;
+    if (_isPreviewSeeded) {
+      if (!_isLiveLocationActive) {
+        _isLiveLocationActive = true;
+        notifyListeners();
+      }
+      return;
+    }
+    if (_liveLocationListeners > 1 && _isLiveLocationActive) return;
+
+    _isLiveLocationActive = true;
+    notifyListeners();
+
+    unawaited(refreshLocation(silent: false));
+
+    _locationStreamSub?.cancel();
+    _locationStreamSub = locationService
+        .watchLocation(distanceFilterMeters: 2)
+        .listen(
+      (snap) {
+        if (!_isLiveLocationActive) return;
+        if (snap.hasCoordinates || !_location.hasCoordinates) {
+          _location = snap;
+          notifyListeners();
+        }
+      },
+      onError: (_) {},
+    );
+
+    _locationPollTimer?.cancel();
+    _locationPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!_isLiveLocationActive || simulateGpsInObra || _isRefreshingLocation) {
+        return;
+      }
+      final updated = _location.updatedAt;
+      final stale = updated == null ||
+          DateTime.now().difference(updated) >= const Duration(seconds: 4);
+      if (stale) {
+        unawaited(refreshLocation(silent: true));
+      }
+    });
+  }
+
+  /// Releases one live GPS tracking reference and stops stream/timer when zero.
+  void stopLiveLocationTracking() {
+    if (_liveLocationListeners > 0) {
+      _liveLocationListeners--;
+    }
+    if (_liveLocationListeners > 0) return;
+
+    _locationStreamSub?.cancel();
+    _locationStreamSub = null;
+    _locationPollTimer?.cancel();
+    _locationPollTimer = null;
+    if (_isLiveLocationActive) {
+      _isLiveLocationActive = false;
+      notifyListeners();
+    }
   }
 
   Future<void> setTestMode(bool enabled) async {
@@ -2429,6 +2503,8 @@ class AppProvider extends ChangeNotifier {
     List<SolicitudCambioModel> solicitudesCambio = const [],
   }) {
     _isInitialized = true;
+    _isPreviewSeeded = true;
+    _isLiveLocationActive = true;
     _isOnline = true;
     _isSyncing = false;
     _isTestMode = false;
@@ -2451,10 +2527,12 @@ class AppProvider extends ChangeNotifier {
     _avancesObra = List<AvanceObraModel>.from(avancesObra);
     _solicitudesCambio = List<SolicitudCambioModel>.from(solicitudesCambio);
     if (_obras.isNotEmpty) {
+      // Slight ~24 m offset inside the geofence so previews show both site & user pin
       _location = LocationSnapshot(
-        latitud: _obras.first.latitud,
-        longitud: _obras.first.longitud,
+        latitud: _obras.first.latitud + 0.00018,
+        longitud: _obras.first.longitud + 0.00014,
         precisionMetros: 6.0,
+        updatedAt: DateTime.now(),
       );
     }
     notifyListeners();
@@ -2462,6 +2540,8 @@ class AppProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _locationStreamSub?.cancel();
+    _locationPollTimer?.cancel();
     _connectivitySub?.cancel();
     _licenseSub?.cancel();
     _obrasSub?.cancel();
