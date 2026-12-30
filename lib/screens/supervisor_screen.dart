@@ -3404,7 +3404,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
             label,
             style: AppType.captionStrong.copyWith(
               fontSize: 13,
-              color: selected ? AppTheme.inkOnDark : AppTheme.textSecondary,
+              color: selected ? Colors.white : AppTheme.textSecondary,
             ),
           ),
           const SizedBox(width: 8),
@@ -3412,7 +3412,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
             decoration: BoxDecoration(
               color: selected
-                  ? AppTheme.inkOnDark.withValues(alpha: 0.16)
+                  ? Colors.white.withValues(alpha: 0.22)
                   : AppTheme.wellBg,
               borderRadius: BorderRadius.circular(999),
             ),
@@ -3420,7 +3420,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
               '$count',
               style: AppType.captionStrong.copyWith(
                 fontSize: 11,
-                color: selected ? AppTheme.inkOnDark : AppTheme.textSecondary,
+                color: selected ? Colors.white : AppTheme.textSecondary,
               ),
             ),
           ),
@@ -3928,7 +3928,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
   }) {
     final rows = buildWorkerDayAttendances(
       empleados: trabajadores,
-      asistencias: provider.asistenciasObraActiva,
+      asistencias: provider.asistencias,
       date: _selectedAttendanceDate,
       resolveObra: provider.getObraById,
       fallbackObra: provider.activeObra,
@@ -4026,6 +4026,7 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
             rows: rows,
             showObraName: false,
             isAdmin: false,
+            shrinkWrap: true,
           ),
 
           if (pendingOvertime.isNotEmpty) ...[

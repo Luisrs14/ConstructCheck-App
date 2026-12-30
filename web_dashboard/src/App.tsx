@@ -32,7 +32,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Sun,
   Truck,
   Users,
@@ -132,11 +131,9 @@ const TAB_TITLE: Record<WebTab, string> = {
 };
 
 export default function App() {
-  const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'closewise'>(() => {
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
     try {
-      const saved = localStorage.getItem('cc_theme_mode');
-      if (saved === 'dark' || saved === 'closewise') return saved;
-      return 'light';
+      return localStorage.getItem('cc_theme_mode') === 'dark' ? 'dark' : 'light';
     } catch {
       return 'light';
     }
@@ -172,8 +169,8 @@ export default function App() {
     }
   }, [themeMode]);
 
-  const selectTheme = (next: 'light' | 'dark' | 'closewise') => {
-    setThemeMode(next);
+  const toggleTheme = () => {
+    setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
   const [obras, setObras] = useState<Obra[]>([]);
@@ -1108,7 +1105,7 @@ export default function App() {
     return (
       <LoginView
         themeMode={themeMode}
-        onSelectTheme={selectTheme}
+        onToggleTheme={toggleTheme}
         onOpenLegal={(page) => {
           setPublicLegalPage(page);
           window.history.pushState({}, '', `/${page}`);
@@ -1749,35 +1746,22 @@ export default function App() {
               )}
             </div>
 
-            <div className="theme-switcher-group" role="group" aria-label="Seleccionar tema visual">
-              <button
-                type="button"
-                className={`theme-switcher-pill ${themeMode === 'light' ? 'active' : ''}`}
-                onClick={() => selectTheme('light')}
-                title="Cosmic Light"
-              >
-                <Sun size={13} aria-hidden="true" />
-                <span>Light</span>
-              </button>
-              <button
-                type="button"
-                className={`theme-switcher-pill ${themeMode === 'dark' ? 'active' : ''}`}
-                onClick={() => selectTheme('dark')}
-                title="Dusk"
-              >
-                <Moon size={13} aria-hidden="true" />
-                <span>Dusk</span>
-              </button>
-              <button
-                type="button"
-                className={`theme-switcher-pill ${themeMode === 'closewise' ? 'active' : ''}`}
-                onClick={() => selectTheme('closewise')}
-                title="Closewise (Hallmark)"
-              >
-                <Sparkles size={13} aria-hidden="true" />
-                <span>Closewise</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={toggleTheme}
+              aria-label="Cambiar tema visual"
+            >
+              {themeMode === 'dark' ? (
+                <>
+                  <Moon size={14} aria-hidden="true" /> Dusk
+                </>
+              ) : (
+                <>
+                  <Sun size={14} aria-hidden="true" /> Cosmic Light
+                </>
+              )}
+            </button>
           </div>
         </header>
 

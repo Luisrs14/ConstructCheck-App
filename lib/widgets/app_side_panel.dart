@@ -443,32 +443,17 @@ class AppSidePanel extends StatelessWidget {
                   const _SectionLabel(label: 'TEMA'),
                   const SizedBox(height: 8),
                   SmoothSegmentedControl(
-                    height: 44,
-                    selectedIndex: switch (provider.themeMode) {
-                      AppThemeMode.cosmicLight => 0,
-                      AppThemeMode.dusk => 1,
-                      AppThemeMode.closewise => 2,
-                    },
-                    onChanged: (idx) {
-                      final next = switch (idx) {
-                        0 => AppThemeMode.cosmicLight,
-                        1 => AppThemeMode.dusk,
-                        _ => AppThemeMode.closewise,
-                      };
-                      provider.setThemeMode(next);
-                    },
+                    height: 42,
+                    selectedIndex: isDusk ? 1 : 0,
+                    onChanged: (idx) => provider.setDuskTheme(idx == 1),
                     items: const [
                       SmoothSegmentItem(
-                        label: 'Light',
+                        label: 'Cosmic Light',
                         icon: Icons.light_mode_outlined,
                       ),
                       SmoothSegmentItem(
                         label: 'Dusk',
                         icon: Icons.dark_mode_outlined,
-                      ),
-                      SmoothSegmentItem(
-                        label: 'Closewise',
-                        icon: Icons.auto_awesome_outlined,
                       ),
                     ],
                   ),
@@ -713,7 +698,7 @@ class AppSidePanel extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'ConstructCheck v3.7.0 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
+                    'ConstructCheck v3.7.1 · ${provider.isTestMode ? 'Prueba' : 'Producción'}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,

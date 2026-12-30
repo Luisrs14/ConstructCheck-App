@@ -117,11 +117,13 @@ class _ConstructCheckAppState extends State<ConstructCheckApp>
       value: widget.appProvider,
       child: Consumer<AppProvider>(
         builder: (context, provider, _) {
-          AppTheme.setMode(provider.themeMode);
+          AppTheme.setDusk(provider.isDuskTheme);
           return MaterialApp.router(
             title: 'ConstructCheck',
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.themeFor(provider.themeMode),
+            theme: provider.isDuskTheme
+                ? AppTheme.duskTheme
+                : AppTheme.cosmicLightTheme,
             themeAnimationDuration: const Duration(milliseconds: 280),
             themeAnimationCurve: Curves.easeOutCubic,
             routerConfig: _router,

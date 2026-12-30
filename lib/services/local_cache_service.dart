@@ -15,7 +15,6 @@ class LocalCacheService {
   static const String _keySimulateGps = 'cc_simulate_gps';
   static const String _keyDemoPasswords = 'cc_demo_passwords';
   static const String _keyThemeDusk = 'cc_theme_dusk';
-  static const String _keyThemeMode = 'cc_theme_mode';
   static const String _keyTestMode = 'cc_test_mode';
   static const String _keyDeviceId = 'cc_device_installation_id';
   static const String _keyLinkedEmpleadoId = 'cc_linked_empleado_id';
@@ -154,17 +153,6 @@ class LocalCacheService {
   Future<void> saveIsDuskTheme(bool isDusk) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyThemeDusk, isDusk);
-  }
-
-  Future<String?> loadThemeModeKey() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyThemeMode);
-  }
-
-  Future<void> saveThemeModeKey(String modeKey) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyThemeMode, modeKey);
-    await prefs.setBool(_keyThemeDusk, modeKey != 'light');
   }
 
   /// Defaults to `false` (Production Mode). Users can toggle Test Mode inside the Side Panel.

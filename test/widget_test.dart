@@ -1210,7 +1210,7 @@ void main() {
   );
 
   test(
-    'AppTheme tri-mode system (Cosmic Light, Dusk, Closewise) enforces 8pt spacing, 4-level type scale, zero drop shadows, and 100% opaque modal/card surfaces',
+    'AppTheme 6-step system enforces 8pt spacing, 4-level type scale, zero drop shadows, and 100% opaque modal/card surfaces',
     () {
       expect(AppSpace.s8, 8.0);
       expect(AppSpace.s16, 16.0);
@@ -1218,17 +1218,8 @@ void main() {
       expect(AppSpace.s32, 32.0);
       expect(AppSpace.s48, 48.0);
 
-      expect(
-        AppThemeMode.fromStorageKey('closewise'),
-        AppThemeMode.closewise,
-      );
-      expect(
-        AppThemeMode.fromStorageKey(null, legacyDusk: true),
-        AppThemeMode.dusk,
-      );
-
-      for (final mode in AppThemeMode.values) {
-        AppTheme.setMode(mode);
+      for (final dusk in [false, true]) {
+        AppTheme.setDusk(dusk);
         expect(AppTheme.bsShadowSm, isEmpty);
         expect(AppTheme.bsShadowHero, isEmpty);
         // Modals and cards must ALWAYS be 100% opaque (alpha == 1.0)
@@ -1239,17 +1230,86 @@ void main() {
         expect(AppType.body.fontSize, 14);
         expect(AppType.caption.fontSize, 12);
       }
+      AppTheme.setDusk(false);
+    },
+  );
 
-      // Closewise (Hallmark Dusk) periwinkle + apricot signals & dark ink on accent
-      AppTheme.setMode(AppThemeMode.closewise);
-      expect(AppTheme.isClosewise, isTrue);
-      expect(AppTheme.isDusk, isTrue);
-      expect(AppTheme.bsAccent, const Color(0xFFA5A8F6));
-      expect(AppTheme.bsWarning, const Color(0xFFEBB98A));
-      expect(AppTheme.inkOnDark, const Color(0xFF141528));
-      expect(AppTheme.closewiseTheme.brightness, Brightness.dark);
+  testWidgets(
+    'AttendanceStatusBoard renders cleanly inside SingleChildScrollView (Supervisor Asistencias) with read-only detail modal',
+    (WidgetTester tester) async {
+      final today = DateTime(2026, 12, 30);
+      final obra = ObraModel.defaultObra;
+      final emp = EmpleadoModel(
+        id: 'emp_sup_1',
+        nombre: 'Roberto Morales',
+        puesto: 'Oficial Albañil',
+        cuadrilla: 'Cuadrilla A',
+        obraId: obra.id,
+        activo: true,
+        perfilFacialRegistrado: true,
+      );
+      final entry = AsistenciaModel(
+        id: 'att_sup_1',
+        empleadoId: emp.id,
+        empleadoNombre: emp.nombre,
+        obraId: obra.id,
+        tipo: 'ENTRADA',
+        timestamp: DateTime(2026, 12, 30, 8, 2),
+        latitud: obra.latitud,
+        longitud: obra.longitud,
+        distanciaMetros: 8.0,
+        confianzaFacial: 98.0,
+        estadoSync: 'SINCRONIZADO',
+      );
 
-      AppTheme.setMode(AppThemeMode.cosmicLight);
+      final rows = buildWorkerDayAttendances(
+        empleados: [emp],
+        asistencias: [entry],
+        date: today,
+        resolveObra: (_) => obra,
+        fallbackObra: obra,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.cosmicLightTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('Presentes hoy: 1 de 1'),
+                  ),
+                  AttendanceStatusBoard(
+                    selectedDate: today,
+                    onDateChanged: (_) {},
+                    rows: rows,
+                    showObraName: false,
+                    isAdmin: false,
+                    shrinkWrap: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Roberto Morales'), findsOneWidget);
+      expect(find.text('1 A tiempo'), findsOneWidget);
+      expect(find.text('08:02 · A tiempo'), findsOneWidget);
+      expect(find.text('Sin salida'), findsOneWidget);
+
+      // Tapping worker card opens read-only detail sheet without Admin edit/delete controls
+      await tester.tap(find.text('Roberto Morales'));
+      await tester.pumpAndSettle();
+      expect(find.text('ENTRADA · 08:02'), findsOneWidget);
+      expect(find.byTooltip('Editar'), findsNothing);
+      expect(find.byTooltip('Eliminar'), findsNothing);
     },
   );
 }

@@ -1930,7 +1930,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
             label,
             style: AppType.captionStrong.copyWith(
               fontSize: 13,
-              color: selected ? AppTheme.inkOnDark : AppTheme.textSecondary,
+              color: selected ? Colors.white : AppTheme.textSecondary,
             ),
           ),
           const SizedBox(width: 8),
@@ -1938,7 +1938,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
             decoration: BoxDecoration(
               color: selected
-                  ? AppTheme.inkOnDark.withValues(alpha: 0.16)
+                  ? Colors.white.withValues(alpha: 0.22)
                   : AppTheme.wellBg,
               borderRadius: BorderRadius.circular(999),
             ),
@@ -1946,7 +1946,7 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
               '$count',
               style: AppType.captionStrong.copyWith(
                 fontSize: 11,
-                color: selected ? AppTheme.inkOnDark : AppTheme.textSecondary,
+                color: selected ? Colors.white : AppTheme.textSecondary,
               ),
             ),
           ),

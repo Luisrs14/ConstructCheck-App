@@ -174,6 +174,7 @@ class AttendanceStatusBoard extends StatelessWidget {
   final List<WorkerDayAttendance> rows;
   final bool showObraName;
   final bool isAdmin;
+  final bool shrinkWrap;
   final ValueChanged<AsistenciaModel>? onEditRecord;
   final ValueChanged<AsistenciaModel>? onDeleteRecord;
   final void Function(AsistenciaModel record, bool approve)? onResolveAuditoria;
@@ -185,6 +186,7 @@ class AttendanceStatusBoard extends StatelessWidget {
     required this.rows,
     this.showObraName = false,
     this.isAdmin = false,
+    this.shrinkWrap = false,
     this.onEditRecord,
     this.onDeleteRecord,
     this.onResolveAuditoria,
@@ -203,11 +205,11 @@ class AttendanceStatusBoard extends StatelessWidget {
     if (picked != null) onDateChanged(picked);
   }
 
-  void _openAdminRecordSheet(
+  void _openRecordDetailSheet(
     BuildContext context,
     WorkerDayAttendance row,
   ) {
-    if (!isAdmin || row.allRecordsToday.isEmpty) return;
+    if (row.allRecordsToday.isEmpty) return;
     final timeFmt = DateFormat('HH:mm');
     showModalBottomSheet<void>(
       context: context,
@@ -274,7 +276,7 @@ class AttendanceStatusBoard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (onEditRecord != null)
+                            if (isAdmin && onEditRecord != null)
                               IconButton(
                                 tooltip: 'Editar',
                                 visualDensity: VisualDensity.compact,
@@ -288,7 +290,7 @@ class AttendanceStatusBoard extends StatelessWidget {
                                   onEditRecord!(rec);
                                 },
                               ),
-                            if (onDeleteRecord != null)
+                            if (isAdmin && onDeleteRecord != null)
                               IconButton(
                                 tooltip: 'Eliminar',
                                 visualDensity: VisualDensity.compact,
@@ -336,7 +338,8 @@ class AttendanceStatusBoard extends StatelessWidget {
                               ),
                             ],
                           ),
-                          if (rec.pendienteAuditoria &&
+                          if (isAdmin &&
+                              rec.pendienteAuditoria &&
                               onResolveAuditoria != null) ...[
                             const SizedBox(height: 8),
                             Row(
@@ -409,134 +412,150 @@ class AttendanceStatusBoard extends StatelessWidget {
       }
     }
 
-    return Column(
-      children: [
-        // Date stepper
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppTheme.cardBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.borderSubtle),
-            ),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Día anterior',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => onDateChanged(
-                    selectedDate.subtract(const Duration(days: 1)),
-                  ),
-                  icon: Icon(
-                    Icons.chevron_left_rounded,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => _pickDate(context),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.calendar_today_outlined,
-                          size: 15,
-                          color: AppTheme.bsAccent,
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          dateLabel,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Día siguiente',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: isToday
-                      ? null
-                      : () => onDateChanged(
-                            selectedDate.add(const Duration(days: 1)),
-                          ),
-                  icon: Icon(
-                    Icons.chevron_right_rounded,
-                    color: isToday
-                        ? AppTheme.textSecondary.withValues(alpha: 0.35)
-                        : AppTheme.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool useShrinkWrap = shrinkWrap || !constraints.hasBoundedHeight;
 
-        // Traffic-light summary bar
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Row(
-            children: [
-              _LegendCountChip(
-                color: AppTheme.bsSuccess,
-                bg: AppTheme.bsSuccessSoft,
-                label: 'A tiempo',
-                count: onTimeCount,
-              ),
-              const SizedBox(width: 8),
-              _LegendCountChip(
-                color: AppTheme.bsWarning,
-                bg: AppTheme.bsWarningSoft,
-                label: 'Tarde',
-                count: lateCount,
-              ),
-              const SizedBox(width: 8),
-              _LegendCountChip(
-                color: AppTheme.bsDanger,
-                bg: AppTheme.bsDangerSoft,
-                label: 'Sin registro',
-                count: missingCount,
-              ),
-            ],
-          ),
-        ),
-
-        // Worker list grouped by name
-        Expanded(
-          child: rows.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'No hay trabajadores para mostrar.',
-                      style: TextStyle(color: AppTheme.textSecondary),
-                    ),
+        final Widget listSection = rows.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'No hay trabajadores para mostrar.',
+                    style: TextStyle(color: AppTheme.textSecondary),
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final row = rows[index];
-                    return _WorkerAttendanceCard(
-                      row: row,
-                      showObraName: showObraName,
-                      isAdmin: isAdmin,
-                      onTap: isAdmin && row.allRecordsToday.isNotEmpty
-                          ? () => _openAdminRecordSheet(context, row)
-                          : null,
-                    );
-                  },
                 ),
-        ),
-      ],
+              )
+            : ListView.separated(
+                shrinkWrap: useShrinkWrap,
+                physics: useShrinkWrap
+                    ? const NeverScrollableScrollPhysics()
+                    : null,
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  2,
+                  16,
+                  useShrinkWrap ? 8 : 24,
+                ),
+                itemCount: rows.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  return _WorkerAttendanceCard(
+                    row: row,
+                    showObraName: showObraName,
+                    isAdmin: isAdmin,
+                    onTap: row.allRecordsToday.isNotEmpty
+                        ? () => _openRecordDetailSheet(context, row)
+                        : null,
+                  );
+                },
+              );
+
+        return Column(
+          mainAxisSize: useShrinkWrap ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            // Date stepper
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.cardBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Día anterior',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onDateChanged(
+                        selectedDate.subtract(const Duration(days: 1)),
+                      ),
+                      icon: Icon(
+                        Icons.chevron_left_rounded,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _pickDate(context),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.calendar_today_outlined,
+                              size: 15,
+                              color: AppTheme.bsAccent,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              dateLabel,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Día siguiente',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: isToday
+                          ? null
+                          : () => onDateChanged(
+                                selectedDate.add(const Duration(days: 1)),
+                              ),
+                      icon: Icon(
+                        Icons.chevron_right_rounded,
+                        color: isToday
+                            ? AppTheme.textSecondary.withValues(alpha: 0.35)
+                            : AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Traffic-light summary bar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: [
+                  _LegendCountChip(
+                    color: AppTheme.bsSuccess,
+                    bg: AppTheme.bsSuccessSoft,
+                    label: 'A tiempo',
+                    count: onTimeCount,
+                  ),
+                  const SizedBox(width: 8),
+                  _LegendCountChip(
+                    color: AppTheme.bsWarning,
+                    bg: AppTheme.bsWarningSoft,
+                    label: 'Tarde',
+                    count: lateCount,
+                  ),
+                  const SizedBox(width: 8),
+                  _LegendCountChip(
+                    color: AppTheme.bsDanger,
+                    bg: AppTheme.bsDangerSoft,
+                    label: 'Sin registro',
+                    count: missingCount,
+                  ),
+                ],
+              ),
+            ),
+
+            // Worker list grouped by name
+            if (useShrinkWrap) listSection else Expanded(child: listSection),
+          ],
+        );
+      },
     );
   }
 }
