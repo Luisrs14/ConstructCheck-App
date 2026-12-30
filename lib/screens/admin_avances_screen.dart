@@ -821,7 +821,23 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Nueva meta / avance',
+            tooltip: 'Chat con Supervisor',
+            icon: Badge(
+              backgroundColor: const Color(0xFFDC2626),
+              textColor: Colors.white,
+              isLabelVisible: mensajes.isNotEmpty,
+              label: Text('${mensajes.length}'),
+              child: const Icon(Icons.forum_outlined),
+            ),
+            onPressed: () => showObraChatSheet(
+              context: context,
+              obra: currentObra,
+              isAdmin: true,
+              onOpenPhoto: _openPhotoLightbox,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Nueva tarea',
             icon: const Icon(Icons.add_circle_outline_rounded),
             onPressed: () => _openNewAvanceSheet(context, currentObra),
           ),
@@ -1038,56 +1054,21 @@ class _AdminAvancesScreenState extends State<AdminAvancesScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.bsDark,
-                            foregroundColor: AppTheme.inkOnDark,
-                            minimumSize: const Size(0, 42),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          onPressed: () =>
-                              _openNewAvanceSheet(context, currentObra),
-                          icon: const Icon(Icons.add_rounded, size: 18),
-                          label: const Text(
-                            'Nueva tarea',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.bsDark,
+                      foregroundColor: AppTheme.inkOnDark,
+                      minimumSize: const Size(double.infinity, 42),
+                    ),
+                    onPressed: () => _openNewAvanceSheet(context, currentObra),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text(
+                      'Nueva tarea',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 42),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(color: AppTheme.bsAccent),
-                            foregroundColor: AppTheme.bsAccent,
-                          ),
-                          onPressed: () => showObraChatSheet(
-                            context: context,
-                            obra: currentObra,
-                            isAdmin: true,
-                            onOpenPhoto: _openPhotoLightbox,
-                          ),
-                          icon: const Icon(Icons.forum_outlined, size: 17),
-                          label: Text(
-                            mensajes.isEmpty
-                                ? 'Chat'
-                                : 'Chat (${mensajes.length})',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),

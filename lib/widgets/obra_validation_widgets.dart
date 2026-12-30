@@ -312,6 +312,12 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
               TextField(
                 controller: titleCtrl,
                 textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) {
+                  if (titleCtrl.text.trim().isNotEmpty) {
+                    Navigator.of(ctx).pop(true);
+                  }
+                },
                 decoration: const InputDecoration(
                   labelText: 'Descripción de la subtarea',
                   hintText: 'Ej. Armado de varilla y estribos',
@@ -350,12 +356,13 @@ class _ObraMetaCollapsibleCardState extends State<ObraMetaCollapsibleCard> {
               onPressed: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancelar'),
             ),
-            FilledButton(
+            FilledButton.icon(
               onPressed: () {
                 if (titleCtrl.text.trim().isEmpty) return;
                 Navigator.of(ctx).pop(true);
               },
-              child: const Text('Agregar'),
+              icon: const Icon(Icons.keyboard_return_rounded, size: 16),
+              label: const Text('Enviar'),
             ),
           ],
         ),

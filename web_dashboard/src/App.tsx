@@ -26,6 +26,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -238,6 +239,8 @@ export default function App() {
   const [obras, setObras] = useState<Obra[]>([]);
   const [selectedObraId, setSelectedObraId] = useState<string>('obra_01');
   const [obraSubTab, setObraSubTab] = useState<'avances' | 'geocerca'>('avances');
+  const [obraChatOpen, setObraChatOpen] = useState(false);
+  const [obraChatCount, setObraChatCount] = useState(0);
   const [empleados, setEmpleados] = useState<Empleado[]>([]);
   const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
   const [tickets, setTickets] = useState<DevTicket[]>([]);
@@ -1557,6 +1560,24 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
+            {(activeTab === 'obras' || activeTab === 'avances') && (
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={() => {
+                  setObraSubTab('avances');
+                  setObraChatOpen(true);
+                }}
+                aria-label="Abrir chat con Supervisor"
+                title="Chat con Supervisor"
+              >
+                <MessageSquare size={14} aria-hidden="true" />
+                <span>Chat</span>
+                {obraChatCount > 0 && (
+                  <span className="alerts-bell-count">{obraChatCount}</span>
+                )}
+              </button>
+            )}
             <div className="alerts-popover-wrap" ref={alertsWrapRef}>
               <button
                 type="button"
@@ -2019,7 +2040,7 @@ export default function App() {
                       className={`preset-tab ${obraSubTab === 'avances' ? 'active' : ''}`}
                       onClick={() => setObraSubTab('avances')}
                     >
-                      Metas, Galería y Chat
+                      Tareas y Galería
                     </button>
                     <button
                       type="button"
@@ -2038,6 +2059,9 @@ export default function App() {
                   obras={obras}
                   selectedObraId={selectedObraId}
                   missingPermission={modulesPermissionMissing}
+                  chatDrawerOpen={obraChatOpen}
+                  onChatDrawerOpenChange={setObraChatOpen}
+                  onChatCountChange={setObraChatCount}
                 />
               ) : (
                 <ObrasGeofenceView

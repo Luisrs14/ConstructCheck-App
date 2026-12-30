@@ -1530,6 +1530,27 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                 ),
               ),
             ),
+          if (_activeSection == 1)
+            IconButton(
+              tooltip: 'Chat con Administrador',
+              onPressed: () => showObraChatSheet(
+                context: context,
+                obra: obra,
+                isAdmin: false,
+                onOpenPhoto: _openPhotoLightbox,
+              ),
+              icon: Badge(
+                backgroundColor: const Color(0xFFDC2626),
+                textColor: Colors.white,
+                isLabelVisible: provider.mensajesObra
+                    .where((m) => m.obraId == obra.id)
+                    .isNotEmpty,
+                label: Text(
+                  '${provider.mensajesObra.where((m) => m.obraId == obra.id).length}',
+                ),
+                child: const Icon(Icons.forum_outlined),
+              ),
+            ),
           IconButton(
             tooltip: 'Sincronizar',
             onPressed: provider.isSyncing ? null : _sincronizarManual,
@@ -2217,56 +2238,22 @@ class _SupervisorScreenState extends State<SupervisorScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.bsDark,
-                          foregroundColor: AppTheme.inkOnDark,
-                          minimumSize: const Size(0, 42),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        onPressed: () => showObraChatSheet(
-                          context: context,
-                          obra: approvedObra,
-                          isAdmin: false,
-                          onOpenPhoto: _openPhotoLightbox,
-                        ),
-                        icon: const Icon(Icons.forum_outlined, size: 17),
-                        label: Text(
-                          mensajes.isEmpty
-                              ? 'Chat Admin'
-                              : 'Chat (${mensajes.length})',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 42),
+                    side: BorderSide(color: AppTheme.bsAccent),
+                    foregroundColor: AppTheme.bsAccent,
+                  ),
+                  onPressed: () =>
+                      _openSolicitarPresupuestoSheet(approvedObra),
+                  icon: const Icon(Icons.request_quote_outlined, size: 17),
+                  label: const Text(
+                    'Solicitar presupuesto',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 42),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          side: BorderSide(color: AppTheme.bsAccent),
-                          foregroundColor: AppTheme.bsAccent,
-                        ),
-                        onPressed: () =>
-                            _openSolicitarPresupuestoSheet(approvedObra),
-                        icon: const Icon(Icons.request_quote_outlined, size: 17),
-                        label: const Text(
-                          'Presupuesto',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),

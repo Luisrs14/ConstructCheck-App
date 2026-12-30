@@ -155,6 +155,8 @@ rules_version = '2';
 //    - fotoBase64: string (optional, <= 750000)
 //    - estado: string (optional, 'pendiente' | 'en_curso' | 'completado')
 //    - fecha: timestamp | ISO string (required)
+//    - fechaLimite: timestamp | ISO string (optional)
+//    - subtareas: list (optional, <= 100)
 //    - id: string (optional, <= 100)
 //
 // 8. Collection: dev_tickets/{ticketId}
@@ -742,7 +744,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
           'id', 'companyId', 'obraId', 'titulo', 'fasePlaneacion', 'periodo',
           'porcentajeReal', 'porcentajePlaneado', 'descripcion',
-          'reportadoPor', 'fotoBase64', 'estado', 'fecha'
+          'reportadoPor', 'fotoBase64', 'estado', 'fecha',
+          'fechaLimite', 'subtareas'
         ])
         && hasRequiredFields(data, [
           'obraId', 'titulo', 'fasePlaneacion', 'periodo',
@@ -762,7 +765,11 @@ service cloud.firestore {
         && (isNullOrAbsent(data, 'estado')
             || (data.estado is string
                 && data.estado in ['pendiente', 'en_curso', 'completado']))
-        && isValidDateField(data, 'fecha');
+        && isValidDateField(data, 'fecha')
+        && (isNullOrAbsent(data, 'fechaLimite')
+            || isValidDateField(data, 'fechaLimite'))
+        && (isNullOrAbsent(data, 'subtareas')
+            || (data.subtareas is list && data.subtareas.size() <= 100));
     }
 
     function isValidDevTicket(data) {
@@ -1282,7 +1289,7 @@ service cloud.firestore {
         && (
           isAdminOrDev()
           || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'estado', 'porcentajeReal', 'descripcion', 'fotoBase64'
+            'estado', 'porcentajeReal', 'descripcion', 'fotoBase64', 'subtareas'
           ])
         );
       allow delete: if isAdminOrDev() && belongsToUserCompany(resource.data);

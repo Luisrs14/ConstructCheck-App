@@ -22,6 +22,7 @@ import {
   ChevronUp,
   ClipboardCopy,
   Clock,
+  CornerDownLeft,
   Database,
   Eye,
   FolderKanban,
@@ -3936,6 +3937,9 @@ interface AvancesModuleProps {
   obras: Obra[];
   selectedObraId?: string;
   missingPermission: boolean;
+  chatDrawerOpen?: boolean;
+  onChatDrawerOpenChange?: (open: boolean) => void;
+  onChatCountChange?: (count: number) => void;
 }
 
 export function AvancesModuleView({
@@ -3944,18 +3948,38 @@ export function AvancesModuleView({
   obras,
   selectedObraId,
   missingPermission,
+  chatDrawerOpen: controlledChatOpen,
+  onChatDrawerOpenChange,
+  onChatCountChange,
 }: AvancesModuleProps) {
   const [estadoFilter, setEstadoFilter] = useState<'ALL' | EstadoMetaObra>('ALL');
   const [obraFilter, setObraFilter] = useState(selectedObraId ?? 'ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [localChatOpen, setLocalChatOpen] = useState(false);
+  const chatDrawerOpen = controlledChatOpen ?? localChatOpen;
+  const setChatDrawerOpen = (open: boolean) => {
+    setLocalChatOpen(open);
+    onChatDrawerOpenChange?.(open);
+  };
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 820 : true,
+  );
+  // Desktop starts EXPANDED (toggledIds tracks collapsed cards); mobile starts COLLAPSED (toggledIds tracks expanded cards)
+  const [toggledIds, setToggledIds] = useState<Record<string, boolean>>({});
   const [busySubKey, setBusySubKey] = useState<string | null>(null);
+  const [addingLineId, setAddingLineId] = useState<string | null>(null);
+  const [lineErrors, setLineErrors] = useState<Record<string, string | null>>({});
   const [newLineDrafts, setNewLineDrafts] = useState<
     Record<string, { titulo: string; fechaLimite: string }>
   >({});
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 820);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const defaultDeadlineStr = (offsetDays = 3) => {
     const d = new Date(Date.now() + offsetDays * 86400000);
@@ -4032,6 +4056,10 @@ export function AvancesModuleView({
     () => mensajesObra.filter((m) => m.obraId === activeChatObraId),
     [mensajesObra, activeChatObraId],
   );
+
+  useEffect(() => {
+    onChatCountChange?.(chatMessagesForObra.length);
+  }, [chatMessagesForObra.length, onChatCountChange]);
 
   const siteAvances = useMemo(() => {
     const targetObra = selectedObraId ?? obraFilter;
@@ -4209,9 +4237,18 @@ export function AvancesModuleView({
 
   const handleAddInlineSubtarea = async (avance: AvanceObra, e: FormEvent) => {
     e.preventDefault();
+    if (addingLineId === avance.id) return;
     const draft = newLineDrafts[avance.id];
     const cleanTitle = sanitizeText(draft?.titulo ?? '', 140);
-    if (!cleanTitle) return;
+    if (!cleanTitle) {
+      setLineErrors((prev) => ({
+        ...prev,
+        [avance.id]: 'Escribe el nombre de la línea de validación antes de enviar.',
+      }));
+      return;
+    }
+    setAddingLineId(avance.id);
+    setLineErrors((prev) => ({ ...prev, [avance.id]: null }));
     const deadline = draft?.fechaLimite
       ? new Date(`${draft.fechaLimite}T18:00:00`)
       : new Date(Date.now() + 3 * 86400000);
@@ -4239,8 +4276,16 @@ export function AvancesModuleView({
         ...prev,
         [avance.id]: { titulo: '', fechaLimite: defaultDeadlineStr(3) },
       }));
-    } catch {
-      setFeedback('No se pudo añadir la línea de validación.');
+      setFeedback(`Línea "${cleanTitle}" agregada a ${avance.titulo}.`);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.toLowerCase().includes('permission')
+          ? 'Permiso denegado en Firestore. Verifica que las reglas estén actualizadas.'
+          : 'No se pudo guardar la línea de validación. Intenta de nuevo.';
+      setLineErrors((prev) => ({ ...prev, [avance.id]: msg }));
+      setFeedback(msg);
+    } finally {
+      setAddingLineId(null);
     }
   };
 
@@ -4312,7 +4357,7 @@ export function AvancesModuleView({
   };
 
   const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    setToggledIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
@@ -4364,14 +4409,16 @@ export function AvancesModuleView({
           </div>
 
           <div className="action-group">
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => setChatDrawerOpen(true)}
-            >
-              <MessageSquare size={15} aria-hidden="true" />
-              Chat ({chatMessagesForObra.length})
-            </button>
+            {onChatDrawerOpenChange === undefined && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setChatDrawerOpen(true)}
+              >
+                <MessageSquare size={15} aria-hidden="true" />
+                Chat ({chatMessagesForObra.length})
+              </button>
+            )}
             <button type="button" className="btn btn-primary" onClick={() => setDrawerOpen(true)}>
               <Plus size={15} aria-hidden="true" /> Nueva Tarea
             </button>
@@ -4399,7 +4446,9 @@ export function AvancesModuleView({
             const estado = auto ? auto.estado : (a.estado ?? 'pendiente');
             const inReviewCount = subs.filter((s) => s.estado === 'evidencia_enviada').length;
             const validatedCount = subs.filter((s) => s.estado === 'validada').length;
-            const isExpanded = Boolean(expandedIds[a.id]);
+            const isExpanded = isDesktop
+              ? !toggledIds[a.id]
+              : Boolean(toggledIds[a.id]);
             const draftLine = newLineDrafts[a.id] ?? {
               titulo: '',
               fechaLimite: defaultDeadlineStr(3),
@@ -4571,26 +4620,29 @@ export function AvancesModuleView({
                       </div>
                     )}
 
-                    {/* Quick Add Line Form for Admin */}
+                    {/* Quick Add Line Form for Admin with explicit Send/Enter button */}
                     <form
                       className="subtarea-add-inline"
                       onSubmit={(e) => void handleAddInlineSubtarea(a, e)}
                     >
                       <input
                         className="input"
-                        placeholder="Añadir nueva línea de validación..."
+                        placeholder="Escribir nueva línea de validación..."
                         value={draftLine.titulo}
-                        onChange={(e) =>
+                        disabled={addingLineId === a.id}
+                        onChange={(e) => {
+                          setLineErrors((prev) => ({ ...prev, [a.id]: null }));
                           setNewLineDrafts((prev) => ({
                             ...prev,
                             [a.id]: { ...draftLine, titulo: e.target.value },
-                          }))
-                        }
+                          }));
+                        }}
                       />
                       <input
                         type="date"
                         className="input input-auto"
                         aria-label="Fecha límite de la línea"
+                        disabled={addingLineId === a.id}
                         value={draftLine.fechaLimite}
                         onChange={(e) =>
                           setNewLineDrafts((prev) => ({
@@ -4601,12 +4653,19 @@ export function AvancesModuleView({
                       />
                       <button
                         type="submit"
-                        className="btn btn-outline"
-                        disabled={!draftLine.titulo.trim()}
+                        className="btn btn-primary"
+                        disabled={!draftLine.titulo.trim() || addingLineId === a.id}
+                        title="Agregar línea (Enter)"
                       >
-                        <Plus size={14} aria-hidden="true" /> Línea
+                        <CornerDownLeft size={14} aria-hidden="true" />
+                        {addingLineId === a.id ? 'Guardando…' : 'Enviar'}
                       </button>
                     </form>
+                    {lineErrors[a.id] && (
+                      <div className="field-error-hint" role="alert">
+                        {lineErrors[a.id]}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
