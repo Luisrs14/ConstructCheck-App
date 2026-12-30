@@ -244,10 +244,13 @@ class AppRouter {
         GoRoute(
           path: '/admin/avances',
           name: 'admin_avances',
-          pageBuilder: (context, state) => _smoothPage(
-            state: state,
-            child: const AdminAvancesScreen(),
-          ),
+          pageBuilder: (context, state) {
+            final obraId = state.uri.queryParameters['obraId'];
+            return _smoothPage(
+              state: state,
+              child: AdminAvancesScreen(initialObraId: obraId),
+            );
+          },
         ),
         GoRoute(
           path: '/dev',

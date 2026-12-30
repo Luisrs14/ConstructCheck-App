@@ -1638,31 +1638,127 @@ class AppProvider extends ChangeNotifier {
     required double porcentajeReal,
     String? descripcion,
     String? fotoBase64,
+    List<SubtareaAvanceModel>? subtareas,
   }) async {
     await authService.ensureSignedInForWrite();
     final cleanDesc = descripcion != null
         ? SecuritySanitizer.sanitizeText(descripcion, maxLength: 1500)
         : null;
+    final nextSubs = subtareas ?? avance.subtareas;
+    final auto = nextSubs.isNotEmpty
+        ? AvanceObraModel.computeAutoProgress(nextSubs)
+        : null;
+    final resolvedPct = auto?.porcentaje ?? porcentajeReal;
+    final resolvedEstado = auto?.estado ?? estado;
     await firestoreService.updateAvanceObraProgress(
       avanceId: avance.id,
-      estado: estado,
-      porcentajeReal: porcentajeReal,
+      estado: resolvedEstado,
+      porcentajeReal: resolvedPct,
       descripcion: cleanDesc,
       fotoBase64: fotoBase64,
+      subtareas: subtareas,
     );
     _avancesObra = _avancesObra
         .map(
           (a) => a.id == avance.id
               ? a.copyWith(
-                  estado: estado,
-                  porcentajeReal: porcentajeReal,
+                  estado: resolvedEstado,
+                  porcentajeReal: resolvedPct,
                   descripcion: cleanDesc ?? a.descripcion,
                   fotoBase64: fotoBase64 ?? a.fotoBase64,
+                  subtareas: nextSubs,
                 )
               : a,
         )
         .toList();
     notifyListeners();
+  }
+
+  /// Supervisor submits photo/note evidence for a specific validation subtask.
+  Future<void> enviarEvidenciaSubtarea({
+    required AvanceObraModel avance,
+    required String subtareaId,
+    String? fotoBase64,
+    String? nota,
+  }) async {
+    final cleanNota = nota != null
+        ? SecuritySanitizer.sanitizeText(nota, maxLength: 600)
+        : null;
+    final now = DateTime.now();
+    final updatedSubs = avance.subtareas.map((s) {
+      if (s.id != subtareaId) return s;
+      return s.copyWith(
+        estado: SubtareaAvanceModel.estadoEvidenciaEnviada,
+        evidenciaFotoBase64:
+            (fotoBase64 != null && fotoBase64.isNotEmpty) ? fotoBase64 : s.evidenciaFotoBase64,
+        evidenciaNota: (cleanNota != null && cleanNota.isNotEmpty)
+            ? cleanNota
+            : s.evidenciaNota,
+        enviadoPor: 'Supervisor',
+        fechaEvidencia: now,
+      );
+    }).toList();
+    final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
+    await actualizarAvanceObraProgress(
+      avance: avance,
+      estado: auto.estado,
+      porcentajeReal: auto.porcentaje,
+      subtareas: updatedSubs,
+    );
+  }
+
+  /// Admin validates (approves) or rejects a validation subtask; auto-recomputes %.
+  Future<void> resolverSubtareaAdmin({
+    required AvanceObraModel avance,
+    required String subtareaId,
+    required bool aprobar,
+    String? notaAdmin,
+  }) async {
+    final cleanNota = notaAdmin != null
+        ? SecuritySanitizer.sanitizeText(notaAdmin, maxLength: 500)
+        : null;
+    final now = DateTime.now();
+    final updatedSubs = avance.subtareas.map((s) {
+      if (s.id != subtareaId) return s;
+      return s.copyWith(
+        estado: aprobar
+            ? SubtareaAvanceModel.estadoValidada
+            : SubtareaAvanceModel.estadoRechazada,
+        notaAdmin: cleanNota,
+        fechaValidacion: now,
+      );
+    }).toList();
+    final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
+    await actualizarAvanceObraProgress(
+      avance: avance,
+      estado: auto.estado,
+      porcentajeReal: auto.porcentaje,
+      subtareas: updatedSubs,
+    );
+  }
+
+  /// Admin appends a new validation line (subtask) to an existing milestone.
+  Future<void> agregarSubtareaAvance({
+    required AvanceObraModel avance,
+    required String titulo,
+    required DateTime fechaLimite,
+  }) async {
+    final cleanTitle = SecuritySanitizer.sanitizeText(titulo, maxLength: 140);
+    if (cleanTitle.isEmpty) return;
+    final newSub = SubtareaAvanceModel(
+      id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
+      titulo: cleanTitle,
+      fechaLimite: fechaLimite,
+      estado: SubtareaAvanceModel.estadoPendiente,
+    );
+    final updatedSubs = [...avance.subtareas, newSub];
+    final auto = AvanceObraModel.computeAutoProgress(updatedSubs);
+    await actualizarAvanceObraProgress(
+      avance: avance,
+      estado: auto.estado,
+      porcentajeReal: auto.porcentaje,
+      subtareas: updatedSubs,
+    );
   }
 
   Future<void> eliminarAvanceObra(String avanceId) async {

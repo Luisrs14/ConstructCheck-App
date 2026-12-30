@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { auth, db, DEFAULT_COMPANY_ID, resolveWebRole } from './firebase';
 import {
+  computeAvanceAutoProgress,
   DEFAULT_CATALOGOS_OPERACION,
   DEFAULT_CONFIG_NOTIFICACIONES,
   type Activo,
@@ -62,6 +63,7 @@ import {
   type Obra,
   type SolicitudCambio,
   type SolicitudTiempoExtra,
+  type SubtareaAvance,
   type TicketComment,
   type TurnoCatalogo,
   type WebUser,
@@ -607,29 +609,71 @@ export default function App() {
       (snap) => {
         const list: AvanceObra[] = snap.docs.map((d) => {
           const data = d.data();
-          const pct = Number(data.porcentajeReal ?? 0);
+          const rawSubs = Array.isArray(data.subtareas) ? data.subtareas : [];
+          const subtareas: SubtareaAvance[] = rawSubs
+            .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+            .map((s, idx) => {
+              const rawSt = String(s.estado ?? 'pendiente').toLowerCase();
+              const estadoSub: SubtareaAvance['estado'] =
+                rawSt === 'evidencia_enviada' ||
+                rawSt === 'validada' ||
+                rawSt === 'rechazada'
+                  ? rawSt
+                  : 'pendiente';
+              return {
+                id: String(s.id ?? `sub_${idx}`),
+                titulo: String(s.titulo ?? `Línea ${idx + 1}`),
+                fechaLimite: s.fechaLimite
+                  ? parseFirestoreDate(s.fechaLimite)
+                  : new Date(Date.now() + 3 * 86400000),
+                estado: estadoSub,
+                evidenciaFotoBase64:
+                  typeof s.evidenciaFotoBase64 === 'string'
+                    ? s.evidenciaFotoBase64
+                    : undefined,
+                evidenciaNota:
+                  typeof s.evidenciaNota === 'string' ? s.evidenciaNota : undefined,
+                enviadoPor:
+                  typeof s.enviadoPor === 'string' ? s.enviadoPor : undefined,
+                fechaEvidencia: s.fechaEvidencia
+                  ? parseFirestoreDate(s.fechaEvidencia)
+                  : undefined,
+                notaAdmin:
+                  typeof s.notaAdmin === 'string' ? s.notaAdmin : undefined,
+                fechaValidacion: s.fechaValidacion
+                  ? parseFirestoreDate(s.fechaValidacion)
+                  : undefined,
+              };
+            });
+
+          const auto =
+            subtareas.length > 0 ? computeAvanceAutoProgress(subtareas) : null;
+          const pct = auto ? auto.porcentajeReal : Number(data.porcentajeReal ?? 0);
           const rawEstado = typeof data.estado === 'string' ? data.estado : '';
           const estado: AvanceObra['estado'] =
-            rawEstado === 'pendiente' || rawEstado === 'en_curso' || rawEstado === 'completado'
+            auto?.estado ??
+            (rawEstado === 'pendiente' || rawEstado === 'en_curso' || rawEstado === 'completado'
               ? rawEstado
               : pct >= 100
                 ? 'completado'
                 : pct > 0
                   ? 'en_curso'
-                  : 'pendiente';
+                  : 'pendiente');
           return {
             id: d.id,
             obraId: String(data.obraId ?? 'obra_01'),
-            titulo: String(data.titulo ?? 'Reporte de avance'),
+            titulo: String(data.titulo ?? 'Meta de obra'),
             fasePlaneacion: String(data.fasePlaneacion ?? 'Estructura'),
-            periodo: String(data.periodo ?? 'Diario'),
+            periodo: String(data.periodo ?? 'Semanal'),
             porcentajeReal: pct,
-            porcentajePlaneado: Number(data.porcentajePlaneado ?? 0),
+            porcentajePlaneado: Number(data.porcentajePlaneado ?? 100),
             descripcion: String(data.descripcion ?? ''),
             reportadoPor: String(data.reportadoPor ?? 'Administración'),
             fotoBase64: typeof data.fotoBase64 === 'string' ? data.fotoBase64 : undefined,
             estado,
             fecha: parseFirestoreDate(data.fecha),
+            fechaLimite: data.fechaLimite ? parseFirestoreDate(data.fechaLimite) : undefined,
+            subtareas,
           };
         });
         setAvances(list);
@@ -1959,6 +2003,11 @@ export default function App() {
               pendingTiempoExtra={pendingTiempoExtraCount}
               openTickets={openTicketCount}
               onNavigate={selectTab}
+              onOpenObra={(obraId) => {
+                setSelectedObraId(obraId);
+                setObraSubTab('avances');
+                selectTab('obras');
+              }}
             />
           ) : activeTab === 'obras' || activeTab === 'avances' ? (
             <div>

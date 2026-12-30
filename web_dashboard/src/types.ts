@@ -242,6 +242,24 @@ export interface GastoTicket {
 }
 
 export type EstadoMetaObra = 'pendiente' | 'en_curso' | 'completado';
+export type EstadoSubtareaAvance =
+  | 'pendiente'
+  | 'evidencia_enviada'
+  | 'validada'
+  | 'rechazada';
+
+export interface SubtareaAvance {
+  id: string;
+  titulo: string;
+  fechaLimite: Date;
+  estado: EstadoSubtareaAvance;
+  evidenciaFotoBase64?: string;
+  evidenciaNota?: string;
+  enviadoPor?: string;
+  fechaEvidencia?: Date;
+  notaAdmin?: string;
+  fechaValidacion?: Date;
+}
 
 export interface AvanceObra {
   id: string;
@@ -256,6 +274,54 @@ export interface AvanceObra {
   fotoBase64?: string;
   estado?: EstadoMetaObra;
   fecha: Date;
+  fechaLimite?: Date;
+  subtareas?: SubtareaAvance[];
+}
+
+export function computeAvanceAutoProgress(subtareas: SubtareaAvance[]): {
+  porcentajeReal: number;
+  estado: EstadoMetaObra;
+} {
+  if (!subtareas.length) {
+    return { porcentajeReal: 0, estado: 'pendiente' };
+  }
+  const validated = subtareas.filter((s) => s.estado === 'validada').length;
+  const hasReview = subtareas.some((s) => s.estado === 'evidencia_enviada');
+  const porcentajeReal = Math.round((validated / subtareas.length) * 100);
+  const estado: EstadoMetaObra =
+    validated >= subtareas.length
+      ? 'completado'
+      : validated > 0 || hasReview
+        ? 'en_curso'
+        : 'pendiente';
+  return { porcentajeReal, estado };
+}
+
+export function formatSubtareaCountdown(fechaLimite: Date, estado: EstadoSubtareaAvance): {
+  label: string;
+  overdue: boolean;
+} {
+  if (estado === 'validada') return { label: 'Validada', overdue: false };
+  const diffMs = fechaLimite.getTime() - Date.now();
+  if (diffMs < 0) {
+    const absHours = Math.floor(Math.abs(diffMs) / 3600000);
+    const absDays = Math.floor(absHours / 24);
+    if (absDays >= 1) return { label: `Atrasada ${absDays}d`, overdue: true };
+    if (absHours >= 1) return { label: `Atrasada ${absHours}h`, overdue: true };
+    return { label: 'Vencida', overdue: true };
+  }
+  const totalHours = Math.floor(diffMs / 3600000);
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  if (days >= 1) {
+    return {
+      label: remHours > 0 ? `Faltan ${days}d ${remHours}h` : `Faltan ${days}d`,
+      overdue: false,
+    };
+  }
+  if (totalHours >= 1) return { label: `Faltan ${totalHours}h`, overdue: false };
+  const mins = Math.max(1, Math.floor(diffMs / 60000));
+  return { label: `Vence en ${mins}m`, overdue: false };
 }
 
 export interface MensajeObra {

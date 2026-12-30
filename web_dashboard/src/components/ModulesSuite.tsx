@@ -18,6 +18,8 @@ import {
   BarChart3,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   Clock,
   Database,
@@ -46,7 +48,9 @@ import { DEMO_ACTIVOS_SEED, DEMO_GASTOS_SEED } from '../data/demoCatalogSeed';
 import { CatalogosOperacionPanel } from './CatalogosOperacionPanel';
 import { sanitizeText, validateImageFile } from '../utils/security';
 import {
+  computeAvanceAutoProgress,
   evaluateFuelReading,
+  formatSubtareaCountdown,
   formatTurnoLabel,
   type Activo,
   type AlertaAdmin,
@@ -60,6 +64,7 @@ import {
   type MedicionCombustible,
   type MensajeObra,
   type Obra,
+  type SubtareaAvance,
   type WebUser,
 } from '../types';
 
@@ -204,6 +209,7 @@ interface AdminHubProps {
   pendingTiempoExtra?: number;
   openTickets: number;
   onNavigate: (tab: WebTab) => void;
+  onOpenObra?: (obraId: string) => void;
 }
 
 export function AdminHubView({
@@ -219,6 +225,7 @@ export function AdminHubView({
   pendingTiempoExtra = 0,
   openTickets,
   onNavigate,
+  onOpenObra,
 }: AdminHubProps) {
   const rhComplete = useMemo(
     () => empleados.filter((e) => Boolean(e.numeroImss && e.numeroImss.trim())).length,
@@ -266,9 +273,14 @@ export function AdminHubView({
       const avgProgress =
         siteAvances.length > 0
           ? Math.round(
-              siteAvances.reduce((acc, av) => acc + av.porcentajeReal, 0) / siteAvances.length,
+              siteAvances.reduce((acc, av) => {
+                const pct = av.subtareas?.length
+                  ? computeAvanceAutoProgress(av.subtareas).porcentajeReal
+                  : av.porcentajeReal;
+                return acc + pct;
+              }, 0) / siteAvances.length,
             )
-          : null;
+          : 0;
       return {
         obra: o,
         assigned,
@@ -469,7 +481,7 @@ export function AdminHubView({
                   key={s.obra.id}
                   type="button"
                   className="site-meter-row"
-                  onClick={() => onNavigate('obras')}
+                  onClick={() => (onOpenObra ? onOpenObra(s.obra.id) : onNavigate('obras'))}
                 >
                   <div className="site-meter-top">
                     <span className="site-meter-name">{s.obra.nombre}</span>
@@ -3916,7 +3928,6 @@ export function GastosModuleView({
 
 /* ==================== 5. AVANCES DE OBRA Y PLANEACIÓN ==================== */
 
-const PERIODOS = ['Diario', 'Semanal', 'Mensual'];
 const FASES_OBRA = ['Preliminares', 'Cimentación', 'Estructura', 'Albañilería', 'Instalaciones', 'Acabados'];
 
 interface AvancesModuleProps {
@@ -3934,24 +3945,32 @@ export function AvancesModuleView({
   selectedObraId,
   missingPermission,
 }: AvancesModuleProps) {
-  const [periodoFilter, setPeriodoFilter] = useState('ALL');
+  const [estadoFilter, setEstadoFilter] = useState<'ALL' | EstadoMetaObra>('ALL');
   const [obraFilter, setObraFilter] = useState(selectedObraId ?? 'ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [busySubKey, setBusySubKey] = useState<string | null>(null);
+  const [newLineDrafts, setNewLineDrafts] = useState<
+    Record<string, { titulo: string; fechaLimite: string }>
+  >({});
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const defaultDeadlineStr = (offsetDays = 3) => {
+    const d = new Date(Date.now() + offsetDays * 86400000);
+    return d.toISOString().slice(0, 10);
+  };
 
   const [obraId, setObraId] = useState(selectedObraId ?? obras[0]?.id ?? 'obra_01');
   const [titulo, setTitulo] = useState('');
   const [fase, setFase] = useState(FASES_OBRA[2]);
-  const [periodo, setPeriodo] = useState(PERIODOS[0]);
-  const [estadoMeta, setEstadoMeta] = useState<EstadoMetaObra>('en_curso');
-  const [pctReal, setPctReal] = useState(50);
-  const [pctPlan, setPctPlan] = useState(50);
   const [descripcion, setDescripcion] = useState('');
-  const [fotoBase64, setFotoBase64] = useState<string | undefined>(undefined);
+  const [draftLines, setDraftLines] = useState<Array<{ titulo: string; fechaLimite: string }>>([
+    { titulo: '', fechaLimite: defaultDeadlineStr(3) },
+  ]);
 
-  // Live Admin <-> Supervisor site chat state
+  // Live Admin <-> Supervisor site chat state (opens in dedicated solid drawer)
   const [mensajesObra, setMensajesObra] = useState<MensajeObra[]>([]);
   const [chatObraId, setChatObraId] = useState(selectedObraId ?? obras[0]?.id ?? 'obra_01');
   const [chatTexto, setChatTexto] = useState('');
@@ -3987,9 +4006,14 @@ export function AvancesModuleView({
             id: d.id,
             obraId: String(data.obraId ?? 'obra_01'),
             autorRol: data.autorRol === 'ADMIN' ? 'ADMIN' : 'SUPERVISOR',
-            autorNombre: String(data.autorNombre ?? (data.autorRol === 'ADMIN' ? 'Administrador' : 'Supervisor')),
+            autorNombre: String(
+              data.autorNombre ?? (data.autorRol === 'ADMIN' ? 'Administrador' : 'Supervisor'),
+            ),
             texto: String(data.texto ?? ''),
-            fotoBase64: typeof data.fotoBase64 === 'string' && data.fotoBase64.length > 0 ? data.fotoBase64 : undefined,
+            fotoBase64:
+              typeof data.fotoBase64 === 'string' && data.fotoBase64.length > 0
+                ? data.fotoBase64
+                : undefined,
             fecha,
           };
         });
@@ -4009,20 +4033,37 @@ export function AvancesModuleView({
     [mensajesObra, activeChatObraId],
   );
 
+  const siteAvances = useMemo(() => {
+    const targetObra = selectedObraId ?? obraFilter;
+    return avances.filter((a) => targetObra === 'ALL' || a.obraId === targetObra);
+  }, [avances, obraFilter, selectedObraId]);
+
   const filtered = useMemo(
     () =>
-      avances.filter((a) => {
-        if (periodoFilter !== 'ALL' && a.periodo !== periodoFilter) return false;
-        const targetObra = selectedObraId ?? obraFilter;
-        if (targetObra !== 'ALL' && a.obraId !== targetObra) return false;
-        return true;
+      siteAvances.filter((a) => {
+        if (estadoFilter === 'ALL') return true;
+        const st = a.subtareas?.length
+          ? computeAvanceAutoProgress(a.subtareas).estado
+          : (a.estado ?? 'pendiente');
+        return st === estadoFilter;
       }),
-    [avances, periodoFilter, obraFilter, selectedObraId],
+    [siteAvances, estadoFilter],
   );
+
+  const siteAvgProgress = useMemo(() => {
+    if (siteAvances.length === 0) return 0;
+    const sum = siteAvances.reduce((acc, a) => {
+      const pct = a.subtareas?.length
+        ? computeAvanceAutoProgress(a.subtareas).porcentajeReal
+        : a.porcentajeReal;
+      return acc + pct;
+    }, 0);
+    return Math.round(sum / siteAvances.length);
+  }, [siteAvances]);
 
   const galleryPhotos = useMemo(() => {
     const items: { id: string; src: string; title: string; author: string; date: Date }[] = [];
-    for (const a of filtered) {
+    for (const a of siteAvances) {
       const src = toImgSrc(a.fotoBase64);
       if (src) {
         items.push({
@@ -4032,6 +4073,18 @@ export function AvancesModuleView({
           author: a.reportadoPor.toLowerCase().includes('admin') ? 'Admin' : 'Supervisor',
           date: a.fecha,
         });
+      }
+      for (const s of a.subtareas ?? []) {
+        const subSrc = toImgSrc(s.evidenciaFotoBase64);
+        if (subSrc) {
+          items.push({
+            id: `sub_${a.id}_${s.id}`,
+            src: subSrc,
+            title: s.titulo,
+            author: s.enviadoPor || 'Supervisor',
+            date: s.fechaEvidencia ?? a.fecha,
+          });
+        }
       }
     }
     for (const m of chatMessagesForObra) {
@@ -4047,23 +4100,7 @@ export function AvancesModuleView({
       }
     }
     return items.sort((a, b) => b.date.getTime() - a.date.getTime());
-  }, [filtered, chatMessagesForObra]);
-
-  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const validationErr = await validateImageFile(file);
-    if (validationErr) {
-      setFeedback(validationErr);
-      return;
-    }
-    try {
-      const b64 = await compressImageFileToBase64(file, 880, 0.68);
-      setFotoBase64(b64);
-    } catch {
-      setFeedback('No se pudo procesar la foto de avance.');
-    }
-  };
+  }, [siteAvances, chatMessagesForObra]);
 
   const handleChatPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -4107,42 +4144,175 @@ export function AvancesModuleView({
     }
   };
 
+  const serializeSubtareas = (list: SubtareaAvance[]) =>
+    list.map((s) => ({
+      id: s.id,
+      titulo: s.titulo,
+      fechaLimite: s.fechaLimite.toISOString(),
+      estado: s.estado,
+      ...(s.evidenciaFotoBase64 ? { evidenciaFotoBase64: s.evidenciaFotoBase64 } : {}),
+      ...(s.evidenciaNota ? { evidenciaNota: s.evidenciaNota } : {}),
+      ...(s.enviadoPor ? { enviadoPor: s.enviadoPor } : {}),
+      ...(s.fechaEvidencia ? { fechaEvidencia: s.fechaEvidencia.toISOString() } : {}),
+      ...(s.notaAdmin ? { notaAdmin: s.notaAdmin } : {}),
+      ...(s.fechaValidacion ? { fechaValidacion: s.fechaValidacion.toISOString() } : {}),
+    }));
+
+  const handleResolveSubtarea = async (
+    avance: AvanceObra,
+    subtareaId: string,
+    aprobar: boolean,
+  ) => {
+    const key = `${avance.id}_${subtareaId}`;
+    if (busySubKey) return;
+    let notaAdmin: string | undefined;
+    if (!aprobar) {
+      const promptMsg = window.prompt('Indicación de corrección para el Supervisor (opcional):');
+      if (promptMsg === null) return;
+      notaAdmin = sanitizeText(promptMsg, 400) || undefined;
+    }
+
+    setBusySubKey(key);
+    try {
+      const now = new Date();
+      const updatedSubs: SubtareaAvance[] = (avance.subtareas ?? []).map((s) =>
+        s.id === subtareaId
+          ? {
+              ...s,
+              estado: aprobar ? 'validada' : 'rechazada',
+              notaAdmin: notaAdmin ?? s.notaAdmin,
+              fechaValidacion: now,
+            }
+          : s,
+      );
+      const auto = computeAvanceAutoProgress(updatedSubs);
+      await setDoc(
+        doc(db, 'avances_obra', avance.id),
+        {
+          subtareas: serializeSubtareas(updatedSubs),
+          porcentajeReal: auto.porcentajeReal,
+          estado: auto.estado,
+        },
+        { merge: true },
+      );
+      setFeedback(
+        aprobar
+          ? `Línea validada. Avance actualizado automáticamente a ${auto.porcentajeReal}%.`
+          : 'Se solicitó corrección al Supervisor.',
+      );
+    } catch {
+      setFeedback('No se pudo actualizar la validación en Firestore.');
+    } finally {
+      setBusySubKey(null);
+    }
+  };
+
+  const handleAddInlineSubtarea = async (avance: AvanceObra, e: FormEvent) => {
+    e.preventDefault();
+    const draft = newLineDrafts[avance.id];
+    const cleanTitle = sanitizeText(draft?.titulo ?? '', 140);
+    if (!cleanTitle) return;
+    const deadline = draft?.fechaLimite
+      ? new Date(`${draft.fechaLimite}T18:00:00`)
+      : new Date(Date.now() + 3 * 86400000);
+    const nextSubs: SubtareaAvance[] = [
+      ...(avance.subtareas ?? []),
+      {
+        id: `sub_${Date.now()}`,
+        titulo: cleanTitle,
+        fechaLimite: deadline,
+        estado: 'pendiente',
+      },
+    ];
+    const auto = computeAvanceAutoProgress(nextSubs);
+    try {
+      await setDoc(
+        doc(db, 'avances_obra', avance.id),
+        {
+          subtareas: serializeSubtareas(nextSubs),
+          porcentajeReal: auto.porcentajeReal,
+          estado: auto.estado,
+        },
+        { merge: true },
+      );
+      setNewLineDrafts((prev) => ({
+        ...prev,
+        [avance.id]: { titulo: '', fechaLimite: defaultDeadlineStr(3) },
+      }));
+    } catch {
+      setFeedback('No se pudo añadir la línea de validación.');
+    }
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!titulo.trim()) return;
+    const cleanTitle = sanitizeText(titulo, 200);
+    if (!cleanTitle) return;
+
+    const nowTs = Date.now();
+    const validLines: SubtareaAvance[] = draftLines
+      .map((l, idx) => ({
+        id: `sub_${nowTs}_${idx}`,
+        titulo: sanitizeText(l.titulo, 140),
+        fechaLimite: l.fechaLimite
+          ? new Date(`${l.fechaLimite}T18:00:00`)
+          : new Date(nowTs + (3 + idx * 2) * 86400000),
+        estado: 'pendiente' as const,
+      }))
+      .filter((l) => l.titulo.length > 0);
+
+    if (validLines.length === 0) {
+      validLines.push({
+        id: `sub_${nowTs}_0`,
+        titulo: cleanTitle,
+        fechaLimite: new Date(`${draftLines[0]?.fechaLimite || defaultDeadlineStr(3)}T18:00:00`),
+        estado: 'pendiente',
+      });
+    }
+
+    const maxDeadline = validLines.reduce(
+      (max, cur) => (cur.fechaLimite > max ? cur.fechaLimite : max),
+      validLines[0].fechaLimite,
+    );
+
     try {
       await addDoc(collection(db, 'avances_obra'), {
         companyId: DEFAULT_COMPANY_ID,
         obraId,
-        titulo: sanitizeText(titulo, 200),
+        titulo: cleanTitle,
         fasePlaneacion: fase,
-        periodo,
-        porcentajeReal: pctReal,
-        porcentajePlaneado: pctPlan,
+        periodo: 'Semanal',
+        porcentajeReal: 0,
+        porcentajePlaneado: 100,
         descripcion: sanitizeText(descripcion, 1500),
         reportadoPor: sanitizeText(user.displayName || 'Administrador', 120),
-        estado: estadoMeta,
-        ...(fotoBase64 ? { fotoBase64 } : {}),
+        estado: 'pendiente',
         fecha: Timestamp.now(),
+        fechaLimite: maxDeadline.toISOString(),
+        subtareas: serializeSubtareas(validLines),
       });
       setTitulo('');
       setDescripcion('');
-      setFotoBase64(undefined);
+      setDraftLines([{ titulo: '', fechaLimite: defaultDeadlineStr(3) }]);
       setDrawerOpen(false);
-      setFeedback('Meta / reporte de avance registrado en Firestore.');
+      setFeedback('Tarea creada en 0% con sus líneas de validación.');
     } catch {
-      setFeedback('Error de permisos al guardar avance en Firestore.');
+      setFeedback('Error de permisos al guardar tarea en Firestore.');
     }
   };
 
   const handleDelete = async (item: AvanceObra) => {
-    if (!window.confirm(`¿Eliminar el reporte ${item.titulo}?`)) return;
+    if (!window.confirm(`¿Eliminar la tarea "${item.titulo}"?`)) return;
     try {
       await deleteDoc(doc(db, 'avances_obra', item.id));
-      setFeedback('Reporte de avance eliminado.');
+      setFeedback('Tarea eliminada.');
     } catch {
-      setFeedback('Error al eliminar reporte.');
+      setFeedback('Error al eliminar tarea.');
     }
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
@@ -4150,18 +4320,26 @@ export function AvancesModuleView({
       <PermissionsBanner missingPermission={missingPermission} />
       {feedback && <div className="alert-success">{feedback}</div>}
 
+      {/* Compact Toolbar: Status Filters + Automatic Obra % + Chat Button + New Task Button */}
       <div className="card filter-panel">
         <div className="preset-row">
           <div className="action-group">
             <div className="preset-group">
-              {['ALL', ...PERIODOS].map((p) => (
+              {(
+                [
+                  ['ALL', 'Todas'],
+                  ['pendiente', 'Pendientes'],
+                  ['en_curso', 'En curso'],
+                  ['completado', 'Completadas'],
+                ] as const
+              ).map(([key, label]) => (
                 <button
-                  key={p}
+                  key={key}
                   type="button"
-                  className={`preset-tab ${periodoFilter === p ? 'active' : ''}`}
-                  onClick={() => setPeriodoFilter(p)}
+                  className={`preset-tab ${estadoFilter === key ? 'active' : ''}`}
+                  onClick={() => setEstadoFilter(key)}
                 >
-                  {p === 'ALL' ? 'Todos' : p}
+                  {label}
                 </button>
               ))}
             </div>
@@ -4181,30 +4359,268 @@ export function AvancesModuleView({
                 ))}
               </select>
             )}
+
+            <span className="badge badge-blue num">Avance obra: {siteAvgProgress}%</span>
           </div>
 
           <div className="action-group">
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => setChatOpen((prev) => !prev)}
+              onClick={() => setChatDrawerOpen(true)}
             >
               <MessageSquare size={15} aria-hidden="true" />
-              {chatOpen ? 'Ocultar Chat' : `Chat Supervisor (${chatMessagesForObra.length})`}
+              Chat ({chatMessagesForObra.length})
             </button>
             <button type="button" className="btn btn-primary" onClick={() => setDrawerOpen(true)}>
-              <Plus size={15} aria-hidden="true" /> Nueva Meta / Avance
+              <Plus size={15} aria-hidden="true" /> Nueva Tarea
             </button>
           </div>
         </div>
       </div>
 
-      {/* Site Photo Carousel (Admin + Supervisor) */}
+      {/* Collapsed-by-default Validation Tasks List */}
+      {filtered.length === 0 ? (
+        <div className="card ui-empty-state" style={{ marginBottom: 16 }}>
+          <div className="ui-empty-title">Sin tareas registradas en esta vista</div>
+          <div className="ui-empty-sub">
+            Crea una tarea con líneas de validación y fechas límite. El porcentaje se calculará automáticamente al validar evidencias del Supervisor.
+          </div>
+          <button type="button" className="btn btn-primary" onClick={() => setDrawerOpen(true)}>
+            <Plus size={15} aria-hidden="true" /> Nueva Tarea
+          </button>
+        </div>
+      ) : (
+        <div className="avance-accordion-list">
+          {filtered.map((a) => {
+            const subs = a.subtareas ?? [];
+            const auto = subs.length > 0 ? computeAvanceAutoProgress(subs) : null;
+            const pct = auto ? auto.porcentajeReal : Math.round(a.porcentajeReal);
+            const estado = auto ? auto.estado : (a.estado ?? 'pendiente');
+            const inReviewCount = subs.filter((s) => s.estado === 'evidencia_enviada').length;
+            const validatedCount = subs.filter((s) => s.estado === 'validada').length;
+            const isExpanded = Boolean(expandedIds[a.id]);
+            const draftLine = newLineDrafts[a.id] ?? {
+              titulo: '',
+              fechaLimite: defaultDeadlineStr(3),
+            };
+            const pctBadgeClass =
+              estado === 'completado'
+                ? 'badge-green'
+                : estado === 'en_curso'
+                  ? 'badge-blue'
+                  : 'badge-slate';
+
+            return (
+              <div
+                key={a.id}
+                className={`avance-collapsible-card ${inReviewCount > 0 ? 'has-review' : ''}`}
+              >
+                {/* COLLAPSED ROW: ONLY Task Name + Auto % + Expand Button */}
+                <button
+                  type="button"
+                  className="avance-collapsible-head"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleExpand(a.id)}
+                >
+                  <div className="avance-head-left">
+                    {inReviewCount > 0 && (
+                      <span
+                        className="avance-review-dot"
+                        title={`${inReviewCount} evidencia(s) por validar`}
+                      />
+                    )}
+                    <span className="avance-head-title">{a.titulo}</span>
+                  </div>
+                  <div className="avance-head-right">
+                    <span className={`badge ${pctBadgeClass} num`}>{pct}%</span>
+                    {isExpanded ? (
+                      <ChevronUp size={18} className="cell-muted" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown size={18} className="cell-muted" aria-hidden="true" />
+                    )}
+                  </div>
+                </button>
+
+                {/* EXPANDED DETAILS: Subtasks, Countdowns, Supervisor Evidence & Admin Validation */}
+                {isExpanded && (
+                  <div className="avance-collapsible-body">
+                    <div className="avance-meta-strip">
+                      <span className="badge badge-slate">{a.fasePlaneacion}</span>
+                      <span className="badge badge-slate">
+                        {obraNames.get(a.obraId) ?? a.obraId}
+                      </span>
+                      <span className="cell-muted num" style={{ fontSize: 12 }}>
+                        {subs.length > 0
+                          ? `${validatedCount}/${subs.length} líneas validadas`
+                          : 'Sin líneas de validación'}
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ marginLeft: 'auto' }}
+                        data-tooltip="Eliminar tarea"
+                        aria-label="Eliminar tarea"
+                        onClick={() => void handleDelete(a)}
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {a.descripcion && <p className="proposal-text">{a.descripcion}</p>}
+
+                    <div className="sdlc-progress-track">
+                      <div
+                        className="sdlc-progress-fill"
+                        style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                      />
+                    </div>
+
+                    {subs.length === 0 ? (
+                      <div className="cell-muted" style={{ fontSize: 12.5, padding: '6px 0' }}>
+                        Agrega líneas de validación abajo para que el Supervisor suba evidencias y el avance se calcule automáticamente.
+                      </div>
+                    ) : (
+                      <div className="subtarea-lines-list">
+                        {subs.map((sub) => {
+                          const cd = formatSubtareaCountdown(sub.fechaLimite, sub.estado);
+                          const evImg = toImgSrc(sub.evidenciaFotoBase64);
+                          const subKey = `${a.id}_${sub.id}`;
+                          const isBusy = busySubKey === subKey;
+                          const stBadge =
+                            sub.estado === 'validada'
+                              ? { cls: 'badge-green', txt: 'Validada' }
+                              : sub.estado === 'evidencia_enviada'
+                                ? { cls: 'badge-orange', txt: 'En revisión' }
+                                : sub.estado === 'rechazada'
+                                  ? { cls: 'badge-red', txt: 'Corregir' }
+                                  : { cls: 'badge-slate', txt: 'Pendiente' };
+
+                          return (
+                            <div
+                              key={sub.id}
+                              className={`subtarea-line-row ${sub.estado === 'evidencia_enviada' ? 'is-review' : ''}`}
+                            >
+                              <div className="subtarea-line-main">
+                                <div className="subtarea-line-top">
+                                  <span
+                                    className={`subtarea-line-title ${sub.estado === 'validada' ? 'is-done' : ''}`}
+                                  >
+                                    {sub.titulo}
+                                  </span>
+                                  <span className={`badge ${stBadge.cls}`}>{stBadge.txt}</span>
+                                </div>
+                                <div className="subtarea-line-meta">
+                                  <span
+                                    className={`num ${cd.overdue ? 'text-danger-strong' : 'cell-muted'}`}
+                                  >
+                                    <Clock size={12} aria-hidden="true" /> {cd.label} · Límite{' '}
+                                    {sub.fechaLimite.toLocaleDateString('es-MX', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                    })}
+                                  </span>
+                                </div>
+                                {sub.evidenciaNota && (
+                                  <div className="subtarea-note">
+                                    <strong>Supervisor:</strong> {sub.evidenciaNota}
+                                  </div>
+                                )}
+                                {sub.notaAdmin && (
+                                  <div className="subtarea-note is-admin">
+                                    <strong>Admin:</strong> {sub.notaAdmin}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="subtarea-line-actions">
+                                {evImg && (
+                                  <button
+                                    type="button"
+                                    className="subtarea-thumb-btn"
+                                    onClick={() => setPhotoPreview(evImg)}
+                                    title="Ver evidencia"
+                                  >
+                                    <img src={evImg} alt={sub.titulo} />
+                                  </button>
+                                )}
+                                {sub.estado !== 'validada' && (
+                                  <div className="subtarea-btn-pair">
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline"
+                                      disabled={isBusy}
+                                      onClick={() => void handleResolveSubtarea(a, sub.id, false)}
+                                    >
+                                      Corregir
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary"
+                                      disabled={isBusy}
+                                      onClick={() => void handleResolveSubtarea(a, sub.id, true)}
+                                    >
+                                      <Check size={14} aria-hidden="true" /> Validar
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Quick Add Line Form for Admin */}
+                    <form
+                      className="subtarea-add-inline"
+                      onSubmit={(e) => void handleAddInlineSubtarea(a, e)}
+                    >
+                      <input
+                        className="input"
+                        placeholder="Añadir nueva línea de validación..."
+                        value={draftLine.titulo}
+                        onChange={(e) =>
+                          setNewLineDrafts((prev) => ({
+                            ...prev,
+                            [a.id]: { ...draftLine, titulo: e.target.value },
+                          }))
+                        }
+                      />
+                      <input
+                        type="date"
+                        className="input input-auto"
+                        aria-label="Fecha límite de la línea"
+                        value={draftLine.fechaLimite}
+                        onChange={(e) =>
+                          setNewLineDrafts((prev) => ({
+                            ...prev,
+                            [a.id]: { ...draftLine, fechaLimite: e.target.value },
+                          }))
+                        }
+                      />
+                      <button
+                        type="submit"
+                        className="btn btn-outline"
+                        disabled={!draftLine.titulo.trim()}
+                      >
+                        <Plus size={14} aria-hidden="true" /> Línea
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Site Photo Carousel (Admin + Supervisor + Subtask Evidences) */}
       {galleryPhotos.length > 0 && (
-        <div className="card" style={{ marginBottom: 16, padding: 14 }}>
+        <div className="card" style={{ marginTop: 16, padding: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <Camera size={16} aria-hidden="true" />
-            <strong style={{ fontSize: 13.5 }}>Galería de obra</strong>
+            <strong style={{ fontSize: 13.5 }}>Galería de evidencias</strong>
             <span className="badge badge-slate">{galleryPhotos.length}</span>
           </div>
           <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
@@ -4251,225 +4667,133 @@ export function AvancesModuleView({
         </div>
       )}
 
-      {/* Live Admin <-> Supervisor Site Chat & Shared Photos */}
-      {chatOpen && (
-        <div className="card" style={{ marginBottom: 18, padding: 16 }}>
-          <div className="preset-row" style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <MessageSquare size={17} aria-hidden="true" />
-              <strong style={{ fontSize: 14 }}>Chat y Fotos con Supervisor</strong>
-              <span className="badge badge-slate">
-                {obraNames.get(activeChatObraId) ?? activeChatObraId}
-              </span>
-            </div>
-            {obraFilter === 'ALL' && obras.length > 1 && (
-              <select
-                className="input input-auto"
-                value={chatObraId}
-                onChange={(e) => setChatObraId(e.target.value)}
-                aria-label="Obra del chat"
-              >
-                {obras.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
+      {/* Dedicated Solid Slide-Drawer for Admin <-> Supervisor Chat */}
+      {chatDrawerOpen && (
+        <div className="slide-overlay" onClick={() => setChatDrawerOpen(false)}>
           <div
-            style={{
-              maxHeight: 260,
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              padding: '8px 4px',
-              marginBottom: 12,
-              borderTop: '1px solid var(--border-subtle)',
-              borderBottom: '1px solid var(--border-subtle)',
-            }}
+            className="slide-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chat con Supervisor"
+            onClick={(e) => e.stopPropagation()}
           >
-            {chatMessagesForObra.length === 0 ? (
-              <div className="cell-muted" style={{ padding: '14px 4px' }}>
-                Aún no hay mensajes en esta obra. Envía instrucciones o fotografías al Supervisor; aparecerán automáticamente en su chat y carrusel de obra.
+            <div className="slide-header">
+              <div>
+                <h3>Chat con Supervisor</h3>
+                <p className="cell-muted" style={{ margin: 0, fontSize: 12 }}>
+                  {obraNames.get(activeChatObraId) ?? activeChatObraId}
+                </p>
               </div>
-            ) : (
-              chatMessagesForObra.map((m) => {
-                const isAdmin = m.autorRol === 'ADMIN';
-                const imgSrc = toImgSrc(m.fotoBase64);
-                return (
-                  <div
-                    key={m.id}
-                    style={{
-                      alignSelf: isAdmin ? 'flex-end' : 'flex-start',
-                      maxWidth: '78%',
-                      padding: '9px 12px',
-                      borderRadius: 12,
-                      background: isAdmin ? 'var(--accent-soft, rgba(37,99,235,0.12))' : 'var(--bg-muted, rgba(148,163,184,0.12))',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, opacity: 0.8 }}>
-                      {isAdmin ? 'Administrador' : 'Supervisor'} ·{' '}
-                      {m.fecha.toLocaleString('es-MX', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cerrar chat"
+                onClick={() => setChatDrawerOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="slide-body chat-drawer-body">
+              <div className="chat-drawer-messages">
+                {chatMessagesForObra.length === 0 ? (
+                  <div className="ui-empty-state">
+                    <div className="ui-empty-title">Sin mensajes en esta obra</div>
+                    <div className="ui-empty-sub">
+                      Envía instrucciones o fotos al Supervisor; se sincronizan al instante.
                     </div>
-                    {imgSrc && (
-                      <button
-                        type="button"
-                        className="photo-thumb-btn"
-                        style={{ marginBottom: 6, maxWidth: 220 }}
-                        onClick={() => setPhotoPreview(imgSrc)}
-                      >
-                        <img
-                          src={imgSrc}
-                          alt={m.texto || 'Foto compartida en obra'}
-                          style={{ width: '100%', maxHeight: 130, objectFit: 'cover', borderRadius: 8 }}
-                        />
-                      </button>
-                    )}
-                    {m.texto && <div style={{ fontSize: 13, lineHeight: 1.4 }}>{m.texto}</div>}
                   </div>
-                );
-              })
-            )}
-          </div>
-
-          <form
-            onSubmit={handleSendChat}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
-          >
-            <label className="btn btn-outline file-upload-label" style={{ margin: 0 }}>
-              <Camera size={15} aria-hidden="true" />
-              {chatFoto ? 'Foto lista' : 'Foto'}
-              <input
-                type="file"
-                accept="image/jpeg,image/png"
-                className="sr-only"
-                onChange={(e) => void handleChatPhotoUpload(e)}
-              />
-            </label>
-            <input
-              className="input"
-              style={{ flex: 1, minWidth: 200 }}
-              placeholder="Escribe una instrucción o comentario para el Supervisor..."
-              value={chatTexto}
-              onChange={(e) => setChatTexto(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={chatSending || (!chatTexto.trim() && !chatFoto)}
-            >
-              <Send size={14} aria-hidden="true" />
-              {chatSending ? 'Enviando…' : 'Enviar'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {filtered.length === 0 ? (
-        <div className="card ticket-empty">
-          No hay reportes de avance registrados aún. Captura metas y avances diarios, semanales o mensuales con evidencia fotográfica.
-        </div>
-      ) : (
-        <div className="proposals-grid">
-          {filtered.map((a) => {
-            const imgSrc = toImgSrc(a.fotoBase64);
-            const onTrack = a.porcentajeReal >= a.porcentajePlaneado;
-            const estado =
-              a.estado ??
-              (a.porcentajeReal >= 100
-                ? 'completado'
-                : a.porcentajeReal > 0
-                  ? 'en_curso'
-                  : 'pendiente');
-            const estadoLabel =
-              estado === 'completado'
-                ? 'Completada'
-                : estado === 'en_curso'
-                  ? 'En curso'
-                  : 'Pendiente';
-            const estadoBadgeClass =
-              estado === 'completado'
-                ? 'badge-green'
-                : estado === 'en_curso'
-                  ? 'badge-blue'
-                  : 'badge-orange';
-            return (
-              <div key={a.id} className="card proposal-card">
-                <div className="ticket-head">
-                  <h3 className="proposal-title">{a.titulo}</h3>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    data-tooltip="Eliminar reporte"
-                    aria-label="Eliminar reporte"
-                    onClick={() => void handleDelete(a)}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
-                </div>
-
-                <div className="ticket-meta">
-                  <span className={`badge ${estadoBadgeClass}`}>{estadoLabel}</span>
-                  <span className="badge badge-blue">{a.periodo}</span>
-                  <span className="badge badge-slate">{a.fasePlaneacion}</span>
-                  <span className="badge badge-slate">
-                    {obraNames.get(a.obraId) ?? a.obraId}
-                  </span>
-                  <span className={`badge ${onTrack ? 'badge-green' : 'badge-orange'}`}>
-                    Real {a.porcentajeReal}% vs Plan {a.porcentajePlaneado}%
-                  </span>
-                </div>
-
-                <div className="sdlc-progress-track">
-                  <div
-                    className="sdlc-progress-fill"
-                    style={{ width: `${Math.min(100, Math.max(0, a.porcentajeReal))}%` }}
-                  />
-                </div>
-
-                {a.descripcion && <p className="proposal-text">{a.descripcion}</p>}
-
-                {imgSrc && (
-                  <button
-                    type="button"
-                    className="photo-thumb-btn"
-                    onClick={() => setPhotoPreview(imgSrc)}
-                  >
-                    <img src={imgSrc} alt={a.titulo} className="evidence-img" />
-                  </button>
+                ) : (
+                  chatMessagesForObra.map((m) => {
+                    const isAdminMsg = m.autorRol === 'ADMIN';
+                    const imgSrc = toImgSrc(m.fotoBase64);
+                    return (
+                      <div
+                        key={m.id}
+                        className={`chat-drawer-bubble ${isAdminMsg ? 'is-mine' : ''}`}
+                      >
+                        <div className="chat-drawer-meta">
+                          {isAdminMsg ? 'Administrador' : 'Supervisor'} ·{' '}
+                          {m.fecha.toLocaleString('es-MX', {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                        {imgSrc && (
+                          <button
+                            type="button"
+                            className="photo-thumb-btn"
+                            style={{ marginBottom: 6, maxWidth: 220 }}
+                            onClick={() => setPhotoPreview(imgSrc)}
+                          >
+                            <img
+                              src={imgSrc}
+                              alt={m.texto || 'Foto compartida en obra'}
+                              style={{
+                                width: '100%',
+                                maxHeight: 130,
+                                objectFit: 'cover',
+                                borderRadius: 8,
+                              }}
+                            />
+                          </button>
+                        )}
+                        {m.texto && <div style={{ fontSize: 13, lineHeight: 1.4 }}>{m.texto}</div>}
+                      </div>
+                    );
+                  })
                 )}
-
-                <div className="cell-muted">
-                  {a.fecha.toLocaleDateString('es-MX')} ({a.reportadoPor})
-                </div>
               </div>
-            );
-          })}
+
+              <form onSubmit={handleSendChat} className="chat-drawer-form">
+                <label className="btn btn-outline file-upload-label" style={{ margin: 0 }}>
+                  <Camera size={15} aria-hidden="true" />
+                  {chatFoto ? 'Lista' : 'Foto'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    className="sr-only"
+                    onChange={(e) => void handleChatPhotoUpload(e)}
+                  />
+                </label>
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 160 }}
+                  placeholder="Mensaje al Supervisor..."
+                  value={chatTexto}
+                  onChange={(e) => setChatTexto(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={chatSending || (!chatTexto.trim() && !chatFoto)}
+                >
+                  <Send size={14} aria-hidden="true" />
+                </button>
+              </form>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* New Progress Report Drawer */}
+      {/* New Validation Task Drawer (Always starts at 0%, NO manual sliders) */}
       {drawerOpen && (
         <div className="slide-overlay" onClick={() => setDrawerOpen(false)}>
           <div
             className="slide-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label="Registrar meta o avance de obra"
+            aria-label="Nueva tarea de validación de obra"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="slide-header">
               <div>
-                <h3>Nueva Meta / Avance</h3>
+                <h3>Nueva Tarea de Obra</h3>
+                <p className="cell-muted" style={{ margin: 0, fontSize: 12 }}>
+                  Inicia en 0% y calcula el avance al validar cada línea.
+                </p>
               </div>
               <button
                 type="button"
@@ -4482,57 +4806,24 @@ export function AvancesModuleView({
             </div>
 
             <form className="slide-body" onSubmit={handleCreate}>
-              <div className="form-group">
-                <label htmlFor="av-ob">Obra</label>
-                <select
-                  id="av-ob"
-                  className="input"
-                  value={obraId}
-                  onChange={(e) => setObraId(e.target.value)}
-                >
-                  {obras.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.nombre}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="av-tit">Título de la meta / avance</label>
-                <input
-                  id="av-tit"
-                  className="input"
-                  placeholder="Ej. Colado de losa nivel 2"
-                  value={titulo}
-                  onChange={(e) => setTitulo(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="av-est">Estado de la meta</label>
-                <select
-                  id="av-est"
-                  className="input"
-                  value={estadoMeta}
-                  onChange={(e) => {
-                    const next = e.target.value as EstadoMetaObra;
-                    setEstadoMeta(next);
-                    if (next === 'pendiente') setPctReal(0);
-                    else if (next === 'completado') setPctReal(100);
-                    else if (pctReal === 0 || pctReal === 100) setPctReal(50);
-                  }}
-                >
-                  <option value="pendiente">Pendiente</option>
-                  <option value="en_curso">En curso</option>
-                  <option value="completado">Completada</option>
-                </select>
-              </div>
-
               <div className="form-row-2">
                 <div className="form-group">
-                  <label htmlFor="av-fas">Fase de planeación</label>
+                  <label htmlFor="av-ob">Obra</label>
+                  <select
+                    id="av-ob"
+                    className="input"
+                    value={obraId}
+                    onChange={(e) => setObraId(e.target.value)}
+                  >
+                    {obras.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="av-fas">Fase</label>
                   <select
                     id="av-fas"
                     className="input"
@@ -4546,76 +4837,94 @@ export function AvancesModuleView({
                     ))}
                   </select>
                 </div>
-                <div className="form-group">
-                  <label htmlFor="av-per">Periodo</label>
-                  <select
-                    id="av-per"
-                    className="input"
-                    value={periodo}
-                    onChange={(e) => setPeriodo(e.target.value)}
-                  >
-                    {PERIODOS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-row-2">
-                <div className="form-group">
-                  <label htmlFor="av-real">Avance físico real ({pctReal}%)</label>
-                  <input
-                    id="av-real"
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={pctReal}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setPctReal(val);
-                      setEstadoMeta(val >= 100 ? 'completado' : val <= 0 ? 'pendiente' : 'en_curso');
-                    }}
-                  />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="av-plan">Avance planeado ({pctPlan}%)</label>
-                  <input
-                    id="av-plan"
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={pctPlan}
-                    onChange={(e) => setPctPlan(Number(e.target.value))}
-                  />
-                </div>
               </div>
 
               <div className="form-group">
-                <label htmlFor="av-desc">Descripción de trabajos realizados</label>
+                <label htmlFor="av-tit">Nombre de la tarea / meta</label>
+                <input
+                  id="av-tit"
+                  className="input"
+                  placeholder="Ej. Estructura de losa nivel 2"
+                  value={titulo}
+                  onChange={(e) => setTitulo(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="av-desc">Instrucciones para el Supervisor (opcional)</label>
                 <textarea
                   id="av-desc"
                   className="input"
-                  rows={3}
+                  rows={2}
                   value={descripcion}
                   onChange={(e) => setDescripcion(e.target.value)}
                 />
               </div>
 
-              <label className="btn btn-outline file-upload-label">
-                <Camera size={15} aria-hidden="true" />
-                {fotoBase64 ? 'Evidencia lista (cambiar foto)' : 'Subir foto de avance'}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  className="sr-only"
-                  onChange={(e) => void handlePhotoUpload(e)}
-                />
-              </label>
+              <div className="form-group">
+                <div className="preset-row" style={{ marginBottom: 8 }}>
+                  <label style={{ margin: 0 }}>Líneas de validación ({draftLines.length})</label>
+                  <button
+                    type="button"
+                    className="btn-link-subtle"
+                    onClick={() =>
+                      setDraftLines((prev) => [
+                        ...prev,
+                        { titulo: '', fechaLimite: defaultDeadlineStr(3 + prev.length * 2) },
+                      ])
+                    }
+                  >
+                    + Añadir línea
+                  </button>
+                </div>
+                <div className="draft-lines-stack">
+                  {draftLines.map((line, idx) => (
+                    <div key={idx} className="draft-line-item">
+                      <input
+                        className="input"
+                        placeholder={`Línea ${idx + 1} (ej. Armado de varilla)`}
+                        value={line.titulo}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, titulo: e.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                      <input
+                        type="date"
+                        className="input input-auto"
+                        aria-label={`Fecha límite línea ${idx + 1}`}
+                        value={line.fechaLimite}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, fechaLimite: e.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                      {draftLines.length > 1 && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="Quitar línea"
+                          onClick={() =>
+                            setDraftLines((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          <X size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
 
               <button type="submit" className="btn btn-primary btn-full">
-                Guardar Meta / Avance
+                Crear tarea (inicia en 0%)
               </button>
             </form>
           </div>

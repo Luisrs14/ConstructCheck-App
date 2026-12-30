@@ -645,9 +645,12 @@ class AdminHubScreen extends StatelessWidget {
           : 0;
       final obraAvances =
           provider.avancesObra.where((av) => av.obraId == obra.id).toList();
-      final int? avgProgress = obraAvances.isEmpty
-          ? null
-          : (obraAvances.fold<double>(0, (s, av) => s + av.porcentajeReal) /
+      final int avgProgress = obraAvances.isEmpty
+          ? 0
+          : (obraAvances.fold<double>(
+                    0,
+                    (s, av) => s + av.porcentajeCalculado,
+                  ) /
                   obraAvances.length)
               .round();
       return (
@@ -869,8 +872,9 @@ class AdminHubScreen extends StatelessWidget {
                               pct: sitePulse[i].pct,
                               avgProgress: sitePulse[i].avgProgress,
                               onTap: () {
-                                provider.setActiveObra(sitePulse[i].obra.id);
-                                context.push('/admin/avances');
+                                final targetId = sitePulse[i].obra.id;
+                                provider.setActiveObra(targetId);
+                                context.push('/admin/avances?obraId=$targetId');
                               },
                             ),
                           ],

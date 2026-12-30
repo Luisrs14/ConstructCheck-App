@@ -450,19 +450,24 @@ class FirestoreService {
   Future<AvanceObraModel> createAvanceObra(AvanceObraModel avance) async {
     final docRef =
         avance.id.isEmpty ? _avancesRef.doc() : _avancesRef.doc(avance.id);
+    final auto = avance.subtareas.isNotEmpty
+        ? AvanceObraModel.computeAutoProgress(avance.subtareas)
+        : null;
     final saved = AvanceObraModel(
       id: docRef.id,
       obraId: avance.obraId,
       titulo: avance.titulo,
       fasePlaneacion: avance.fasePlaneacion,
       periodo: avance.periodo,
-      porcentajeReal: avance.porcentajeReal,
+      porcentajeReal: auto?.porcentaje ?? avance.porcentajeReal,
       porcentajePlaneado: avance.porcentajePlaneado,
       descripcion: avance.descripcion,
       reportadoPor: avance.reportadoPor,
       fotoBase64: avance.fotoBase64,
-      estado: avance.estado,
+      estado: auto?.estado ?? avance.estado,
       fecha: avance.fecha,
+      fechaLimite: avance.fechaLimite,
+      subtareas: avance.subtareas,
     );
     await _offlineSafeWrite(docRef.set(saved.toMap()));
     return saved;
@@ -474,14 +479,19 @@ class FirestoreService {
     required double porcentajeReal,
     String? descripcion,
     String? fotoBase64,
+    List<SubtareaAvanceModel>? subtareas,
   }) async {
     final payload = <String, dynamic>{
       'estado': estado,
       'porcentajeReal': porcentajeReal,
       'descripcion': ?descripcion,
       'fotoBase64': ?fotoBase64,
+      if (subtareas != null)
+        'subtareas': subtareas.map((s) => s.toMap()).toList(),
     };
-    await _offlineSafeWrite(_avancesRef.doc(avanceId).update(payload));
+    await _offlineSafeWrite(
+      _avancesRef.doc(avanceId).set(payload, SetOptions(merge: true)),
+    );
   }
 
   Future<void> deleteAvanceObra(String avanceId) async {

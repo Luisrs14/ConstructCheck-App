@@ -29,6 +29,7 @@ import 'package:constructcheck/widgets/attendance_status_board.dart';
 import 'package:constructcheck/widgets/aviso_cambio_dialog.dart';
 import 'package:constructcheck/widgets/geofence_diff_preview.dart';
 import 'package:constructcheck/widgets/keyboard_safe_action_bar.dart';
+import 'package:constructcheck/widgets/obra_validation_widgets.dart';
 
 void main() {
   test('ObraModel default values match Residencial El Marqués', () {
@@ -1337,6 +1338,137 @@ void main() {
       final smallZoom = GeofenceDiffPreview.zoomForRadius(60);
       final bigZoom = GeofenceDiffPreview.zoomForRadius(400);
       expect(smallZoom, greaterThan(bigZoom));
+    },
+  );
+
+  test(
+    'AvanceObraModel computes automatic progress from validated subtasks and countdowns',
+    () {
+      final now = DateTime(2026, 12, 30, 12, 0);
+      final sub1 = SubtareaAvanceModel(
+        id: 's1',
+        titulo: 'Armado de acero',
+        fechaLimite: now.add(const Duration(days: 2, hours: 4)),
+        estado: SubtareaAvanceModel.estadoPendiente,
+      );
+      final sub2 = SubtareaAvanceModel(
+        id: 's2',
+        titulo: 'Colado de losa',
+        fechaLimite: now.subtract(const Duration(days: 1, hours: 2)),
+        estado: SubtareaAvanceModel.estadoEvidenciaEnviada,
+      );
+
+      expect(sub1.countdownLabel(now), 'Faltan 2d 4h');
+      expect(sub2.isOverdue(now), isTrue);
+      expect(sub2.countdownLabel(now), 'Atrasada 1d');
+
+      // Initial: 0/2 validated, 1 in review -> 0% en_curso
+      final initialAuto = AvanceObraModel.computeAutoProgress([sub1, sub2]);
+      expect(initialAuto.porcentaje, 0.0);
+      expect(initialAuto.estado, AvanceObraModel.estadoEnCurso);
+
+      // Pure pending: 0/2 validated, 0 in review -> 0% pendiente
+      final purePending = AvanceObraModel.computeAutoProgress([sub1]);
+      expect(purePending.porcentaje, 0.0);
+      expect(purePending.estado, AvanceObraModel.estadoPendiente);
+
+      // 1/2 validated -> 50% en_curso
+      final halfAuto = AvanceObraModel.computeAutoProgress([
+        sub1.copyWith(estado: SubtareaAvanceModel.estadoValidada),
+        sub2,
+      ]);
+      expect(halfAuto.porcentaje, 50.0);
+      expect(halfAuto.estado, AvanceObraModel.estadoEnCurso);
+
+      // 2/2 validated -> 100% completado
+      final doneAuto = AvanceObraModel.computeAutoProgress([
+        sub1.copyWith(estado: SubtareaAvanceModel.estadoValidada),
+        sub2.copyWith(estado: SubtareaAvanceModel.estadoValidada),
+      ]);
+      expect(doneAuto.porcentaje, 100.0);
+      expect(doneAuto.estado, AvanceObraModel.estadoCompletado);
+
+      // Serialization round-trip preserves subtasks and auto %
+      final model = AvanceObraModel(
+        id: 'av_auto',
+        obraId: 'obra_01',
+        titulo: 'Estructura nivel 2',
+        fasePlaneacion: 'Estructura',
+        porcentajeReal: 0,
+        descripcion: 'Entregar antes del viernes',
+        reportadoPor: 'Administrador',
+        fecha: now,
+        subtareas: [
+          sub1.copyWith(estado: SubtareaAvanceModel.estadoValidada),
+          sub2,
+        ],
+      );
+      final restored = AvanceObraModel.fromMap('av_auto', model.toMap());
+      expect(restored.subtareas.length, 2);
+      expect(restored.porcentajeCalculado, 50.0);
+      expect(restored.estadoCalculado, AvanceObraModel.estadoEnCurso);
+    },
+  );
+
+  testWidgets(
+    'ObraMetaCollapsibleCard renders collapsed by default and expands subtasks on tap',
+    (tester) async {
+      final meta = AvanceObraModel(
+        id: 'av_card',
+        obraId: 'obra_01',
+        titulo: 'Cimentación sector norte',
+        fasePlaneacion: 'Cimentación',
+        porcentajeReal: 50,
+        descripcion: 'Verificar niveles',
+        reportadoPor: 'Administrador',
+        fecha: DateTime(2026, 12, 30, 10, 0),
+        subtareas: [
+          SubtareaAvanceModel(
+            id: 's1',
+            titulo: 'Excavación y plantilla',
+            fechaLimite: DateTime.now().add(const Duration(days: 2)),
+            estado: SubtareaAvanceModel.estadoValidada,
+          ),
+          SubtareaAvanceModel(
+            id: 's2',
+            titulo: 'Armado de zapatas',
+            fechaLimite: DateTime.now().add(const Duration(days: 4)),
+            estado: SubtareaAvanceModel.estadoPendiente,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.cosmicLightTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ObraMetaCollapsibleCard(
+                meta: meta,
+                isAdmin: false,
+                onOpenPhoto: ({
+                  required base64,
+                  required title,
+                  required author,
+                  required dateLabel,
+                }) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Collapsed by default: title + 50% visible, expand chevron shown
+      expect(find.text('Cimentación sector norte'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
+
+      // Tap to expand: subtasks and Supervisor "Enviar evidencia" action appear
+      await tester.tap(find.text('Cimentación sector norte'));
+      await tester.pumpAndSettle();
+      expect(find.text('Armado de zapatas'), findsOneWidget);
+      expect(find.text('Enviar evidencia'), findsOneWidget);
     },
   );
 }
