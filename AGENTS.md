@@ -58,3 +58,11 @@ Este archivo se carga automáticamente en **Antigravity Remote Agents (Nube)** y
    - **Todo junto (PowerShell):** `.\scripts\capture-all-screenshots.ps1` (pregunta `(Y/N)` si quieres **todas** las pantallas en ambos temas o el resumen rápido actual; también acepta `-All`, `-Quick` o `-Random 4`).
    - **Solo móvil (Flutter, sin celular/emulador):** `flutter test tool/ui_screenshots_test.dart --dart-define=THEMES=cosmicLight,dusk` (o `--dart-define=THEMES=all`, `--dart-define=RANDOM=2`).
    - **Solo web (Playwright):** `npm run screenshots` dentro de `web_dashboard/` (soporta `--themes=all`, `--random=4`, `--local`).
+7. **Protocolo de Relevo Local ↔ Nube (OBLIGATORIO para ambas sesiones):**
+   - Trabajar siempre **una sesión a la vez** (Local o Nube, nunca editando `main` simultáneamente).
+   - **Al empezar cualquier turno (antes de tocar archivos):**
+     1. Ejecutar `git pull origin main`.
+     2. Revisar los últimos commits (`git log -n 5 --oneline`) y leer [`HANDOFF.md`](HANDOFF.md) (además de `PRD.md` y `BACKLOG.md` si aplica).
+   - **Al terminar cualquier turno:**
+     1. Actualizar [`HANDOFF.md`](HANDOFF.md) con **3–5 líneas** resumiendo: qué se hizo, en qué versión quedó (`pubspec.yaml`), qué sesión cerró el turno (`Local` o `Nube`) y si hay algo pendiente o temporal.
+     2. Hacer `git commit` y `git push origin main`, sin dejar archivos modificados sueltos sin subir (si algo es temporal local, usar `git stash` o `.gitignore`).
